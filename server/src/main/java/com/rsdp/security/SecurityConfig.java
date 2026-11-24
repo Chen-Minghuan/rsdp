@@ -51,6 +51,8 @@ public class SecurityConfig {
         }
         return "/api/v1/auth/me".equals(path)
             || path.matches("/api/v1/products(?:/[A-Za-z0-9_-]+(?:/(?:variants|rsku))?)?")
+            || "/api/v1/products/variants/retail-prices".equals(path)
+            || "/api/v1/products/variants/catalog-items".equals(path)
             || path.matches("/api/v1/(?:dicts|images)/[A-Za-z0-9_-]+")
             || path.matches("/api/v1/products/office/batches(?:/[A-Za-z0-9_-]+/status)?");
     }
@@ -76,6 +78,8 @@ public class SecurityConfig {
                 .access((authentication, context) -> new AuthorizationDecision(SecurityOperatorContext.isPlatformStaff()
                     && SecurityOperatorContext.hasAuthority(Permissions.PRODUCT_IMPORT)))
                 .requestMatchers("/api/v1/auth/register").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/integrations/office-product-intake").permitAll()
+                .requestMatchers("/api/v1/office-product-reviews", "/api/v1/office-product-reviews/**").hasAnyRole("ADMIN", "EDITOR")
                 .requestMatchers(HttpMethod.GET, "/api/v1/images/**").permitAll()
                 // 订单邀请公开页（免登录，token 自校验）
                 .requestMatchers("/api/v1/public/**").permitAll()

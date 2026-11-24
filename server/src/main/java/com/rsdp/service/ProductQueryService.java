@@ -9,9 +9,12 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rsdp.common.PageResult;
+import com.rsdp.dto.request.CatalogPageRequest;
 import com.rsdp.dto.request.ProductListRequest;
 import com.rsdp.dto.request.ProductUpdateRequest;
 import com.rsdp.dto.response.ProductBatchDeleteResponse;
+import com.rsdp.dto.response.CatalogPageResponse;
+import com.rsdp.dto.response.CatalogVariantResponse;
 import com.rsdp.dto.response.ProductDetailResponse;
 import com.rsdp.dto.response.ProductStatusCountsResponse;
 import com.rsdp.dto.response.ProductStyleMatchResponse;
@@ -245,6 +248,113 @@ public class ProductQueryService {
             catalogVisibilityService.applyProductVisibility(wrapper, factoryCodes, true);
         }
         return wrapper;
+    }
+
+    /** 在可见性过滤之后搜索、计数和分页，只读取当前页主图。 */
+    public CatalogPageResponse listCatalogPage(CatalogPageRequest request) {
+        QueryWrapper<RspuMaster> visible = catalogScope(request.getViewMode(), request.getFactoryCode());
+        boolean managed = "managed".equals(request.getViewMode());
+
+        QueryWrapper<RspuMaster> filtered = visible.clone();
+        boolean hasSearch = StringUtils.hasText(request.getSearch());
+        boolean hasId = StringUtils.hasText(request.getRspuId());
+        String status = request.getStatus();
+        if (hasSearch) {
+            String term = request.getSearch().strip().replace("!", "!!").replace("%", "!%").replace("_", "!_");
+            filtered.apply("(product_name ILIKE {0} ESCAPE '!' OR rspu_code ILIKE {0} ESCAPE '!'"
+                + " OR external_code ILIKE {0} ESCAPE '!' OR rspu_id ILIKE {0} ESCAPE '!')", "%" + term + "%");
+        }
+        if (hasId) filtered.eq("rspu_id", request.getRspuId());
+        if ("active".equals(status) && managed) filtered.eq("status", "active");
+        if ("other".equals(status)) {
+            filtered.and(w -> w.ne("status", "active").or().isNull("status"));
+        }
+
+        filtered.select("rspu_id", "rspu_code", "external_code", "product_name", "color_primary_name",
+            "category_path", "six_dim_tags", "source_channel", "owner_verified", "owner_factory_code", "entry_provenance",
+            "retail_price", "status", "created_at", "updated_at")
+            .orderByDesc("created_at").orderByAsc("rspu_id");
+        Page<RspuMaster> page = rspuMapper.selectPage(new Page<>(request.getPage(), request.getSize()), filtered);
+        boolean hasFilters = hasSearch || hasId || "other".equals(status) || (managed && "active".equals(status));
+        long catalogTotal = hasFilters ? rspuMapper.selectCount(visible) : page.getTotal();
+        long activeTotal = managed ? rspuMapper.selectCount(visible.clone().eq("status", "active")) : catalogTotal;
+        Map<String, String> images = batchPrimaryImageUrls(page.getRecords().stream().map(RspuMaster::getRspuId).toList());
+        Map<String, String> ownerNames = ownerFactoryNames(page.getRecords());
+        List<CatalogPageResponse.Card> rows = page.getRecords().stream().map(rspu -> {
+            boolean verified = Boolean.TRUE.equals(rspu.getOwnerVerified());
+            String owner = verified ? rspu.getOwnerFactoryCode() : null;
+            String factoryName = owner == null ? null : ownerNames.get(owner);
+            if ("OFFICE_LEGACY".equals(rspu.getSourceChannel())) {
+                factoryName = legacySourceFactoryName(rspu, readEntrySource(rspu));
+            }
+            return new CatalogPageResponse.Card(rspu.getRspuId(), rspu.getRspuCode(), rspu.getExternalCode(), rspu.getProductName(),
+                rspu.getColorPrimaryName(), rspu.getCategoryPath(), rspu.getSixDimTags(), rspu.getSourceChannel(),
+                verified, owner, factoryName, images.get(rspu.getRspuId()), rspu.getRetailPrice(),
+                rspu.getStatus(), rspu.getCreatedAt(), rspu.getUpdatedAt());
+        }).toList();
+        return new CatalogPageResponse(page.getTotal(), catalogTotal, activeTotal, request.getPage(), request.getSize(), rows);
+    }
+
+    /** 仅查指定规格及其可见的在售主档。缺价、下架和不可见规格统一省略。 */
+    public Map<String, BigDecimal> variantRetailPrices(List<String> variantIds, String viewMode, String factoryCode) {
+        if (variantIds.isEmpty()) return Map.of();
+        QueryWrapper<RspuMaster> visible = catalogScope(viewMode, factoryCode);
+        List<RspuVariant> variants = rspuVariantMapper.selectList(activeVariants(variantIds)
+            .select("variant_id", "rspu_id"));
+        if (variants.isEmpty()) return Map.of();
+
+        List<String> rspuIds = variants.stream().map(RspuVariant::getRspuId).distinct().toList();
+        Map<String, BigDecimal> prices = rspuMapper.selectList(visible
+                .select("rspu_id", "retail_price").in("rspu_id", rspuIds)
+                .eq("status", "active").gt("retail_price", BigDecimal.ZERO))
+            .stream().collect(Collectors.toMap(RspuMaster::getRspuId, RspuMaster::getRetailPrice));
+        Map<String, BigDecimal> result = new LinkedHashMap<>();
+        for (RspuVariant variant : variants) {
+            BigDecimal price = prices.get(variant.getRspuId());
+            if (price != null) result.put(variant.getVariantId(), price);
+        }
+        return result;
+    }
+
+    /** 读取已选商品的报价展示资料，供应商价格继续走原 RSKU 权限。 */
+    public Map<String, CatalogVariantResponse> variantCatalogItems(List<String> variantIds) {
+        if (variantIds.isEmpty()) return Map.of();
+        QueryWrapper<RspuMaster> visible = catalogScope("full", null);
+        List<RspuVariant> variants = rspuVariantMapper.selectList(activeVariants(variantIds)
+            .select("variant_id", "rspu_id", "display_name", "size_text", "color_text", "material_text"));
+        if (variants.isEmpty()) return Map.of();
+
+        List<String> rspuIds = variants.stream().map(RspuVariant::getRspuId).distinct().toList();
+        Map<String, RspuMaster> products = rspuMapper.selectList(visible
+                .select("rspu_id", "product_name").in("rspu_id", rspuIds).eq("status", "active"))
+            .stream().collect(Collectors.toMap(RspuMaster::getRspuId, row -> row));
+        Map<String, String> images = batchPrimaryImageUrls(List.copyOf(products.keySet()));
+        Map<String, CatalogVariantResponse> result = new LinkedHashMap<>();
+        for (RspuVariant variant : variants) {
+            RspuMaster product = products.get(variant.getRspuId());
+            if (product != null) {
+                result.put(variant.getVariantId(), new CatalogVariantResponse(product.getRspuId(), product.getProductName(),
+                    images.get(product.getRspuId()), variant.getDisplayName(), variant.getSizeText(), variant.getColorText(),
+                    variant.getMaterialText()));
+            }
+        }
+        return result;
+    }
+
+    private QueryWrapper<RspuVariant> activeVariants(List<String> variantIds) {
+        return new QueryWrapper<RspuVariant>().in("variant_id", variantIds)
+            .and(w -> w.eq("status", "active").or().isNull("status"));
+    }
+
+    private QueryWrapper<RspuMaster> catalogScope(String viewMode, String factoryCode) {
+        if ("managed".equals(viewMode) && !StringUtils.hasText(factoryCode)) {
+            throw new BusinessException("本厂目录需要工厂编码");
+        }
+        ProductListRequest request = new ProductListRequest();
+        request.setViewMode(viewMode);
+        request.setFactoryCode(factoryCode);
+        if ("full".equals(viewMode)) request.setStatus("active");
+        return scopedListWrapper(request, null);
     }
 
     private CatalogSearchQuery buildListWrapper(ProductListRequest request, String viewMode,

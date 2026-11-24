@@ -1,5 +1,28 @@
 > 本文档描述 RSDP 的目标 API 契约。当前已实现认证、产品（录入/产品库/变体/导出）、图片访问、供应/工厂、搭配推荐与空间校验、报价单、搭配方案、设计项目、设计订单、收藏夹、企业团队、官网 CMS 与公开接口（/api/v1/public/**）、户型图分析等模块接口。
 
+## Office 商品审核
+
+| 方法与路径 | 行为 |
+| --- | --- |
+| `POST /api/v1/integrations/office-product-intake` | 服务间接收 Office 的版本化商品快照。校验 `X-Office-Intake-Key` 与工作区工厂绑定，以工作区和批次 ID 幂等创建审核单，返回审核单 ID。 |
+| `GET /api/v1/office-product-reviews` | 按页列出审核单及待审、收入、不收入和已被替代的商品数。 |
+| `GET /api/v1/office-product-reviews/{reviewId}` | 返回该批次的规格、毫米尺寸、图片引用及逐商品决定。 |
+| `GET /api/v1/office-product-reviews/items/{itemId}/images/{imageId}` | 受审核权限保护的候选图片。 |
+| `GET /api/v1/office-product-reviews/items/{itemId}/matches` | 查找同供应厂、同型号的正式商品。 |
+| `POST /api/v1/office-product-reviews/items/{itemId}/decision` | 独立处理一个商品，动作 `CREATE`、`UPDATE`、`LINK`、`DECLINE`。新建提供 `productLevel`，关联提供 `existingRspuId`，不收入提供 `reason`。 |
+
+管理端接口需要 ADMIN 或 EDITOR 角色及 `product:create`。接入报文含 `schemaVersion`、`batchId`、`workspaceId`、Office 录入人和商品快照。正式目录仅使用完成审核的正式主档。
+
+审核单全部处理完毕满 7 天后会由定时任务移除，管理端原单详情按不存在处理。Office 重试同批次仍收到原审核单 ID，报文不一致时仍返回冲突。
+
+## Office 商品目录读接口
+
+以下接口要求 `product:read`，并按当前 RSDP 账号的目录资格过滤。共享视图只返回在售主档，工厂账号缺少全库资格时按其已有的私有目录范围读取；`managed` 必须传已关联的 `factoryCode`，仅返回归属该厂的商品。
+
+- `GET /api/v1/products/catalog-page` 接受 `page`、`size`、`search`、`status`、`viewMode`、`factoryCode` 和可选的 `rspuId`。页码从 1 开始，每页最多 100 条，状态可选 `active` 或 `other`。返回当页 `rows`、过滤后 `total`、过滤前 `catalogTotal` 和 `activeTotal`。
+- `GET /api/v1/products/variants/retail-prices` 接受重复的 `variantId` 查询参数（1–50 个）以及 `viewMode`、`factoryCode`。返回规格 ID 到零售参考价的映射。仅返回可见在售主档的有效规格和正数价格。
+- `GET /api/v1/products/variants/catalog-items` 接受重复的 `variantId` 查询参数（1–50 个）。返回共享视图可见在售规格的主档 ID、品名、主图和规格描述。出厂价继续通过原 RSKU 接口和授权读取。
+
 ## 通用约定
 
 - 业务 API 基地址：`http://localhost:8081/api/v1`

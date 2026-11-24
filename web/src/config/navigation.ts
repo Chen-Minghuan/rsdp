@@ -116,6 +116,13 @@ export const navGroups: NavGroup[] = [
         role: ROLES.FACTORY_ADMIN
       },
       {
+        key: 'office-product-review',
+        label: 'Office 商品审核',
+        path: '/products/office-reviews',
+        permission: PERMISSIONS.PRODUCT_CREATE,
+        roles: [ROLES.ADMIN, ROLES.EDITOR]
+      },
+      {
         key: 'document-import',
         label: 'PDF 导入',
         path: '/products/document-import',
@@ -140,7 +147,7 @@ export const navGroups: NavGroup[] = [
         path: '/products',
         permission: PERMISSIONS.PRODUCT_READ,
         activeMatch: 'prefix',
-        activeExcludes: ['/products/document-import', '/products/excel-ai-import', '/products/manual-entry', '/products/classification']
+        activeExcludes: ['/products/document-import', '/products/excel-ai-import', '/products/manual-entry', '/products/classification', '/products/office-reviews']
       },
       {
         key: 'classification',

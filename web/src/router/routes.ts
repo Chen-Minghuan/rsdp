@@ -62,6 +62,12 @@ export const routes = [
     meta: { requiresAuth: true, permissions: [PERMISSIONS.PRODUCT_READ] }
   },
   {
+    path: '/products/office-reviews',
+    name: 'OfficeProductReview',
+    component: () => import('@/views/OfficeProductReviewView.vue'),
+    meta: { requiresAuth: true, permissions: [PERMISSIONS.PRODUCT_CREATE], roles: [ROLES.ADMIN, ROLES.EDITOR] }
+  },
+  {
     path: '/products/document-import',
     name: 'ProductDocumentImport',
     component: () => import('@/views/ProductDocumentImportView.vue'),

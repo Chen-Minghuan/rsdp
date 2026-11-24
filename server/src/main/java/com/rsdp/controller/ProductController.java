@@ -2,6 +2,7 @@ package com.rsdp.controller;
 
 import com.rsdp.common.PageResult;
 import com.rsdp.common.Result;
+import com.rsdp.dto.request.CatalogPageRequest;
 import com.rsdp.dto.request.FactoryProductEntryRequest;
 import com.rsdp.dto.request.ManualProductEntryRequest;
 import com.rsdp.dto.request.ProductBatchDeleteRequest;
@@ -11,6 +12,8 @@ import com.rsdp.dto.request.RspuMergeRequest;
 import com.rsdp.dto.request.VariantMergeRequest;
 import com.rsdp.dto.request.ProductUpdateRequest;
 import com.rsdp.dto.request.SixDimTagPatchRequest;
+import com.rsdp.dto.response.CatalogPageResponse;
+import com.rsdp.dto.response.CatalogVariantResponse;
 import com.rsdp.dto.response.ProductBatchDeleteResponse;
 import com.rsdp.dto.response.ProductDetailResponse;
 import com.rsdp.dto.response.ProductStatusCountsResponse;
@@ -22,6 +25,8 @@ import com.rsdp.service.RspuMergeService;
 import com.rsdp.util.ImageUploadValidator;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
@@ -40,6 +45,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -179,6 +185,31 @@ public class ProductController {
     @GetMapping
     public Result<PageResult<ProductSummaryResponse>> list(@Valid ProductListRequest request) {
         return Result.ok(productQueryService.listProducts(request));
+    }
+
+    /** 按可见目录分页读取商品卡片和统计数量。 */
+    @GetMapping("/catalog-page")
+    @PreAuthorize("hasAuthority('" + Permissions.PRODUCT_READ + "')")
+    public Result<CatalogPageResponse> catalogPage(@Valid CatalogPageRequest request) {
+        return Result.ok(productQueryService.listCatalogPage(request));
+    }
+
+    /** 按规格 ID 批量读取当前可见且在售商品的零售参考价。 */
+    @GetMapping("/variants/retail-prices")
+    @PreAuthorize("hasAuthority('" + Permissions.PRODUCT_READ + "')")
+    public Result<Map<String, BigDecimal>> variantRetailPrices(
+        @RequestParam @Size(min = 1, max = 50) List<@NotBlank @Size(max = 64) String> variantId,
+        @RequestParam(defaultValue = "full") @Pattern(regexp = "full|managed") String viewMode,
+        @RequestParam(required = false) @Size(max = 16) String factoryCode) {
+        return Result.ok(productQueryService.variantRetailPrices(variantId, viewMode, factoryCode));
+    }
+
+    /** 按规格 ID 读取报价清单展示所需的可见商品资料。 */
+    @GetMapping("/variants/catalog-items")
+    @PreAuthorize("hasAuthority('" + Permissions.PRODUCT_READ + "')")
+    public Result<Map<String, CatalogVariantResponse>> variantCatalogItems(
+        @RequestParam @Size(min = 1, max = 50) List<@NotBlank @Size(max = 64) String> variantId) {
+        return Result.ok(productQueryService.variantCatalogItems(variantId));
     }
 
     /**

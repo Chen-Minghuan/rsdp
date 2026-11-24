@@ -3,10 +3,12 @@ package com.rsdp.service;
 import com.rsdp.security.SecurityOperatorContext;
 import com.rsdp.security.datascope.DataScopeHelper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rsdp.dto.AiLabels;
 import com.rsdp.dto.Dimensions;
 import com.rsdp.dto.request.RspuVariantCreateRequest;
+import com.rsdp.dto.request.OfficeProductIntakeRequest.Variant;
 import com.rsdp.dto.response.RspuVariantResponse;
 import com.rsdp.entity.RspuMaster;
 import com.rsdp.entity.RspuVariant;
@@ -26,6 +28,10 @@ import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -95,7 +101,7 @@ public class RspuVariantService {
             validateDictCode("factory_level", request.getProductLevel(), "产品等级");
         }
 
-        assertNoDuplicateDimensions(rspuId, request);
+        assertNoDuplicateDimensions(rspuId, null, request);
 
         String variantId = generateVariantId(rspuId);
 
@@ -142,21 +148,85 @@ public class RspuVariantService {
      * 比较 COALESCE(code, text) 有效值，有码按码、无码按工厂原文。</p>
      *
      * @param rspuId  RSPU ID
+     * @param ignoreVariantId 更新时忽略原变体
      * @param request 变体创建请求
      */
-    private void assertNoDuplicateDimensions(String rspuId, RspuVariantCreateRequest request) {
+    private void assertNoDuplicateDimensions(String rspuId, String ignoreVariantId, RspuVariantCreateRequest request) {
         String effectiveSize = VariantKeys.effectiveOf(request.getSizeCode(), request.getSizeText());
         String effectiveColor = VariantKeys.effectiveOf(request.getColorCode(), request.getColorText());
         String effectiveMaterial = VariantKeys.effectiveOf(request.getMaterialCode(), request.getMaterialText());
         List<RspuVariant> existing = variantMapper.selectList(
             new QueryWrapper<RspuVariant>().eq("rspu_id", rspuId));
-        boolean duplicate = existing.stream().anyMatch(v ->
-            effectiveSize.equals(VariantKeys.effectiveOf(v.getSizeCode(), v.getSizeText()))
+        boolean duplicate = existing.stream().anyMatch(v -> !v.getVariantId().equals(ignoreVariantId)
+                && effectiveSize.equals(VariantKeys.effectiveOf(v.getSizeCode(), v.getSizeText()))
                 && effectiveColor.equals(VariantKeys.effectiveOf(v.getColorCode(), v.getColorText()))
                 && effectiveMaterial.equals(VariantKeys.effectiveOf(v.getMaterialCode(), v.getMaterialText())));
         if (duplicate) {
             throw new BusinessException("相同尺寸/颜色/材质的变体已存在");
         }
+    }
+
+    /** 审核通过后更新绑定的规格，保留原变体 ID 和启用状态。 */
+    void updateReviewedOfficeVariant(String rspuId, String id, RspuVariantCreateRequest request) {
+        RspuVariant previous = variantMapper.selectById(id);
+        if (previous == null || !rspuId.equals(previous.getRspuId())) throw new BusinessException("已关联的规格不存在");
+        validateVariantCodes(request);
+        assertNoDuplicateDimensions(rspuId, id, request);
+        variantMapper.update(null, new LambdaUpdateWrapper<RspuVariant>()
+            .eq(RspuVariant::getRspuId, rspuId).eq(RspuVariant::getVariantId, id)
+            .set(RspuVariant::getDisplayName, request.getDisplayName())
+            .set(RspuVariant::getSizeCode, request.getSizeCode()).set(RspuVariant::getSizeText, request.getSizeText())
+            .set(RspuVariant::getColorCode, request.getColorCode()).set(RspuVariant::getColorText, request.getColorText())
+            .set(RspuVariant::getMaterialCode, request.getMaterialCode()).set(RspuVariant::getMaterialText, request.getMaterialText())
+            .setSql("dimensions = cast({0} as jsonb)", request.getDimensions())
+            .set(RspuVariant::getUpdatedAt, LocalDateTime.now()));
+        auditLogService.logUpdate("rspu_variant", id, previous, variantMapper.selectById(id), SecurityOperatorContext.currentUsername());
+    }
+
+    /** 停用获准修订中移除的规格，保留历史引用。 */
+    void retireReviewedOfficeVariant(String rspuId, String id) {
+        RspuVariant previous = variantMapper.selectById(id);
+        if (previous == null || !rspuId.equals(previous.getRspuId()) || !"active".equals(previous.getStatus())) return;
+        variantMapper.update(null, new LambdaUpdateWrapper<RspuVariant>()
+            .eq(RspuVariant::getRspuId, rspuId).eq(RspuVariant::getVariantId, id).eq(RspuVariant::getStatus, "active")
+            .set(RspuVariant::getStatus, "inactive").set(RspuVariant::getUpdatedAt, LocalDateTime.now()));
+        auditLogService.logUpdate("rspu_variant", id, previous, variantMapper.selectById(id), SecurityOperatorContext.currentUsername());
+    }
+
+    /** 关联同款时要求每个来源规格唯一对应到现有在售规格。 */
+    Map<UUID, String> matchOfficeVariants(String rspuId, List<Variant> source) {
+        List<RspuVariant> current = variantMapper.selectList(new QueryWrapper<RspuVariant>()
+            .eq("rspu_id", rspuId).eq("status", "active"));
+        Map<UUID, String> mapping = new LinkedHashMap<>();
+        var used = new HashSet<String>();
+        for (Variant submitted : source) {
+            var matches = current.stream().filter(existing -> matchesOfficeDimensions(submitted, existing)).toList();
+            if (matches.size() != 1 || !used.add(matches.getFirst().getVariantId())) {
+                throw new BusinessException("规格「" + submitted.name() + "」无法唯一关联，请先核对正式商品规格");
+            }
+            mapping.put(submitted.id(), matches.getFirst().getVariantId());
+        }
+        return mapping;
+    }
+
+    private boolean matchesOfficeDimensions(Variant source, RspuVariant existing) {
+        try {
+            var actual = objectMapper.readTree(existing.getDimensions());
+            var expected = source.dimensions();
+            return "mm".equals(actual.path("unit").asText("mm"))
+                && numericEquals(actual.path("w"), expected.w()) && numericEquals(actual.path("d"), expected.d())
+                && (expected.h() == null || numericEquals(actual.path("h"), expected.h()))
+                && (source.color() == null || source.color().equalsIgnoreCase(existing.getColorText())
+                    || source.color().equalsIgnoreCase(existing.getColorCode()))
+                && (source.material() == null || source.material().equalsIgnoreCase(existing.getMaterialText())
+                    || source.material().equalsIgnoreCase(existing.getMaterialCode()));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean numericEquals(com.fasterxml.jackson.databind.JsonNode value, java.math.BigDecimal expected) {
+        return value.isNumber() && value.decimalValue().compareTo(expected) == 0;
     }
 
     /**

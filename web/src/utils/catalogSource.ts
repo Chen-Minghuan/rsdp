@@ -1,6 +1,7 @@
 export const sourceOptions = [
   { value: 'OFFICE_MANUAL', label: 'Office 手工录入' },
   { value: 'OFFICE_EXCEL', label: 'Office Excel 导入' },
+  { value: 'OFFICE_REVIEW', label: 'Office 审核入库' },
   { value: 'OFFICE_LEGACY', label: 'Office 历史录入' },
   { value: 'ROOMVIP_MANUAL', label: '主库手工录入' },
   { value: 'ROOMVIP_FACTORY', label: '主库工厂录入' },

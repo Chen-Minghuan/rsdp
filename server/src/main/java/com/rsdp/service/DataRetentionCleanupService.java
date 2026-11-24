@@ -65,9 +65,10 @@ public class DataRetentionCleanupService {
     private final ImageAssetsMapper imageAssetsMapper;
     private final StorageService storageService;
     private final AuditLogService auditLogService;
+    private final OfficeProductReviewRetentionService officeProductReviewRetention;
 
     /**
-     * 定时清理过期导入数据（默认每 1 小时执行一次，启动 2 分钟后首次执行）。
+     * 定时清理过期导入数据和 Office 商品审核单（默认每小时执行一次，启动 2 分钟后首次执行）。
      */
     @Scheduled(fixedDelayString = "${rsdp.data-retention.cleanup-interval-ms:3600000}",
         initialDelayString = "${rsdp.data-retention.cleanup-initial-delay-ms:120000}")
@@ -89,6 +90,14 @@ public class DataRetentionCleanupService {
             cleanOrphanImageFiles();
         } catch (Exception e) {
             log.error("孤儿图片文件清理执行失败: {}", e.getMessage());
+        }
+        try {
+            int deleted = officeProductReviewRetention.purgeCompleted(properties.getBatchSize());
+            if (deleted > 0) {
+                log.info("已清理处理满 7 天的 Office 商品审核单 {} 张", deleted);
+            }
+        } catch (Exception e) {
+            log.error("Office 商品审核单清理执行失败", e);
         }
     }
 

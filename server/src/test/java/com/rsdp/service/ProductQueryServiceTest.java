@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rsdp.common.PageResult;
+import com.rsdp.dto.request.CatalogPageRequest;
 import com.rsdp.dto.request.ProductListRequest;
 import com.rsdp.dto.request.ProductUpdateRequest;
 import com.rsdp.dto.response.ProductDetailResponse;
@@ -14,6 +15,7 @@ import com.rsdp.entity.RspuMaster;
 import com.rsdp.entity.RspuPriceSummary;
 import com.rsdp.entity.RspuScene;
 import com.rsdp.entity.RspuStyle;
+import com.rsdp.entity.RspuVariant;
 import com.rsdp.entity.SysUser;
 import com.rsdp.exception.BusinessException;
 import com.rsdp.exception.ResourceNotFoundException;
@@ -44,6 +46,7 @@ import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -228,6 +231,61 @@ class ProductQueryServiceTest {
         });
 
         assertThat(productQueryService.listProducts(request).getTotal()).isEqualTo(1);
+    }
+
+    @Test
+    void catalogPageSearchesModelLiterallyAndCountsVisibleProductsBeforeFiltering() {
+        var request = new CatalogPageRequest();
+        request.setPage(2);
+        request.setSize(10);
+        request.setSearch("A_%");
+        when(rspuMapper.selectPage(any(Page.class), any())).thenReturn(new Page<>(2, 10, 11));
+        when(rspuMapper.selectCount(any())).thenReturn(20L);
+
+        var page = productQueryService.listCatalogPage(request);
+
+        assertThat(page.total()).isEqualTo(11);
+        assertThat(page.catalogTotal()).isEqualTo(20);
+        assertThat(page.activeTotal()).isEqualTo(20);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<QueryWrapper<RspuMaster>> query = ArgumentCaptor.forClass(QueryWrapper.class);
+        verify(rspuMapper).selectPage(any(Page.class), query.capture());
+        assertThat(query.getValue().getSqlSegment()).contains("external_code ILIKE", "ORDER BY created_at DESC,rspu_id ASC");
+        assertThat(query.getValue().getParamNameValuePairs()).containsValue("%A!_!%%");
+    }
+
+    @Test
+    void batchRetailPricesOnlyMapsRequestedVariantsToVisibleActiveMasters() {
+        var visible = new RspuVariant();
+        visible.setVariantId("VA");
+        visible.setRspuId("P1");
+        var hidden = new RspuVariant();
+        hidden.setVariantId("VB");
+        hidden.setRspuId("P2");
+        var master = new RspuMaster();
+        master.setRspuId("P1");
+        master.setRetailPrice(new BigDecimal("10.50"));
+        when(rspuVariantMapper.selectList(any())).thenReturn(List.of(visible, hidden));
+        when(rspuMapper.selectList(any())).thenReturn(List.of(master));
+
+        assertThat(productQueryService.variantRetailPrices(List.of("VA", "VB", "UNKNOWN"), "full", null))
+            .containsExactlyEntriesOf(Map.of("VA", new BigDecimal("10.50")));
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<QueryWrapper<RspuMaster>> query = ArgumentCaptor.forClass(QueryWrapper.class);
+        verify(rspuMapper).selectList(query.capture());
+        assertThat(query.getValue().getSqlSegment()).contains("rspu_id IN", "status", "retail_price");
+    }
+
+    @Test
+    void managedCatalogRejectsFactoryUnrelatedToPrincipalBeforeQueries() {
+        var request = new CatalogPageRequest();
+        request.setViewMode("managed");
+        request.setFactoryCode("OTHER");
+        assertThatThrownBy(() -> productQueryService.listCatalogPage(request)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> productQueryService.variantRetailPrices(List.of("V"), "managed", "OTHER"))
+            .isInstanceOf(BusinessException.class);
+        verify(rspuMapper, never()).selectPage(any(Page.class), any());
+        verify(rspuVariantMapper, never()).selectList(any());
     }
 
     @Test

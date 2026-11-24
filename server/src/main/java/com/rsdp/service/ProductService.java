@@ -3,6 +3,7 @@ package com.rsdp.service;
 import com.rsdp.security.SecurityOperatorContext;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rsdp.entity.AsyncTask;
 import com.rsdp.entity.CategoryDict;
@@ -25,10 +26,14 @@ import com.rsdp.util.ImageDimensions;
 import com.rsdp.util.ImageUploadValidator;
 import com.rsdp.dto.request.FactoryProductEntryRequest;
 import com.rsdp.dto.request.ManualProductEntryRequest;
+import com.rsdp.dto.request.OfficeProductIntakeRequest.Image;
+import com.rsdp.dto.request.OfficeProductIntakeRequest.Product;
+import com.rsdp.dto.request.OfficeProductIntakeRequest.Variant;
 import com.rsdp.dto.request.RegionEntryRequest;
 import com.rsdp.dto.request.RspuVariantCreateRequest;
 import com.rsdp.dto.request.RskuCreateRequest;
 import com.rsdp.dto.OcrResult;
+import com.rsdp.dto.response.OfficeProductReviewResponse.Published;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -51,6 +56,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import com.rsdp.util.IdGenerator;
 
@@ -273,7 +279,7 @@ public class ProductService {
             request.getMaterialTags(), request.getFabricTags(), request.getSceneTags(), request.getSixDimTags(),
             request.getProductLevel(), request.getWarrantyYears(), request.getKeySpecs(),
             request.getProductName(), request.getExternalCode(), request.getFactoryCode(),
-            request.getDescription(), request.getRetailPrice(), "ROOMVIP_FACTORY");
+            request.getDescription(), request.getRetailPrice(), "ROOMVIP_FACTORY", null);
         String rspuCode = assignRspuCode(rspu);
         String variantId = createDefaultVariantForEntry(
             rspu.getRspuId(), rspu.getProductLevel(), request.getVariantDisplayName(),
@@ -329,7 +335,7 @@ public class ProductService {
             request.getCategoryCode(), request.getPositioningLabel(), request.getColorPrimaryName(),
             request.getMaterialTags(), request.getFabricTags(), request.getSceneTags(), null,
             request.getProductLevel(), request.getWarrantyYears(), null,
-            request.getProductName(), null, null, null, null, "ROOMVIP_MANUAL");
+            request.getProductName(), null, null, null, null, "ROOMVIP_MANUAL", null);
         String rspuCode = assignRspuCode(rspu);
         String variantId = createDefaultVariantForEntry(
             rspu.getRspuId(), rspu.getProductLevel(), request.getVariantDisplayName(),
@@ -346,6 +352,135 @@ public class ProductService {
         return result;
     }
 
+    record ReviewedOfficeEntry(String workspaceId, UUID batchId, String actorId, String actorName) {}
+
+    /** 在审核事务内建档或更新 Office 来源商品，正式产品的上下架状态独立维护。 */
+    Published publishOfficeProduct(Product product, List<Image> images, String existingRspuId,
+                                  Map<UUID, String> priorVariants, Map<UUID, String> priorImages,
+                                  String productLevel, ReviewedOfficeEntry officeEntry) throws IOException {
+        if (!SecurityOperatorContext.isPlatformStaff()) throw new BusinessException("仅平台审核员可发布");
+        validateCategoryCode(product.categoryCode());
+        String rspuId;
+        if (existingRspuId == null) {
+            String level = productLevel == null ? "" : productLevel.strip();
+            if (dictService.listByType("factory_level").stream().noneMatch(d -> level.equals(d.getDictCode()))) {
+                throw new BusinessException("请选择有效的产品等级");
+            }
+            RspuMaster created = insertRspuForEntry(product.categoryCode(), "TBD", null, null, null, null,
+                null, level, null, null, product.name(), product.factoryModel(), product.factoryCode(),
+                null, null, "OFFICE_REVIEW", officeEntry);
+            assignRspuCode(created);
+            rspuId = created.getRspuId();
+        } else {
+            rspuId = existingRspuId;
+            RspuMaster current = rspuMapper.selectById(rspuId);
+            if (current == null) throw new BusinessException("关联商品已删除");
+            var previous = objectMapper.valueToTree(current);
+            var update = new LambdaUpdateWrapper<RspuMaster>()
+                .eq(RspuMaster::getRspuId, rspuId)
+                .set(RspuMaster::getProductName, product.name())
+                .set(RspuMaster::getCategoryCode, product.categoryCode())
+                .setSql("category_path = cast({0} as jsonb)", CategoryPaths.resolve(product.categoryCode()))
+                .set(RspuMaster::getUpdatedAt, LocalDateTime.now());
+            rspuMapper.update(null, update);
+            auditLogService.logUpdate("rspu_master", rspuId, previous, rspuMapper.selectById(rspuId),
+                SecurityOperatorContext.currentUsername());
+        }
+        Map<UUID, String> variantMapping = new LinkedHashMap<>(priorVariants);
+        Set<UUID> activeVariants = new HashSet<>();
+        for (Variant source : product.variants()) {
+            activeVariants.add(source.id());
+            var request = toOfficeVariant(source);
+            String variantId = priorVariants.get(source.id());
+            if (variantId == null) {
+                variantMapping.put(source.id(), rspuVariantService.createVariantForEntry(rspuId, request).getVariantId());
+            } else {
+                rspuVariantService.updateReviewedOfficeVariant(rspuId, variantId, request);
+            }
+        }
+        priorVariants.forEach((sourceId, targetId) -> {
+            if (!activeVariants.contains(sourceId)) rspuVariantService.retireReviewedOfficeVariant(rspuId, targetId);
+        });
+        return new Published(rspuId, variantMapping, publishOfficeImages(rspuId, images, priorImages));
+    }
+
+    private RspuVariantCreateRequest toOfficeVariant(Variant source) {
+        var request = new RspuVariantCreateRequest();
+        var size = source.dimensions();
+        String sizeText = source.sizeText();
+        if (!StringUtils.hasText(sizeText)) {
+            sizeText = size.w().stripTrailingZeros().toPlainString() + " × " + size.d().stripTrailingZeros().toPlainString()
+                + (size.h() == null ? "" : " × " + size.h().stripTrailingZeros().toPlainString()) + " mm";
+        }
+        request.setDisplayName(source.name());
+        request.setDimensions(toJson(size));
+        request.setSizeText(sizeText);
+        request.setColorText(source.color());
+        request.setMaterialText(source.material());
+        return request;
+    }
+
+    private Map<UUID, String> publishOfficeImages(String rspuId, List<Image> images, Map<UUID, String> previous) throws IOException {
+        Map<UUID, String> updated = new LinkedHashMap<>();
+        List<String> stored = new ArrayList<>();
+        registerStorageRollbackCleanup(stored);
+        for (Image image : images) {
+            boolean primary = updated.isEmpty();
+            String contentHash = ContentHashes.sha256Hex(image.content());
+            String previousId = previous.get(image.id());
+            ImageAssets asset = previousId == null ? null : imageAssetsMapper.selectById(previousId);
+            if (asset != null && rspuId.equals(asset.getRspuId()) && contentHash.equals(asset.getContentHash())) {
+                if (Boolean.TRUE.equals(asset.getPrimary()) != primary) {
+                    var before = objectMapper.valueToTree(asset);
+                    asset.setPrimary(primary);
+                    imageAssetsMapper.updateById(asset);
+                    auditLogService.logUpdate("image_assets", asset.getImageId(), before, asset,
+                        SecurityOperatorContext.currentUsername());
+                }
+            } else {
+                String format = switch (image.mediaType()) {
+                    case "image/jpeg" -> "jpg";
+                    case "image/png" -> "png";
+                    case "image/webp" -> "webp";
+                    default -> throw new BusinessException("商品图片格式不支持");
+                };
+                String id = IdGenerator.imageId();
+                String path = storageService.store(new ByteArrayInputStream(image.content()), "images/" + id + "." + format,
+                    image.content().length, image.mediaType());
+                stored.add(path);
+                asset = new ImageAssets();
+                asset.setImageId(id);
+                asset.setRspuId(rspuId);
+                asset.setImageType("original");
+                asset.setPrimary(primary);
+                asset.setAiProcessed(false);
+                asset.setStoragePath(path);
+                asset.setContentHash(contentHash);
+                asset.setFileSize((long) image.content().length);
+                asset.setFormat(format);
+                asset.setUploadedBy(SecurityOperatorContext.currentUsername());
+                asset.setCreatedAt(LocalDateTime.now());
+                int[] dimensions = ImageDimensions.read(image.content());
+                if (dimensions != null) {
+                    asset.setWidth(dimensions[0]);
+                    asset.setHeight(dimensions[1]);
+                }
+                imageAssetsMapper.insert(asset);
+                auditLogService.logCreate("image_assets", id, asset, SecurityOperatorContext.currentUsername());
+            }
+            updated.put(image.id(), asset.getImageId());
+        }
+        for (String oldId : previous.values()) {
+            if (updated.containsValue(oldId)) continue;
+            ImageAssets removed = imageAssetsMapper.selectById(oldId);
+            if (removed == null || !rspuId.equals(removed.getRspuId())) continue;
+            imageAssetsMapper.deleteById(oldId);
+            auditLogService.logUpdate("image_assets", oldId, removed, Map.of("removedFromOfficeRevision", true),
+                SecurityOperatorContext.currentUsername());
+        }
+        return updated;
+    }
+
     /**
      * 创建并落库 RSPU（active + 待复核），写审计日志，并补写风格/场景关联表。
      */
@@ -354,7 +489,8 @@ public class ProductService {
                                           Object sixDimTags,
                                           String productLevel, Integer warrantyYears, Object keySpecs,
                                           String productName, String externalCode, String entryFactoryCode,
-                                          String description, java.math.BigDecimal retailPrice, String sourceChannel) {
+                                          String description, java.math.BigDecimal retailPrice, String sourceChannel,
+                                          ReviewedOfficeEntry officeEntry) {
         String rspuId = IdGenerator.rspuId();
 
         RspuMaster rspu = new RspuMaster();
@@ -377,10 +513,23 @@ public class ProductService {
         rspu.setCreatedAt(LocalDateTime.now());
         rspu.setUpdatedAt(LocalDateTime.now());
         // INTEG-001：录入归属打标（谁录入谁负责）——factory-entry 归请求工厂，手工录入按当前账号身份
-        dataScopeHelper.applyOwnershipOnCreate(rspu, entryFactoryCode);
         rspu.setDescription(description);
         rspu.setRetailPrice(retailPrice);
-        recordEntry(rspu, sourceChannel);
+        if (officeEntry == null) {
+            dataScopeHelper.applyOwnershipOnCreate(rspu, entryFactoryCode);
+            recordEntry(rspu, sourceChannel);
+        } else {
+            // The review service already verified the intake workspace binding and factory status.
+            rspu.setOwnerType("FACTORY");
+            rspu.setOwnerFactoryCode(entryFactoryCode);
+            rspu.setOwnerVerified(true);
+            var actor = objectMapper.createObjectNode()
+                .put("workspaceId", officeEntry.workspaceId())
+                .put("actorId", officeEntry.actorId())
+                .put("actorName", officeEntry.actorName())
+                .put("actorKind", "OFFICE_USER");
+            ProductEntrySource.apply(rspu, actor, sourceChannel, officeEntry.batchId().toString(), officeEntry.actorId());
+        }
         rspuMapper.insert(rspu);
         auditLogService.logCreate("rspu_master", rspuId, rspu, SecurityOperatorContext.currentUsername());
         insertStyleSceneAssociations(rspu, sceneTags);
@@ -969,7 +1118,7 @@ public class ProductService {
      * @param objectKeys 已存储文件的对象键列表
      */
     private void registerStorageRollbackCleanup(List<String> objectKeys) {
-        if (!TransactionSynchronizationManager.isActualTransactionActive() || objectKeys.isEmpty()) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             return;
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {

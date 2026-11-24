@@ -63,6 +63,9 @@ class DataRetentionCleanupServiceTest {
     @Mock
     private AuditLogService auditLogService;
 
+    @Mock
+    private OfficeProductReviewRetentionService officeProductReviewRetention;
+
     private DataRetentionProperties properties;
 
     private DataRetentionCleanupService cleanupService;
@@ -72,10 +75,19 @@ class DataRetentionCleanupServiceTest {
         properties = new DataRetentionProperties();
         cleanupService = new DataRetentionCleanupService(properties, excelImportBatchMapper,
             excelImportRowMapper, documentImportBatchMapper, imageAssetsMapper, storageService,
-            auditLogService);
+            auditLogService, officeProductReviewRetention);
         // 默认无候选批次；个别测试覆盖
         lenient().when(excelImportBatchMapper.selectList(any())).thenReturn(List.of());
         lenient().when(documentImportBatchMapper.selectList(any())).thenReturn(List.of());
+    }
+
+    @Test
+    void cleanup_shouldRunOfficeReviewRetentionWithTheConfiguredBatchLimit() {
+        properties.setBatchSize(25);
+
+        cleanupService.cleanupExpiredImportData();
+
+        verify(officeProductReviewRetention).purgeCompleted(25);
     }
 
     private ExcelImportBatch excelBatch(String batchId, String status) {
@@ -222,6 +234,8 @@ class DataRetentionCleanupServiceTest {
         properties.setEnabled(false);
 
         cleanupService.cleanupExpiredImportData();
+
+        verifyNoInteractions(officeProductReviewRetention);
 
         verifyNoInteractions(excelImportBatchMapper, excelImportRowMapper, documentImportBatchMapper,
             imageAssetsMapper, storageService, auditLogService);
