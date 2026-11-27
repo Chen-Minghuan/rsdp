@@ -305,6 +305,7 @@ class ExcelAiImportServiceTest {
      * （异步执行本体，含任务 input_data 序列化/还原链路），返回导入结果，保持既有用例断言语义不变。
      */
     private ExcelAiImportResult confirmAndImport(ExcelAiMappingRequest request) {
+        confirmFixturePriceRoles(request);
         ExcelAiImportSubmitResult submit = excelAiImportService.confirmAndImport(request);
         ArgumentCaptor<AsyncTask> taskCaptor = ArgumentCaptor.forClass(AsyncTask.class);
         verify(asyncTaskMapper, atLeastOnce()).insert(taskCaptor.capture());
@@ -314,6 +315,25 @@ class ExcelAiImportServiceTest {
             .orElseThrow(() -> new IllegalStateException("未找到批次导入任务: " + submit.getTaskId()));
         when(asyncTaskMapper.selectById(submit.getTaskId())).thenReturn(importTask);
         return excelAiImportService.executeImport(submit.getTaskId(), submit.getBatchId());
+    }
+
+    /** Fixtures for factory-quote flows model the operator's explicit choice for ambiguous price columns. */
+    private void confirmFixturePriceRoles(ExcelAiMappingRequest request) {
+        if (request.getPriceColumnSelections() != null) return;
+        ExcelImportBatch batch = batchMapper.selectById(request.getBatchId());
+        if (batch == null || batch.getPriceColumns() == null) return;
+        try {
+            List<PriceColumnInfo> columns = objectMapper.readerForListOf(PriceColumnInfo.class).readValue(batch.getPriceColumns());
+            if (columns.stream().noneMatch(column -> "review".equals(column.getRole()))) return;
+            List<String> selected = request.getSelectedPriceColumns();
+            request.setPriceColumnSelections(columns.stream().map(column -> {
+                String role = selected != null && !selected.contains(column.getHeader()) ? "none"
+                    : "sales".equals(column.getRole()) ? "sales" : "factory";
+                return new com.rsdp.dto.request.PriceColumnSelection(column.getHeader(), role);
+            }).toList());
+        } catch (IOException e) {
+            throw new IllegalStateException("Invalid test price columns", e);
+        }
     }
 
     @Test
@@ -1528,7 +1548,7 @@ class ExcelAiImportServiceTest {
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", excelBytes);
 
         when(visionService.chatText(anyString(), anyString()))
-            .thenReturn("{\"mapping\":{\"图片\":null,\"类别\":\"categoryCode\",\"型号\":\"externalCode\",\"尺寸\":\"dimensions\",\"材质解析\":\"description\",\"出厂价\":\"retailPrice\"},\"categoryGuess\":\"DT\",\"notes\":\"ok\"}");
+            .thenReturn("{\"mapping\":{\"图片\":null,\"类别\":\"categoryCode\",\"型号\":\"externalCode\",\"尺寸\":\"dimensions\",\"材质解析\":\"description\",\"零售价\":\"retailPrice\"},\"categoryGuess\":\"DT\",\"notes\":\"ok\"}");
         when(storageService.store(any(), anyString(), anyLong(), anyString())).thenReturn("excel-imports/BATCH-TEST.xlsx");
 
         ExcelImportBatch savedBatch = new ExcelImportBatch();
@@ -3452,7 +3472,7 @@ class ExcelAiImportServiceTest {
             header.createCell(2).setCellValue("型号");
             header.createCell(3).setCellValue("尺寸");
             header.createCell(4).setCellValue("材质解析");
-            header.createCell(5).setCellValue("出厂价");
+            header.createCell(5).setCellValue("零售价");
 
             var row1 = sheet.createRow(1);
             row1.createCell(1).setCellValue("DT");
@@ -5234,6 +5254,7 @@ class ExcelAiImportServiceTest {
         request.setCategoryHint("FS");
         // 故意不设置 defaultFactoryCode
 
+        confirmFixturePriceRoles(request);
         BusinessException e = assertThrows(BusinessException.class,
             () -> excelAiImportService.confirmAndImport(request));
         assertTrue(e.getMessage().contains("默认工厂编码"), "异常信息: " + e.getMessage());
@@ -5258,6 +5279,7 @@ class ExcelAiImportServiceTest {
         request.setCategoryHint("FS");
         request.setDefaultFactoryCode("TESE");
 
+        confirmFixturePriceRoles(request);
         BusinessException e = assertThrows(BusinessException.class,
             () -> excelAiImportService.confirmAndImport(request));
         assertTrue(e.getMessage().contains("默认工厂编码不存在: TESE"), "异常信息: " + e.getMessage());
@@ -5311,6 +5333,8 @@ class ExcelAiImportServiceTest {
         ExcelImportBatch savedBatch = prepareCategoryBatch(createExcelWithMultiPriceColumns(),
             "{\"mapping\":{\"型号品名\":\"externalCode,productName\",\"产品尺寸\":\"dimensions\",\"材质说明\":\"materialTags\",\"价格-A级布\":\"__PRICE__:A级布\",\"价格-AA级布\":\"__PRICE__:AA级布\"},\"categoryGuess\":\"FS\",\"notes\":\"ok\"}");
 
+        savedBatch.setPriceColumns(savedBatch.getPriceColumns().replace("\"review\"", "\"factory\""));
+
         when(batchMapper.selectById(savedBatch.getBatchId())).thenReturn(savedBatch);
         when(storageService.get(anyString()))
             .thenAnswer(inv -> new ByteArrayInputStream(createExcelWithMultiPriceColumns()));
@@ -5343,6 +5367,8 @@ class ExcelAiImportServiceTest {
         // P2-10：selectedPriceColumns 为 null（未提供）→ 默认全部价格列
         ExcelImportBatch savedBatch = prepareCategoryBatch(createExcelWithMultiPriceColumns(),
             "{\"mapping\":{\"型号品名\":\"externalCode,productName\",\"产品尺寸\":\"dimensions\",\"材质说明\":\"materialTags\",\"价格-A级布\":\"__PRICE__:A级布\",\"价格-AA级布\":\"__PRICE__:AA级布\"},\"categoryGuess\":\"FS\",\"notes\":\"ok\"}");
+
+        savedBatch.setPriceColumns(savedBatch.getPriceColumns().replace("\"review\"", "\"factory\""));
 
         when(batchMapper.selectById(savedBatch.getBatchId())).thenReturn(savedBatch);
         when(storageService.get(anyString()))
@@ -6422,7 +6448,9 @@ class ExcelAiImportServiceTest {
             preview = excelAiImportService.previewMapping(file);
         }
 
-        assertEquals(2, preview.getPriceColumns().size(), "出厂价/销售价都应识别为价格列");
+        assertEquals(2, preview.getPriceColumns().size(), "出厂价和待核对的价格都应识别为价格列");
+        assertEquals(List.of("factory", "review"), preview.getPriceColumns().stream()
+            .map(com.rsdp.dto.response.PriceColumnInfo::getRole).toList());
 
         when(batchMapper.selectById(preview.getBatchId())).thenReturn(savedBatch);
         when(storageService.get(anyString()))
@@ -6439,9 +6467,12 @@ class ExcelAiImportServiceTest {
         request.setMapping(preview.getSuggestedMapping());
         request.setCategoryHint("FS");
         request.setDefaultFactoryCode("F001");
+        BusinessException missingRole = assertThrows(BusinessException.class,
+            () -> excelAiImportService.confirmAndImport(request));
+        assertTrue(missingRole.getMessage().contains("确认价格列用途"));
         request.setPriceColumnSelections(List.of(
             new com.rsdp.dto.request.PriceColumnSelection("出厂价", "factory"),
-            new com.rsdp.dto.request.PriceColumnSelection("销售价", "sales")));
+            new com.rsdp.dto.request.PriceColumnSelection("价格", "sales")));
 
         ExcelAiImportResult result = confirmAndImport(request);
 
@@ -6728,7 +6759,7 @@ class ExcelAiImportServiceTest {
             header.createCell(0).setCellValue("型号");
             header.createCell(1).setCellValue("名称");
             header.createCell(2).setCellValue("出厂价");
-            header.createCell(3).setCellValue("销售价");
+            header.createCell(3).setCellValue("价格");
             var data = sheet.createRow(1);
             data.createCell(0).setCellValue("ABC-001");
             data.createCell(1).setCellValue("休闲椅A");

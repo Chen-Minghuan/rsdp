@@ -7,7 +7,7 @@ import { ApiError } from '@/api/client'
 import { useTaskPolling } from '@/composables/useTaskPolling'
 import { useUserStore } from './user'
 import type { TaskItem } from '@/types/task'
-import type { ExcelAiMappingResponse, ExcelAiImportResult, ExcelAiImportStatus, ExcelCategoryMode, PriceColumnImportMode, PriceColumnRole, SheetInfo, PreviewDataGroup, PreviewDataRow, PreviewEdit } from '@/types/product'
+import type { ExcelAiMappingResponse, ExcelAiImportResult, ExcelAiImportStatus, ExcelCategoryMode, PriceColumnImportMode, SheetInfo, PreviewDataGroup, PreviewDataRow, PreviewEdit } from '@/types/product'
 
 /**
  * Excel AI 导入向导状态（跨路由保持）。
@@ -55,7 +55,9 @@ export const useExcelImportStore = defineStore('excelImport', () => {
 
   const selectedPriceColumns = ref<string[]>([])
   /** 价格列导入模式（表头 → factory/sales/none），初始值取后端建议 role，缺省 factory */
-  const priceColumnRoles = ref<Record<string, PriceColumnImportMode>>({})
+  const priceColumnRoles = ref<Record<string, PriceColumnImportMode | 'review'>>({})
+  const unconfirmedPriceColumns = computed(() => Object.entries(priceColumnRoles.value)
+    .filter(([, role]) => role === 'review').map(([header]) => header))
   /** 文件内全部工作表（多 sheet 时展示切换器；后端未返回时为空数组，按单 sheet 处理） */
   const sheets = ref<SheetInfo[]>([])
   const currentSheetIndex = ref(0)
@@ -277,11 +279,12 @@ export const useExcelImportStore = defineStore('excelImport', () => {
       confirmedCategoryMapping.value = Object.fromEntries(
         (result.categoryMappings || []).map(c => [c.rawValue, c.suggestedCode])
       )
-      // 价格列角色初始值取后端建议（无 role 字段时默认 factory），默认全部导入
+      // 历史预览可能没有角色。新预览中的 review 保留为未选择状态。
       priceColumnRoles.value = Object.fromEntries(
         (result.priceColumns || []).map(p => [p.header, p.role ?? 'factory'])
       )
-      selectedPriceColumns.value = (result.priceColumns || []).map(p => p.header)
+      selectedPriceColumns.value = (result.priceColumns || [])
+        .filter(p => p.role !== 'review' && p.role !== 'none').map(p => p.header)
       // 导入方式 per-sheet 生效：切换 sheet / 重新预览即新批次，重置方式与行级品类状态
       categoryMode.value = null
       candidateCategoryCodes.value = []
@@ -747,11 +750,14 @@ export const useExcelImportStore = defineStore('excelImport', () => {
       }
     }
 
-    // 价格列角色选择：「不导入」的列不进数组；selectedPriceColumns 同步为导入列以兼容旧后端
+    if (unconfirmedPriceColumns.value.length) {
+      errorMessage.value = `请确认价格列用途：${unconfirmedPriceColumns.value.join('、')}`
+      return
+    }
     const priceColumnSelections = Object.entries(priceColumnRoles.value)
-      .filter((entry): entry is [string, PriceColumnRole] => entry[1] !== 'none')
+      .filter((entry): entry is [string, PriceColumnImportMode] => entry[1] !== 'review')
       .map(([header, role]) => ({ header, role }))
-    selectedPriceColumns.value = priceColumnSelections.map(p => p.header)
+    selectedPriceColumns.value = priceColumnSelections.filter(p => p.role !== 'none').map(p => p.header)
 
     // 存在出厂价价格列时默认工厂编码必填（与后端 confirmAndImport 校验一致，前置拦截友好提示）
     if (priceColumnSelections.some(p => p.role === 'factory') && !defaultFactoryCode.value) {
@@ -1143,6 +1149,7 @@ export const useExcelImportStore = defineStore('excelImport', () => {
     batchProgress,
     selectedPriceColumns,
     priceColumnRoles,
+    unconfirmedPriceColumns,
     sheets,
     currentSheetIndex,
     currentSheetName,

@@ -42,6 +42,7 @@ const {
   importResult,
   taskList,
   priceColumnRoles,
+  unconfirmedPriceColumns,
   previewData,
   previewGroups,
   productHeaders,
@@ -1007,6 +1008,9 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
             <n-alert type="info" :show-icon="false">
               出厂价 = 生成工厂报价（RSKU）；销售价 = 仅记录为产品参考零售价；不导入 = 跳过该价格列。
             </n-alert>
+            <n-alert v-if="unconfirmedPriceColumns.length" type="warning">
+              请核对原表中的 {{ unconfirmedPriceColumns.join('、') }}，并选择列的用途。商品库显示销售价。
+            </n-alert>
             <n-space
               v-for="col in mappingResponse.priceColumns"
               :key="col.header"
@@ -1015,8 +1019,9 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
             >
               <span>{{ col.header }}（材质：{{ col.materialName || '未知' }}）</span>
               <n-select
-                :value="priceColumnRoles[col.header] ?? 'factory'"
+                :value="priceColumnRoles[col.header] === 'review' ? null : priceColumnRoles[col.header] ?? 'factory'"
                 :options="priceRoleOptions"
+                placeholder="请选择价格用途"
                 style="width: 260px;"
                 @update:value="(value: PriceColumnImportMode) => priceColumnRoles[col.header] = value"
               />
@@ -1101,7 +1106,7 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
           <n-button
             type="primary"
             :loading="uploading"
-            :disabled="missingProductLevelRowCount > 0 && !defaultProductLevel"
+            :disabled="unconfirmedPriceColumns.length > 0 || (missingProductLevelRowCount > 0 && !defaultProductLevel)"
             @click="handleImport"
           >
             开始导入

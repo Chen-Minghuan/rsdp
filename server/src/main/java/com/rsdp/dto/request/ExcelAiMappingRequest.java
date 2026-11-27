@@ -124,7 +124,7 @@ public class ExcelAiMappingRequest {
     private List<String> selectedPriceColumns;
 
     /**
-     * 用户确认要导入的价格列及角色（factory/sales）列表。
+     * 用户确认的价格列角色（factory/sales/none）列表，待确认的列须逐列指定。
      * 契约：与 selectedPriceColumns 同时存在时以本字段为准；本字段为 null 时回退 selectedPriceColumns；
      * 显式空数组 [] = 用户明确不选任何价格列。
      */

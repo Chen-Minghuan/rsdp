@@ -206,6 +206,8 @@ public class ExcelAiImportService {
     private static final String PRICE_ROLE_FACTORY = "factory";
     /** 价格列角色：销售价（写 RSPU 零售参考价，不建变体/RSKU） */
     private static final String PRICE_ROLE_SALES = "sales";
+    private static final String PRICE_ROLE_REVIEW = "review";
+    private static final String PRICE_ROLE_NONE = "none";
     /** 批次导入异步任务类型（async_task.task_type，阶段 3.2 confirm 异步化） */
     public static final String TASK_TYPE_EXCEL_IMPORT = "excel_import";
     /** Supplier Ref provenance：本链路的 source_system 标记（§6，只作 provenance 不参与 Identity） */
@@ -2796,11 +2798,16 @@ public class ExcelAiImportService {
                 continue;
             }
             String standardField = aiMapping.get(cleanHeader);
+            String fallbackField = fuzzyMatchStandardField(cleanHeader);
             if (!StringUtils.hasText(standardField)) {
-                standardField = fuzzyMatchStandardField(cleanHeader);
+                standardField = fallbackField;
             }
             if (!StringUtils.hasText(standardField)) {
                 continue;
+            }
+            boolean priceColumn = fallbackField != null && (fallbackField.startsWith("__PRICE__:") || "retailPrice".equals(fallbackField));
+            if (priceColumn && !standardField.startsWith("__PRICE__:") && !PRICE_ROLE_SALES.equals(resolvePriceRole(mergedHeader))) {
+                standardField = fallbackField.startsWith("__PRICE__:") ? fallbackField : "__PRICE__:" + cleanHeader;
             }
 
             // 丢弃纯内嵌图片列被 AI 误映射的 URL 字段：含内嵌图片的列应走图片提取，
@@ -2839,20 +2846,20 @@ public class ExcelAiImportService {
 
     /**
      * 按表头关键词识别价格列角色：出厂价/工厂价/EXW → factory；
-     * 销售价/含税价/零售价/市场价 → sales；其余默认 factory。
+     * 销售价/含税价/零售价/市场价 → sales；含义不明确或提示冲突时待确认。
      *
      * @param header 价格列原始表头
-     * @return "factory" | "sales"
+     * @return 价格列角色或待确认状态
      */
     private String resolvePriceRole(String header) {
-        if (!StringUtils.hasText(header)) {
-            return PRICE_ROLE_FACTORY;
-        }
-        String h = header.toLowerCase();
-        if (h.contains("销售价") || h.contains("含税价") || h.contains("零售价") || h.contains("市场价")) {
-            return PRICE_ROLE_SALES;
-        }
-        return PRICE_ROLE_FACTORY;
+        if (!StringUtils.hasText(header)) return PRICE_ROLE_REVIEW;
+        String h = header.toLowerCase(java.util.Locale.ROOT);
+        boolean factory = h.contains("出厂") || h.contains("工厂") || h.contains("供货") || h.contains("采购")
+            || h.contains("批发") || h.contains("成本") || h.contains("exw") || h.contains("factory price") || h.contains("wholesale");
+        boolean sales = h.contains("销售价") || h.contains("零售价") || h.contains("市场价")
+            || h.contains("retail price") || h.contains("selling price") || (!factory && h.contains("含税价"));
+        if (factory == sales) return PRICE_ROLE_REVIEW;
+        return factory ? PRICE_ROLE_FACTORY : PRICE_ROLE_SALES;
     }
 
     // ==================== 标准模板直导（V26 映射模板） ====================
@@ -2899,6 +2906,9 @@ public class ExcelAiImportService {
                 result.priceColumns = objectMapper.readValue(template.getPriceColumnRoles(),
                     new TypeReference<List<PriceColumnInfo>>() {
                     });
+                for (PriceColumnInfo column : result.priceColumns) {
+                    if (!Boolean.TRUE.equals(column.getRoleConfirmed())) column.setRole(resolvePriceRole(column.getHeader()));
+                }
             }
         } catch (Exception e) {
             throw new BusinessException("映射模板数据损坏，请重新保存模板: " + template.getTemplateName());
@@ -2928,15 +2938,12 @@ public class ExcelAiImportService {
             // 价格列角色：用户确认的角色选择优先，未选择的按当前角色落库
             List<PriceColumnInfo> priceColumns = loadPriceColumns(batch);
             if (request.getPriceColumnSelections() != null) {
-                Map<String, String> roleByHeader = new HashMap<>();
-                for (PriceColumnSelection sel : request.getPriceColumnSelections()) {
-                    roleByHeader.put(sel.getHeader(), PRICE_ROLE_SALES.equals(sel.getRole())
-                        ? PRICE_ROLE_SALES : PRICE_ROLE_FACTORY);
-                }
+                Map<String, String> roleByHeader = explicitPriceRoles(request.getPriceColumnSelections());
                 for (PriceColumnInfo info : priceColumns) {
                     String selectedRole = roleByHeader.get(info.getHeader());
                     if (selectedRole != null) {
                         info.setRole(selectedRole);
+                        info.setRoleConfirmed(true);
                     }
                 }
             }
@@ -3655,7 +3662,7 @@ public class ExcelAiImportService {
             return "retailPrice";
         }
         // 价格类表头走价格列通道（由用户在向导中勾选启用），不要误映射为参考价格带
-        if (h.contains("价格") || h.contains("price") || h.contains("出厂价")
+        if (h.contains("价格") || h.contains("price") || h.contains("出厂价") || h.contains("工厂价") || h.contains("供货价") || h.contains("exw")
             || h.contains("销售价") || h.contains("单价") || h.contains("批发价")) {
             return "__PRICE__:" + cleanHeader;
         }
@@ -3953,8 +3960,7 @@ public class ExcelAiImportService {
      *
      * <p>优先级：priceColumnSelections（新契约，逐列带 factory/sales 角色）
      * > selectedPriceColumns（旧契约兼容，全部视为 factory）。两者都为 null 时默认全部
-     * （保留 preview 识别的角色）；显式空数组 = 不选任何价格列。请求中的未知表头忽略；
-     * 角色仅接受 "sales"，其余一律 factory。</p>
+     * （保留 preview 识别的角色）；待确认的列必须明确指定 factory、sales 或 none。</p>
      *
      * @param all     批次识别的全部价格列
      * @param request 确认导入请求
@@ -3962,21 +3968,17 @@ public class ExcelAiImportService {
      */
     private List<PriceColumnInfo> resolveSelectedPriceColumns(List<PriceColumnInfo> all,
                                                               ExcelAiMappingRequest request) {
+        Map<String, String> roleByHeader = explicitPriceRoles(request.getPriceColumnSelections());
+        var pending = all.stream().filter(column -> PRICE_ROLE_REVIEW.equals(column.getRole()))
+            .map(PriceColumnInfo::getHeader).filter(header -> !roleByHeader.containsKey(header)).toList();
+        if (!pending.isEmpty()) {
+            throw new BusinessException("请确认价格列用途：" + String.join("、", pending));
+        }
         if (request.getPriceColumnSelections() != null) {
-            if (request.getPriceColumnSelections().isEmpty()) {
-                return List.of();
-            }
-            Map<String, String> roleByHeader = new HashMap<>();
-            for (PriceColumnSelection selection : request.getPriceColumnSelections()) {
-                if (selection != null && StringUtils.hasText(selection.getHeader())) {
-                    roleByHeader.put(selection.getHeader(),
-                        PRICE_ROLE_SALES.equals(selection.getRole()) ? PRICE_ROLE_SALES : PRICE_ROLE_FACTORY);
-                }
-            }
             List<PriceColumnInfo> result = new ArrayList<>();
             for (PriceColumnInfo column : all) {
                 String role = roleByHeader.get(column.getHeader());
-                if (role == null) {
+                if (role == null || PRICE_ROLE_NONE.equals(role)) {
                     continue;
                 }
                 column.setRole(role);
@@ -3985,11 +3987,25 @@ public class ExcelAiImportService {
             return result;
         }
         // 旧契约：selectedPriceColumns 选择的价格列全部视为 factory
-        List<PriceColumnInfo> selected = filterSelectedPriceColumns(all, request.getSelectedPriceColumns());
+        List<PriceColumnInfo> selected = filterSelectedPriceColumns(all, request.getSelectedPriceColumns())
+            .stream().filter(p -> !PRICE_ROLE_NONE.equals(p.getRole())).toList();
         if (request.getSelectedPriceColumns() != null) {
             selected.forEach(p -> p.setRole(PRICE_ROLE_FACTORY));
         }
         return selected;
+    }
+
+    private Map<String, String> explicitPriceRoles(List<PriceColumnSelection> selections) {
+        if (selections == null) return Map.of();
+        Map<String, String> roles = new HashMap<>();
+        for (PriceColumnSelection selection : selections) {
+            if (selection == null || !StringUtils.hasText(selection.getHeader())) continue;
+            String role = selection.getRole();
+            if (PRICE_ROLE_SALES.equals(role) || PRICE_ROLE_FACTORY.equals(role) || PRICE_ROLE_NONE.equals(role)) {
+                roles.put(selection.getHeader(), role);
+            }
+        }
+        return roles;
     }
 
     private EmbeddedImagesResult loadEmbeddedImages(ExcelImportBatch batch) {

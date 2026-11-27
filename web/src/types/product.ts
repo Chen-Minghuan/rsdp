@@ -396,7 +396,7 @@ export interface DocumentImportResult {
 export type PriceColumnRole = 'factory' | 'sales'
 
 /**
- * 价格列导入模式（仅前端使用）：角色 + none（不导入）。
+ * 逐列选择的角色或跳过。
  */
 export type PriceColumnImportMode = PriceColumnRole | 'none'
 
@@ -408,15 +408,15 @@ export interface PriceColumnInfo {
   materialName: string
   suggestedField: string
   /** 后端建议的价格列角色；缺省时前端默认 factory */
-  role?: PriceColumnRole
+  role?: PriceColumnImportMode | 'review'
 }
 
 /**
- * 用户确认后的价格列选择（「不导入」的列不进入该数组）。
+ * 用户确认后的价格列选择。
  */
 export interface PriceColumnSelection {
   header: string
-  role: PriceColumnRole
+  role: PriceColumnImportMode
 }
 
 /**

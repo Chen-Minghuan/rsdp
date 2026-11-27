@@ -1,5 +1,6 @@
 package com.rsdp.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
 
 /**
@@ -26,10 +27,11 @@ public class PriceColumnInfo {
     private String suggestedField;
 
     /**
-     * 价格列角色："factory"（出厂价，建变体 + RSKU）| "sales"（销售价，写 RSPU 零售参考价）。
-     *
-     * <p>按表头关键词识别：出厂价/工厂价/EXW → factory；销售价/含税价/零售价/市场价 → sales；
-     * 其余默认 factory。历史批次（无该字段）反序列化为 null，消费侧按 factory 处理。</p>
+     * 价格列角色：factory 出厂价、sales 销售价、review 待确认、none 不导入。
      */
     private String role;
+
+    /** 映射模板从明确提交的逐列选择保存此标记。 */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Boolean roleConfirmed;
 }

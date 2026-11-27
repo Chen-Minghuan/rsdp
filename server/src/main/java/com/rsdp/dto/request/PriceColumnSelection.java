@@ -21,7 +21,7 @@ public class PriceColumnSelection {
     private String header;
 
     /**
-     * 价格列角色："factory" | "sales"；缺省/非法值按 factory 处理。
+     * 价格列角色：factory 出厂价、sales 销售价、none 跳过该列。
      */
     private String role;
 }
