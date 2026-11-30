@@ -1,17 +1,20 @@
 package com.rsdp.util;
 
 import lombok.extern.slf4j.Slf4j;
+import org.apache.poi.openxml4j.opc.PackagePart;
 import org.apache.poi.openxml4j.util.ZipSecureFile;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.ClientAnchor;
 import org.apache.poi.ss.usermodel.Drawing;
 import org.apache.poi.ss.usermodel.Picture;
 import org.apache.poi.ss.usermodel.PictureData;
+import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Shape;
 import org.apache.poi.ss.usermodel.ShapeContainer;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -21,6 +24,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -110,20 +114,24 @@ public final class ExcelImageExtractor {
                 throw new IOException("Excel 文件 Sheet 数量超过上限 " + MAX_SHEETS);
             }
 
-            // 遍历全部 Sheet：多 Sheet 文件的消费侧（ExcelAiImportService）按批次 sheet_index
-            // 以 "sheetIndex,row" key 取本 sheet 的图；配额（字节/张数）全工作簿共享
-            for (int sheetIndex = 0; sheetIndex < workbook.getNumberOfSheets(); sheetIndex++) {
+            Map<String, PackagePart> cellPictures = workbook instanceof XSSFWorkbook xlsx
+                ? WpsCellPictures.readIndex(xlsx) : Map.of();
+            // 多 Sheet 以 "sheetIndex,row" 区分，工作簿共享图片张数和字节配额。
+            for (int sheetIndex = 0;
+                 sheetIndex < workbook.getNumberOfSheets() && state.truncationReason == null;
+                 sheetIndex++) {
                 Sheet sheet = workbook.getSheetAt(sheetIndex);
                 Drawing<?> drawing = sheet.getDrawingPatriarch();
-                if (drawing == null) {
-                    continue;
-                }
-                for (Shape shape : drawing) {
-                    // 局部截断标记无条件守卫（不依赖可选输出参数）
-                    if (state.truncationReason != null) {
-                        break;
+                if (drawing != null) {
+                    for (Shape shape : drawing) {
+                        if (state.truncationReason != null) {
+                            break;
+                        }
+                        collectFromShape(shape, maxTotalImageBytes, state, sheetIndex);
                     }
-                    collectFromShape(shape, maxTotalImageBytes, state, sheetIndex);
+                }
+                if (state.truncationReason == null && !cellPictures.isEmpty()) {
+                    collectCellPictures(sheet, cellPictures, maxTotalImageBytes, state, sheetIndex);
                 }
             }
         } catch (IOException e) {
@@ -179,48 +187,89 @@ public final class ExcelImageExtractor {
             }
 
             PictureData pictureData = picture.getPictureData();
-            if (pictureData == null || pictureData.getData() == null || pictureData.getData().length == 0) {
+            if (pictureData == null) {
                 return;
             }
-
-            // 非 web 图片格式（EMF/WMF/TIFF）浏览器无法渲染：提取阶段直接跳过，
-            // 不占用字节/张数配额（服务层仍保留同类跳过逻辑作为双保险）
             String extension = resolveExtension(pictureData.suggestFileExtension());
             if (NON_WEB_IMAGE_FORMATS.contains(extension)) {
                 return;
             }
-
-            if (++state.pictureCount > MAX_PICTURES) {
-                log.warn("内嵌图片数量超过上限 {}，截断剩余图片", MAX_PICTURES);
-                state.truncationReason = "内嵌图片数量超过上限 " + MAX_PICTURES + " 张";
-                return;
-            }
-            state.totalImageBytes += pictureData.getData().length;
-            if (state.totalImageBytes > maxTotalImageBytes) {
-                log.warn("内嵌图片总大小超过上限 {} 字节，截断剩余图片", maxTotalImageBytes);
-                state.truncationReason = "内嵌图片总大小超过上限 " + (maxTotalImageBytes / 1024 / 1024) + "MB";
+            byte[] bytes = pictureData.getData();
+            if (!reservePicture(bytes, maxTotalImageBytes, state)) {
                 return;
             }
 
             int colIndex = Math.max(0, anchor.getCol1());
-            // 组合式图片常跨多行锚定（如「一桌三椅」组合图覆盖茶桌/主椅/方凳行），
-            // 把同一张图分发到锚点覆盖的每一行，避免只有首行有图、其余成员无图。
-            // 配额（张数/字节）已在上方按原图计数，分发不再额外累加。
+            // 跨行浮动图片在每个覆盖行复用同一份图片数据。
             for (int row = row1; row <= row2; row++) {
-                String key = buildKey(sheetIndex, row);
-                EmbeddedImage image = new EmbeddedImage(
-                    pictureData.getData(),
-                    extension,
-                    colIndex,
-                    row,
-                    sheetIndex
-                );
-                state.result.computeIfAbsent(key, k -> new ArrayList<>()).add(image);
+                addImage(state, bytes, extension, colIndex, row, sheetIndex);
             }
         } catch (Exception e) {
             // 单张图片损坏/无法解析时跳过，不影响其余图片提取
             log.warn("跳过无法解析的内嵌图片", e);
         }
+    }
+
+    private static void collectCellPictures(Sheet sheet, Map<String, PackagePart> cellPictures,
+                                            long maxTotalImageBytes, ExtractionState state, int sheetIndex) {
+        for (Row row : sheet) {
+            for (Cell cell : row) {
+                String pictureId = WpsCellPictures.pictureId(cell);
+                PackagePart part = pictureId == null ? null : cellPictures.get(pictureId);
+                if (part == null) {
+                    continue;
+                }
+                String extension = switch (part.getContentType().toLowerCase(Locale.ROOT)) {
+                    case "image/jpeg" -> "jpg";
+                    case "image/png" -> "png";
+                    case "image/gif" -> "gif";
+                    case "image/bmp" -> "bmp";
+                    default -> null;
+                };
+                if (extension == null) {
+                    continue;
+                }
+                try (InputStream input = part.getInputStream()) {
+                    long remaining = Math.max(0, maxTotalImageBytes - state.totalImageBytes);
+                    int readLimit = (int) Math.min(Integer.MAX_VALUE - 9L, remaining) + 1;
+                    byte[] bytes = input.readNBytes(readLimit);
+                    if (reservePicture(bytes, maxTotalImageBytes, state)) {
+                        addImage(state, bytes, extension, cell.getColumnIndex(), row.getRowNum(), sheetIndex);
+                    }
+                    if (state.truncationReason != null) {
+                        return;
+                    }
+                } catch (IOException e) {
+                    log.warn("跳过无法解析的 WPS 单元格图片", e);
+                }
+            }
+        }
+    }
+
+    private static boolean reservePicture(byte[] bytes, long maxTotalImageBytes, ExtractionState state) {
+        if (bytes == null || bytes.length == 0) {
+            return false;
+        }
+        if (state.pictureCount >= MAX_PICTURES) {
+            log.warn("内嵌图片数量超过上限 {}，截断剩余图片", MAX_PICTURES);
+            state.truncationReason = "内嵌图片数量超过上限 " + MAX_PICTURES + " 张";
+            return false;
+        }
+        if (bytes.length > maxTotalImageBytes - state.totalImageBytes) {
+            log.warn("内嵌图片总大小超过上限 {} 字节，截断剩余图片", maxTotalImageBytes);
+            state.truncationReason = "内嵌图片总大小超过上限 " + (maxTotalImageBytes / 1024 / 1024) + "MB";
+            return false;
+        }
+        state.pictureCount++;
+        state.totalImageBytes += bytes.length;
+        return true;
+    }
+
+    private static void addImage(ExtractionState state, byte[] bytes, String extension, int colIndex,
+                                 int rowIndex, int sheetIndex) {
+        String key = buildKey(sheetIndex, rowIndex);
+        state.result.computeIfAbsent(key, k -> new ArrayList<>())
+            .add(new EmbeddedImage(bytes, extension, colIndex, rowIndex, sheetIndex));
     }
 
     /**

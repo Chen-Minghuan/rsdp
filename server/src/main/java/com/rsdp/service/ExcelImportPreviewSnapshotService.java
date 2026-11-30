@@ -2,6 +2,7 @@ package com.rsdp.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.rsdp.entity.ExcelImportBatch;
 import com.rsdp.entity.ExcelImportPreviewRevision;
 import com.rsdp.entity.ExcelImportProductGroup;
@@ -19,6 +20,7 @@ import com.rsdp.dto.request.CategoryMode;
 import com.rsdp.util.IdGenerator;
 import lombok.RequiredArgsConstructor;
 import lombok.Value;
+import lombok.With;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -131,6 +133,7 @@ public class ExcelImportPreviewSnapshotService {
     @Value
     public static class CreateRevisionCommand {
         String batchId;
+        @With
         Long expectedRevision;
 
         Integer sourceSheetIndex;
@@ -287,6 +290,58 @@ public class ExcelImportPreviewSnapshotService {
             return Optional.empty();
         }
         return Optional.of(new SnapshotView(header, groupMapper.listByRevision(batchId, revision)));
+    }
+
+    /** 在保存成功但响应丢失时，只允许同一操作者重放完全一致的品类修订。 */
+    public Optional<CategoryReplay> replayCategoryRevision(CreateRevisionCommand command, Long current) {
+        long expected = command.getExpectedRevision() == null ? 0 : command.getExpectedRevision();
+        if (current == null || current <= expected || command.getCategoryMode() == null
+                || !StringUtils.hasText(command.getCreatedBy())) {
+            return Optional.empty();
+        }
+        return getSnapshot(command.getBatchId(), current)
+            .flatMap(snapshot -> matchCategoryRevision(command, snapshot));
+    }
+
+    public record CategoryReplay(ExcelImportPreviewRevision revision, boolean needsReseal) {}
+
+    private Optional<CategoryReplay> matchCategoryRevision(CreateRevisionCommand command, SnapshotView snapshot) {
+        var revision = snapshot.getRevision();
+        if (!Objects.equals(revision.getCreatedBy(), command.getCreatedBy())
+                || !Objects.equals(revision.getSourceSheetIndex(), command.getSourceSheetIndex())
+                || !Objects.equals(revision.getCategoryMode(), command.getCategoryMode().name())
+                || !Objects.equals(revision.getCategoryHint(), command.getCategoryHint())
+                || !Objects.equals(revision.getMappingHash(), command.getMappingHash())
+                || !Objects.equals(revision.getNormalizerVersion(), command.getNormalizerVersion())
+                || snapshot.getGroups().size() != command.getGroups().size()) {
+            return Optional.empty();
+        }
+        try {
+            if (!Objects.equals(MAPPER.readTree(revision.getCandidateCategoryCodes()), MAPPER.valueToTree(command.getCandidateCategoryCodes()))) {
+                return Optional.empty();
+            }
+            Map<String, ExcelImportProductGroup> saved = new HashMap<>();
+            snapshot.getGroups().forEach(group -> saved.put(group.getProductGroupKey(), group));
+            boolean needsReseal = false;
+            for (var input : command.getGroups()) {
+                var group = saved.get(input.getProductGroupKey());
+                if (group == null || !(MAPPER.readTree(group.getNormalizedPayload()) instanceof ObjectNode payload)) {
+                    return Optional.empty();
+                }
+                JsonNode ref = payload.remove("sourceRowsRef");
+                if (ref == null || !ref.isTextual() || !payload.equals(input.getNormalizedPayload())) {
+                    return Optional.empty();
+                }
+                var match = sensitiveValueService.compareForReplay(group.getBatchId(), group.getPreviewRevision(),
+                    group.getGroupId(), ref.asText(), input.getSourceRows());
+                if (match == null || match == ExcelImportSensitiveValueService.ReplayMatch.MISMATCH) return Optional.empty();
+                needsReseal |= match == ExcelImportSensitiveValueService.ReplayMatch.RETIRED_KEY;
+            }
+            if (needsReseal && !verifySnapshotHash(revision.getBatchId(), revision.getPreviewRevision())) return Optional.empty();
+            return Optional.of(new CategoryReplay(revision, needsReseal));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException invalidSnapshot) {
+            return Optional.empty();
+        }
     }
 
     /** Load the exact source cell values sealed in a revision, ordered by physical Excel row. */

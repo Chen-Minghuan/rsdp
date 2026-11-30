@@ -1,5 +1,7 @@
 package com.rsdp.util;
 
+import org.apache.poi.openxml4j.opc.PackagingURIHelper;
+import org.apache.poi.openxml4j.opc.TargetMode;
 import org.apache.poi.ss.usermodel.ClientAnchor;
 import org.apache.poi.ss.usermodel.Drawing;
 import org.apache.poi.ss.usermodel.Sheet;
@@ -12,9 +14,12 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -129,6 +134,62 @@ class ExcelImageExtractorTest {
         assertTrue(truncated[0], "超过上限应标记截断");
         int totalImages = result.values().stream().mapToInt(List::size).sum();
         assertEquals(1, totalImages, "应保留截断前已提取的第一张图");
+    }
+
+    @Test
+    void extract_shouldResolveWpsCellImagesAndShareQuotaWithFloatingImages() throws Exception {
+        byte[] png = createPngImageBytes();
+        byte[] xlsx;
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            Sheet floating = workbook.createSheet("浮动图片");
+            var anchor = workbook.getCreationHelper().createClientAnchor();
+            anchor.setRow1(1);
+            anchor.setRow2(1);
+            floating.createDrawingPatriarch().createPicture(anchor, workbook.addPicture(png, Workbook.PICTURE_TYPE_PNG));
+
+            var row = workbook.createSheet("单元格图片").createRow(3);
+            row.createCell(0).setCellFormula("_xlfn.DISPIMG(\"ID_PNG\",1)");
+            row.createCell(1).setCellFormula("DISPIMG(\"ID_MISSING\",1)");
+
+            var indexName = PackagingURIHelper.createPartName("/xl/cellimages.xml");
+            var mediaName = PackagingURIHelper.createPartName("/xl/media/wps.png");
+            var index = workbook.getPackage().createPart(indexName, "application/vnd.wps-officedocument.cellimage+xml");
+            var media = workbook.getPackage().createPart(mediaName, "image/png");
+            workbook.getPackagePart().addRelationship(indexName, TargetMode.INTERNAL,
+                "http://www.wps.cn/officeDocument/2020/cellImage");
+            index.addRelationship(mediaName, TargetMode.INTERNAL,
+                "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image", "rId1");
+            try (var imageOutput = media.getOutputStream(); var indexOutput = index.getOutputStream()) {
+                imageOutput.write(png);
+                indexOutput.write("""
+                    <cellImages xmlns="http://www.wps.cn/officeDocument/2017/etCustomData"
+                                xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"
+                                xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+                                xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+                      <cellImage><xdr:pic>
+                        <xdr:nvPicPr><xdr:cNvPr id="1" name="ID_PNG"/></xdr:nvPicPr>
+                        <xdr:blipFill><a:blip r:embed="rId1"/></xdr:blipFill>
+                      </xdr:pic></cellImage>
+                    </cellImages>
+                    """.getBytes(StandardCharsets.UTF_8));
+            }
+            workbook.write(output);
+            xlsx = output.toByteArray();
+        }
+        MultipartFile file = new MockMultipartFile("file", "wps.xlsx", null, xlsx);
+
+        var result = ExcelImageExtractor.extractWithLimit(file, 2L * png.length);
+        assertFalse(result.truncated());
+        assertEquals(1, result.images().get("0,1").size());
+        var images = result.images().get("1,3");
+        assertEquals(1, images.size());
+        assertEquals(0, images.getFirst().colIndex());
+        assertEquals("png", images.getFirst().extension());
+        assertArrayEquals(png, images.getFirst().bytes());
+
+        var limited = ExcelImageExtractor.extractWithLimit(file, png.length);
+        assertTrue(limited.truncated());
+        assertEquals(Set.of("0,1"), limited.images().keySet());
     }
 
     private byte[] createExcelWithImageOnSecondSheet() throws IOException {

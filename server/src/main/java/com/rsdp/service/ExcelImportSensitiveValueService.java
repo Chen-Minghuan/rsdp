@@ -1,5 +1,8 @@
 package com.rsdp.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rsdp.entity.ExcelImportSensitiveValue;
 import com.rsdp.mapper.ExcelImportSensitiveValueMapper;
 import com.rsdp.supplychain.hash.CanonicalSerializer;
@@ -40,6 +43,7 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class ExcelImportSensitiveValueService {
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     /** 当前 AES 加密体系的固定版本号（versioned keyring 升级归 P0-E，§43.2）。 */
     public static final int CURRENT_ENCRYPTION_KEY_VERSION = 1;
@@ -80,6 +84,31 @@ public class ExcelImportSensitiveValueService {
 
     /** Read and authenticate the source rows bound to a specific group and revision. */
     public String readGroupSourceRows(String batchId, long revision, String groupId, String sensitiveRef) {
+        var row = requireSourceRows(batchId, revision, groupId, sensitiveRef);
+        String plain = AesEncryptionUtil.decryptText(row.getCiphertext());
+        if (!sensitiveValueHmac.verify(plain, row.getValueHmac(), row.getHmacKeyVersion())) {
+            throw new IllegalStateException("Preview Snapshot 源行完整性校验失败");
+        }
+        return plain;
+    }
+
+    public enum ReplayMatch { MATCH, RETIRED_KEY, MISMATCH }
+
+    /** Compare the caller's rebuilt rows to the bound AES-authenticated rows without returning decrypted data. */
+    public ReplayMatch compareForReplay(String batchId, long revision, String groupId, String sensitiveRef, JsonNode expected) {
+        try {
+            var row = requireSourceRows(batchId, revision, groupId, sensitiveRef);
+            String plain = AesEncryptionUtil.decryptText(row.getCiphertext());
+            if (plain == null || expected == null || !Objects.equals(expected, JSON.readTree(plain))) return ReplayMatch.MISMATCH;
+            if (!sensitiveValueHmac.supportedKeyVersions().contains(row.getHmacKeyVersion())) return ReplayMatch.RETIRED_KEY;
+            return sensitiveValueHmac.verify(plain, row.getValueHmac(), row.getHmacKeyVersion())
+                ? ReplayMatch.MATCH : ReplayMatch.MISMATCH;
+        } catch (IllegalStateException | IllegalArgumentException | JsonProcessingException invalidSourceRows) {
+            return ReplayMatch.MISMATCH;
+        }
+    }
+
+    private ExcelImportSensitiveValue requireSourceRows(String batchId, long revision, String groupId, String sensitiveRef) {
         ExcelImportSensitiveValue row = sensitiveValueMapper.selectById(sensitiveRef);
         if (row == null || !Objects.equals(batchId, row.getBatchId())
             || !Objects.equals(revision, row.getPreviewRevision())
@@ -87,11 +116,7 @@ public class ExcelImportSensitiveValueService {
             || !"/sourceRows".equals(row.getValuePath())) {
             throw new IllegalStateException("Preview Snapshot 源行引用无效");
         }
-        String plain = AesEncryptionUtil.decryptText(row.getCiphertext());
-        if (!sensitiveValueHmac.verify(plain, row.getValueHmac(), row.getHmacKeyVersion())) {
-            throw new IllegalStateException("Preview Snapshot 源行完整性校验失败");
-        }
-        return plain;
+        return row;
     }
 
     /** List immutable sensitive hash inputs for a revision. */

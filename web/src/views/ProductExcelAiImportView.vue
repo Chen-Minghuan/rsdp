@@ -806,7 +806,7 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
     <!-- 步骤 2：确认映射 -->
     <n-card v-if="currentStep === 2" title="确认字段映射">
       <n-spin :show="uploading">
-        <n-space vertical :size="16">
+        <n-space vertical :size="16" :inert="uploading">
           <n-space v-if="sheets.length > 1" align="center">
             <span>工作表（Sheet）：</span>
             <n-select
@@ -948,7 +948,7 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
     <!-- 步骤 3：数据清洗 -->
     <n-card v-if="currentStep === 3" title="数据清洗">
       <n-spin :show="uploading || confirmingCleanReview">
-        <n-space vertical :size="16">
+        <n-space vertical :size="16" :inert="uploading || confirmingCleanReview">
           <n-alert type="info" :show-icon="false">
             左侧选择商品，右侧检查商品字段与变体信息。编辑结果会应用到本次导入。
           </n-alert>
@@ -1100,7 +1100,7 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
         </n-card>
 
         <n-space>
-          <n-button @click="currentStep = 3">
+          <n-button :disabled="uploading" @click="currentStep = 3">
             上一步
           </n-button>
           <n-button

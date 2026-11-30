@@ -584,7 +584,8 @@ export async function applyExcelAiCategoryRevision(
 ): Promise<ExcelAiCategoryRevisionResponse> {
   const { data: result } = await apiClient.post<ApiResult<ExcelAiCategoryRevisionResponse>>(
     `/v1/products/excel-ai-import/${batchId}/category-revision`,
-    request
+    request,
+    { timeout: 90000 }
   )
   return result.data
 }

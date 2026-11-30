@@ -3176,7 +3176,8 @@ public class ExcelAiImportService {
             }
             nonBlank++;
             String header = ExcelHeaderNormalizer.clean(entry.getKey());
-            if (StringUtils.hasText(header) && header.contains(value)) {
+            if (StringUtils.hasText(header) && (header.contains(value)
+                || ExcelHeaderNormalizer.matchesEnglishHeader(header, value))) {
                 selfRef++;
             }
         }
@@ -3803,7 +3804,8 @@ public class ExcelAiImportService {
                 int physicalIndex = dataRowPhysicalIndexes.get(i);
                 keyedRow.put("__rowIndex__", String.valueOf(physicalIndex + 1));
                 String modelValue = modelColumn != null ? dataRows.get(i).get(modelColumn) : null;
-                if (StringUtils.hasText(modelValue) && preambleValues.contains(modelValue.trim())) {
+                boolean repeatedPreamble = StringUtils.hasText(modelValue) && preambleValues.contains(modelValue.trim());
+                if (repeatedPreamble || isSectionTitleBeforeRepeatedHeader(dataRows, i, headerMap)) {
                     keyedRow.put("__sourceRowType__", "repeated_preamble");
                 } else if (StringUtils.hasText(modelValue)) {
                     keyedRow.put("__modelStart__", "true");
@@ -3828,6 +3830,26 @@ public class ExcelAiImportService {
             throw e;
         }
         return batch;
+    }
+
+    /** 报价册分段标题占用首列图片格，且下一行重新列出表头，不应继承上一个商品的型号。 */
+    private boolean isSectionTitleBeforeRepeatedHeader(List<Map<Integer, String>> rows, int index,
+                                                       Map<Integer, String> headerMap) {
+        if (index + 1 >= rows.size() || headerMap.isEmpty()) {
+            return false;
+        }
+        int firstColumn = Collections.min(headerMap.keySet());
+        if (!isEmbeddedImageHeader(headerMap.get(firstColumn))) {
+            return false;
+        }
+        Map<Integer, String> row = rows.get(index);
+        String title = row.get(firstColumn);
+        if (!StringUtils.hasText(title) || title.stripLeading().startsWith("=") || looksLikeUrl(title)) {
+            return false;
+        }
+        boolean hasOtherContent = row.entrySet().stream().anyMatch(cell -> cell.getKey() != firstColumn
+            && StringUtils.hasText(cell.getValue()) && !"#N/A".equals(cell.getValue().trim()));
+        return !hasOtherContent && isRepeatedHeaderRow(convertRowToKeyMap(rows.get(index + 1), headerMap));
     }
 
     private Map<String, String> convertRowToKeyMap(Map<Integer, String> row, Map<Integer, String> headerMap) {
@@ -4084,6 +4106,9 @@ public class ExcelAiImportService {
         if (!StringUtils.hasText(batch.getStoragePath())) {
             return null;
         }
+        LayoutKey key = layoutKey(batch);
+        PhysicalLayout cached = physicalLayouts.get(key);
+        if (cached != null) return cached;
         try (InputStream in = storageService.get(batch.getStoragePath())) {
             return loadPhysicalLayout(in.readAllBytes(), batch);
         } catch (Exception e) {
@@ -4092,169 +4117,103 @@ public class ExcelAiImportService {
         }
     }
 
+    private record LayoutKey(String storagePath, int sheetIndex) {}
+
+    private final Map<LayoutKey, PhysicalLayout> physicalLayouts = Collections.synchronizedMap(
+        new LinkedHashMap<LayoutKey, PhysicalLayout>(16, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<LayoutKey, PhysicalLayout> eldest) {
+                return size() > 24;
+            }
+        });
+
+    private LayoutKey layoutKey(ExcelImportBatch batch) {
+        return new LayoutKey(batch.getStoragePath(), batch.getSheetIndex() != null ? batch.getSheetIndex() : 0);
+    }
+
     /**
-     * 从已加载的文件字节中重建物理布局，避免重复读取 storage（预览接口复用）。
+     * 从已经加载的文件重建布局。缓存只保留文件对应的工作表结构，不保留原始数据或图片。
      */
     private PhysicalLayout loadPhysicalLayout(byte[] fileBytes, ExcelImportBatch batch) {
         if (fileBytes == null || fileBytes.length == 0) {
             return null;
         }
-        int sheetIndex = batch.getSheetIndex() != null ? batch.getSheetIndex() : 0;
+        LayoutKey key = layoutKey(batch);
+        if (StringUtils.hasText(key.storagePath())) {
+            PhysicalLayout cached = physicalLayouts.get(key);
+            if (cached != null) return cached;
+        }
         try {
-            List<IndexedRow> rawRows = parseExcelRaw(fileBytes, sheetIndex);
-            List<Map<Integer, String>> rawValues = valuesOf(rawRows);
-            HeaderLayout headerLayout = detectHeaderLayout(rawValues);
-            List<Integer> indexes = new ArrayList<>();
-            for (int i = headerLayout.dataStartIndex(); i < rawRows.size(); i++) {
-                indexes.add(rawRows.get(i).physicalRowIndex());
-            }
-            // 图片列/数据列边界：用合并表头的真实物理列索引（不接受 jsonb 乱序的 previewRows 键序）
-            Set<Integer> imageColumns = new HashSet<>();
-            int minCol = Integer.MAX_VALUE;
-            int maxCol = -1;
-            List<String> orderedHeaders = new ArrayList<>();
-            Map<String, List<RowRange>> mergedRangesByHeader = new HashMap<>();
-            if (headerLayout.headerRowCount() > 0 && rawValues.size() > headerLayout.headerStartIndex()) {
-                List<Map<Integer, String>> headerRows = headerLayout.mergeSubHeader()
-                    ? rawValues.subList(headerLayout.headerStartIndex(), headerLayout.dataStartIndex())
-                    : List.of(rawValues.get(headerLayout.headerStartIndex()));
-                // 与 previewMapping 同一表头管线（合并 + 同名消歧）：表头名与 previewRows 键一致，
-                // 顺序按物理列索引（供 preview-data 重建表头顺序，A7）
-                List<Map<Integer, String>> dataRows = rawValues.subList(headerLayout.dataStartIndex(), rawValues.size());
-                Map<Integer, String> headerMap = ExcelHeaderNormalizer.disambiguateDuplicateHeaders(
-                    completeUnlabeledHeaders(ExcelHeaderNormalizer.mergeHeaderRows(headerRows), dataRows));
-                for (Map.Entry<Integer, String> entry : headerMap.entrySet().stream()
-                        .sorted(Map.Entry.comparingByKey()).toList()) {
-                    minCol = Math.min(minCol, entry.getKey());
-                    maxCol = Math.max(maxCol, entry.getKey());
-                    if (isEmbeddedImageHeader(entry.getValue())) {
-                        imageColumns.add(entry.getKey());
-                    }
-                    if (StringUtils.hasText(entry.getValue())) {
-                        orderedHeaders.add(entry.getValue());
-                    }
-                }
-                // 各表头列的纵向合并单元格范围（A9）：自由文本列下填限定在该范围内
-                mergedRangesByHeader = collectMergedRangesByHeader(fileBytes, sheetIndex, headerMap);
-            }
-            // 图片列合并单元格分组：用于把跨多行的组合图所覆盖行的描述/材质聚合到组内每一行
-            List<RowRange> imageMergedGroups = collectImageMergedGroups(fileBytes, sheetIndex, imageColumns);
-            return new PhysicalLayout(indexes, imageColumns, minCol, maxCol, imageMergedGroups,
-                resolveSheetName(fileBytes, sheetIndex), orderedHeaders, mergedRangesByHeader);
+            PhysicalLayout layout = readPhysicalLayout(fileBytes, key.sheetIndex());
+            if (StringUtils.hasText(key.storagePath())) physicalLayouts.put(key, layout);
+            return layout;
         } catch (Exception e) {
             log.warn("重建数据行物理布局失败，batchId={}", batch.getBatchId(), e);
             return null;
         }
     }
 
-    /**
-     * 收集图片列上的合并单元格所覆盖的物理行范围。
-     *
-     * <p>工厂报价单常见组合图（如「一桌四椅」）跨多行锚定，覆盖 茶桌/主椅/方凳 等成员行。
-     * 通过识别这些合并区域，可把组内分散的描述/材质解析聚合后共享给每个成员行。</p>
-     *
-     * @param fileBytes    原始 Excel 字节
-     * @param sheetIndex   工作表索引
-     * @param imageColumns 图片列物理列索引集合
-     * @return 图片合并组物理行范围列表（已按起始行排序、去重）
-     */
-    private List<RowRange> collectImageMergedGroups(byte[] fileBytes, int sheetIndex,
-                                                    Set<Integer> imageColumns) {
-        if (imageColumns.isEmpty()) {
-            return List.of();
+    private PhysicalLayout readPhysicalLayout(byte[] fileBytes, int sheetIndex) {
+        List<IndexedRow> rawRows = parseExcelRaw(fileBytes, sheetIndex);
+        List<Map<Integer, String>> rawValues = valuesOf(rawRows);
+        HeaderLayout headerLayout = detectHeaderLayout(rawValues);
+        List<Integer> indexes = new ArrayList<>();
+        for (int i = headerLayout.dataStartIndex(); i < rawRows.size(); i++) {
+            indexes.add(rawRows.get(i).physicalRowIndex());
         }
-        try (InputStream stream = new ByteArrayInputStream(fileBytes);
-             Workbook workbook = WorkbookFactory.create(stream)) {
-            if (sheetIndex < 0 || sheetIndex >= workbook.getNumberOfSheets()) {
-                return List.of();
-            }
-            Sheet sheet = workbook.getSheetAt(sheetIndex);
-            List<RowRange> groups = new ArrayList<>();
-            Set<String> seen = new HashSet<>();
-            for (int i = 0; i < sheet.getNumMergedRegions(); i++) {
-                CellRangeAddress region = sheet.getMergedRegion(i);
-                if (!imageColumns.contains(region.getFirstColumn())) {
-                    continue;
-                }
-                int start = region.getFirstRow();
-                int end = region.getLastRow();
-                if (start < 0 || end < start) {
-                    continue;
-                }
-                String key = start + "-" + end;
-                if (seen.add(key)) {
-                    groups.add(new RowRange(start, end));
-                }
-            }
-            groups.sort(Comparator.comparingInt(RowRange::startRow));
-            return groups;
-        } catch (Exception e) {
-            log.warn("收集图片列合并区域失败，sheetIndex={}", sheetIndex, e);
-            return List.of();
+        Map<Integer, String> headerMap = Map.of();
+        if (headerLayout.headerRowCount() > 0 && rawValues.size() > headerLayout.headerStartIndex()) {
+            List<Map<Integer, String>> headerRows = headerLayout.mergeSubHeader()
+                ? rawValues.subList(headerLayout.headerStartIndex(), headerLayout.dataStartIndex())
+                : List.of(rawValues.get(headerLayout.headerStartIndex()));
+            List<Map<Integer, String>> dataRows = rawValues.subList(headerLayout.dataStartIndex(), rawValues.size());
+            headerMap = ExcelHeaderNormalizer.disambiguateDuplicateHeaders(
+                completeUnlabeledHeaders(ExcelHeaderNormalizer.mergeHeaderRows(headerRows), dataRows));
         }
+        List<Integer> columns = headerMap.keySet().stream().sorted().toList();
+        int minCol = columns.isEmpty() ? Integer.MAX_VALUE : columns.getFirst();
+        int maxCol = columns.isEmpty() ? -1 : columns.getLast();
+        List<String> orderedHeaders = new ArrayList<>();
+        Set<Integer> imageColumns = new HashSet<>();
+        for (Integer column : columns) {
+            String header = headerMap.get(column);
+            if (isEmbeddedImageHeader(header)) imageColumns.add(column);
+            if (StringUtils.hasText(header)) orderedHeaders.add(header);
+        }
+        var merges = readSheetMerges(fileBytes, sheetIndex, headerMap, imageColumns);
+        return new PhysicalLayout(indexes, imageColumns, minCol, maxCol, merges.imageGroups(),
+            merges.name(), orderedHeaders, merges.byHeader());
     }
 
-    /**
-     * 收集各表头列上的纵向合并单元格范围（按表头名分组）。
-     *
-     * <p>自由文本列（描述/材质标签等）的下填只允许发生在真实合并单元格覆盖的行范围内，
-     * 避免无差别整列下填把上一产品的描述/材质污染到无关行（A9）。仅收集纵向
-     * （跨行）合并区域；横向合并与表头区合并不影响下填（下填只作用于数据行）。</p>
-     *
-     * @param fileBytes  原始 Excel 字节
-     * @param sheetIndex 工作表索引
-     * @param headerMap  物理列索引 → 表头名（与 previewRows 键同名）
-     * @return 表头名 → 合并单元格物理行范围列表（0-based，含首尾行）
-     */
-    private Map<String, List<RowRange>> collectMergedRangesByHeader(byte[] fileBytes, int sheetIndex,
-                                                                    Map<Integer, String> headerMap) {
-        if (headerMap.isEmpty()) {
-            return Map.of();
-        }
-        try (InputStream stream = new ByteArrayInputStream(fileBytes);
-             Workbook workbook = WorkbookFactory.create(stream)) {
+    private record SheetMerges(String name, List<RowRange> imageGroups, Map<String, List<RowRange>> byHeader) {}
+
+    private SheetMerges readSheetMerges(byte[] fileBytes, int sheetIndex, Map<Integer, String> headerMap,
+                                       Set<Integer> imageColumns) {
+        try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(fileBytes))) {
             if (sheetIndex < 0 || sheetIndex >= workbook.getNumberOfSheets()) {
-                return Map.of();
+                return new SheetMerges(null, List.of(), Map.of());
             }
             Sheet sheet = workbook.getSheetAt(sheetIndex);
-            Map<String, List<RowRange>> result = new HashMap<>();
-            for (int i = 0; i < sheet.getNumMergedRegions(); i++) {
-                CellRangeAddress region = sheet.getMergedRegion(i);
-                if (region.getFirstRow() == region.getLastRow()) {
-                    // 非纵向合并，与下填无关
-                    continue;
+            Set<RowRange> imageGroups = new LinkedHashSet<>();
+            Map<String, List<RowRange>> byHeader = new HashMap<>();
+            for (CellRangeAddress region : sheet.getMergedRegions()) {
+                var range = new RowRange(region.getFirstRow(), region.getLastRow());
+                int column = region.getFirstColumn();
+                if (region.getFirstRow() >= 0 && region.getLastRow() >= region.getFirstRow() && imageColumns.contains(column)) {
+                    imageGroups.add(range);
                 }
-                String header = headerMap.get(region.getFirstColumn());
-                if (!StringUtils.hasText(header)) {
-                    continue;
+                String header = headerMap.get(column);
+                if (region.getFirstRow() != region.getLastRow() && StringUtils.hasText(header)) {
+                    byHeader.computeIfAbsent(header, key -> new ArrayList<>()).add(range);
                 }
-                result.computeIfAbsent(header, k -> new ArrayList<>())
-                    .add(new RowRange(region.getFirstRow(), region.getLastRow()));
             }
-            result.values().forEach(ranges -> ranges.sort(Comparator.comparingInt(RowRange::startRow)));
-            return result;
+            Comparator<RowRange> byStart = Comparator.comparingInt(RowRange::startRow);
+            byHeader.values().forEach(ranges -> ranges.sort(byStart));
+            return new SheetMerges(sheet.getSheetName(), imageGroups.stream().sorted(byStart).toList(), byHeader);
         } catch (Exception e) {
-            log.warn("收集表头列合并区域失败，sheetIndex={}", sheetIndex, e);
-            return Map.of();
+            log.warn("读取工作表合并区域失败，sheetIndex={}", sheetIndex, e);
+            return new SheetMerges(null, List.of(), Map.of());
         }
-    }
-
-    /**
-     * 读取工作表名（品类线索）。CSV/解析失败返回 null，由调用方走后续兜底链。
-     *
-     * @param bytes      原始文件字节
-     * @param sheetIndex 工作表索引
-     * @return 工作表名；不可得为 null
-     */
-    private String resolveSheetName(byte[] bytes, int sheetIndex) {
-        try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
-            if (sheetIndex >= 0 && sheetIndex < workbook.getNumberOfSheets()) {
-                return workbook.getSheetName(sheetIndex);
-            }
-        } catch (Exception e) {
-            log.debug("读取工作表名失败，sheetIndex={}", sheetIndex, e);
-        }
-        return null;
     }
 
     private Map<String, List<CategoryDict>> preloadDicts() {
@@ -5533,13 +5492,17 @@ public class ExcelAiImportService {
         SnapshotGroupsBuild build = buildSnapshotGroups(rows, mapping, selections,
             request.getCategoryMapping(), mode == CategoryMode.SINGLE ? categoryHint : null);
 
-        ExcelImportPreviewRevision revision = previewSnapshotService.createNextRevision(
-            new ExcelImportPreviewSnapshotService.CreateRevisionCommand(
-                batchId, request.getExpectedRevision(),
-                batch.getSheetIndex() != null ? batch.getSheetIndex() : 0, null,
-                mode, categoryHint, candidates,
-                computeMappingHash(mapping, request.getCategoryMapping()), EXCEL_NORMALIZER_VERSION,
-                build.groups(), SecurityOperatorContext.currentUserId()));
+        var command = new ExcelImportPreviewSnapshotService.CreateRevisionCommand(
+            batchId, request.getExpectedRevision(),
+            batch.getSheetIndex() != null ? batch.getSheetIndex() : 0, null,
+            mode, categoryHint, candidates,
+            computeMappingHash(mapping, request.getCategoryMapping()), EXCEL_NORMALIZER_VERSION,
+            build.groups(), SecurityOperatorContext.currentUserId());
+        ExcelImportPreviewRevision revision = previewSnapshotService.replayCategoryRevision(command, batch.getPreviewRevision())
+            .map(replay -> replay.needsReseal()
+                ? previewSnapshotService.createNextRevision(command.withExpectedRevision(replay.revision().getPreviewRevision()))
+                : replay.revision())
+            .orElseGet(() -> previewSnapshotService.createNextRevision(command));
 
         // 品类门禁（§20）：品类未确定 / 同组多品类不再物化 Issue 表，改为 confirm 时
         // 直接校验 confirmed Snapshot 负载（assertConfirmedSnapshotCategoryGate）

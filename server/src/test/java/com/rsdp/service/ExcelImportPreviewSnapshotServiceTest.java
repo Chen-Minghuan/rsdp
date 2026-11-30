@@ -97,6 +97,48 @@ class ExcelImportPreviewSnapshotServiceTest {
             eq(BATCH_ID), any(), anyLong(), eq(MAPPING_HASH), eq(NORMALIZER_VERSION))).thenReturn(1);
     }
 
+    @Test
+    void replayOnlyReturnsTheSameSavedCategoryRevision() {
+        var header = new ExcelImportPreviewRevision();
+        header.setBatchId(BATCH_ID);
+        header.setPreviewRevision(2L);
+        header.setSourceSheetIndex(0);
+        header.setCategoryMode("MIXED");
+        header.setCandidateCategoryCodes("[\"DINING_TABLE\",\"DINING_CHAIR\"]");
+        header.setCreatedBy("tester");
+        header.setMappingHash(MAPPING_HASH);
+        header.setNormalizerVersion(NORMALIZER_VERSION);
+        var group = new ExcelImportProductGroup();
+        group.setBatchId(BATCH_ID);
+        group.setPreviewRevision(2L);
+        group.setGroupId("GID");
+        group.setProductGroupKey("G1");
+        group.setNormalizedPayload("""
+            {"rows":[{"sourceRowIndex":27,"finalCategoryCode":"DINING_CHAIR"}],"sourceRowsRef":"REF"}
+            """);
+        when(revisionMapper.selectByRevision(BATCH_ID, 2L)).thenReturn(header);
+        when(groupMapper.listByRevision(BATCH_ID, 2L)).thenReturn(List.of(group));
+        String source = "[{\"__rowIndex__\":\"27\",\"产品名称\":\"餐椅\"}]";
+        when(sensitiveValueService.compareForReplay(eq(BATCH_ID), eq(2L), eq("GID"), eq("REF"), any()))
+            .thenAnswer(call -> payload(source).equals(call.getArgument(4))
+                ? ExcelImportSensitiveValueService.ReplayMatch.MATCH : ExcelImportSensitiveValueService.ReplayMatch.MISMATCH);
+        var input = new ExcelImportPreviewSnapshotService.GroupInput("G1", payload("""
+            {"rows":[{"sourceRowIndex":27,"finalCategoryCode":"DINING_CHAIR"}]}
+            """), List.of(), payload(source));
+        var same = command(1L, CategoryMode.MIXED, null, List.of("DINING_TABLE", "DINING_CHAIR"), List.of(input));
+        assertEquals(new ExcelImportPreviewSnapshotService.CategoryReplay(header, false), service.replayCategoryRevision(same, 2L).orElseThrow());
+        assertTrue(service.replayCategoryRevision(same, 3L).isEmpty());
+
+        var otherRows = new ExcelImportPreviewSnapshotService.GroupInput("G1", input.getNormalizedPayload(),
+            List.of(), payload("[{\"__rowIndex__\":\"27\",\"产品名称\":\"另一款餐椅\"}]"));
+        var edited = command(1L, CategoryMode.MIXED, null, List.of("DINING_TABLE", "DINING_CHAIR"), List.of(otherRows));
+        assertTrue(service.replayCategoryRevision(edited, 2L).isEmpty());
+        header.setCreatedBy("different-user");
+        assertTrue(service.replayCategoryRevision(same, 2L).isEmpty());
+        verify(revisionMapper, never()).insert(any(ExcelImportPreviewRevision.class));
+        verifyNoInteractions(batchMapper);
+    }
+
     // ---- 创建：首版与递增（§45 / §46）----
 
     @Test

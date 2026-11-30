@@ -49,6 +49,7 @@ export const useExcelImportStore = defineStore('excelImport', () => {
   const currentRevision = ref<number | null>(null)
   /** 品类策略/行级选择自上次物化后是否有变更（脏标记）：进 Step 3 / Step 4 前物化为新 Revision */
   const categoryRevisionDirty = ref(false)
+  let pendingCategoryRevision: { batchId: string; completion: Promise<boolean> } | null = null
 
   const importResult = ref<ExcelAiImportResult | null>(null)
   const taskList = ref<TaskItem[]>([])
@@ -445,12 +446,28 @@ export const useExcelImportStore = defineStore('excelImport', () => {
    */
   async function materializeCategoryRevision(): Promise<boolean> {
     const currentMapping = mappingResponse.value
-    if (!currentMapping?.batchId || !categoryMode.value) {
+    const mode = categoryMode.value
+    if (!currentMapping?.batchId || !mode) {
       return true
     }
-    const batchId = currentMapping.batchId
+    const { batchId, headers } = currentMapping
+    if (pendingCategoryRevision?.batchId === batchId) {
+      return pendingCategoryRevision.completion
+    }
+    const completion = saveCategoryRevision(batchId, headers, mode)
+    pendingCategoryRevision = { batchId, completion }
+    try {
+      return await completion
+    } finally {
+      if (pendingCategoryRevision?.completion === completion) {
+        pendingCategoryRevision = null
+      }
+    }
+  }
+
+  async function saveCategoryRevision(batchId: string, headers: string[], mode: ExcelCategoryMode): Promise<boolean> {
     const mapping: Record<string, string> = {}
-    for (const header of currentMapping.headers) {
+    for (const header of headers) {
       const value = confirmedMapping.value[header]
       if (value) {
         mapping[header] = value
@@ -472,15 +489,16 @@ export const useExcelImportStore = defineStore('excelImport', () => {
     try {
       const response = await applyExcelAiCategoryRevision(batchId, {
         expectedRevision: currentRevision.value,
-        categoryMode: categoryMode.value,
-        categoryHint: categoryMode.value === 'SINGLE' ? (categoryHint.value ?? undefined) : undefined,
-        candidateCategoryCodes: categoryMode.value === 'MIXED' ? [...candidateCategoryCodes.value] : undefined,
+        categoryMode: mode,
+        categoryHint: mode === 'SINGLE' ? (categoryHint.value ?? undefined) : undefined,
+        candidateCategoryCodes: mode === 'MIXED' ? [...candidateCategoryCodes.value] : undefined,
         mapping,
         categoryMapping: Object.keys(categoryMapping).length > 0 ? categoryMapping : undefined,
         rowCategorySelections: selections,
         previewEdits: Object.values(previewEdits.value),
         skipRows: rowsToSkip
       })
+      if (mappingResponse.value?.batchId !== batchId) return false
       currentRevision.value = response.previewRevision
       // 后端按 §26.1 收敛兜底链计算的最终品类为权威值：null 表示仍未确定
       const next: Record<number, string> = {}
@@ -497,8 +515,11 @@ export const useExcelImportStore = defineStore('excelImport', () => {
       categoryRevisionDirty.value = false
       return true
     } catch (e) {
+      if (mappingResponse.value?.batchId !== batchId) return false
       if (e instanceof ApiError && e.code === 409) {
         errorMessage.value = '数据清洗内容已被并发修改（Revision 冲突），请刷新页面后重新开始本次导入'
+      } else if (e instanceof Error && /timeout/i.test(e.message)) {
+        errorMessage.value = '等待品类保存超时，后台仍可能完成保存。保留当前修改后重试即可继续。'
       } else {
         errorMessage.value = e instanceof Error ? `品类修改保存失败：${e.message}` : '品类修改保存失败'
       }
@@ -719,11 +740,21 @@ export const useExcelImportStore = defineStore('excelImport', () => {
   }
 
   async function handleImport() {
+    if (uploading.value || batchRecovering.value) return
+    uploading.value = true
+    try {
+      await submitImport()
+    } finally {
+      uploading.value = false
+    }
+  }
+
+  async function submitImport() {
     if (!mappingResponse.value) {
       errorMessage.value = '请先上传并预览 Excel'
       return
     }
-    if (categoryMode.value && categoryRevisionDirty.value) {
+    if (categoryMode.value && (currentRevision.value == null || categoryRevisionDirty.value)) {
       const saved = await materializeCategoryRevision()
       if (!saved) return
     }
@@ -782,7 +813,6 @@ export const useExcelImportStore = defineStore('excelImport', () => {
     }
 
     errorMessage.value = ''
-    uploading.value = true
     stopPolling()
     stopBatchPolling()
     uploadAbortController = new AbortController()
@@ -836,7 +866,6 @@ export const useExcelImportStore = defineStore('excelImport', () => {
         }
       }
     } finally {
-      uploading.value = false
       uploadAbortController = null
     }
   }

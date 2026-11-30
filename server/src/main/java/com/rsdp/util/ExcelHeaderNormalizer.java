@@ -5,6 +5,7 @@ import org.springframework.util.StringUtils;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -20,8 +21,6 @@ public final class ExcelHeaderNormalizer {
 
     // 匹配括号及其中内容（中文/英文括号）
     private static final Pattern PARENTHESIS_PATTERN = Pattern.compile("[（(][^）)]*[）)]");
-    // 匹配纯英文/数字/符号片段（用于去除中英混合表头中的英文备注）
-    private static final Pattern ASCII_FRAGMENT_PATTERN = Pattern.compile("[\\s]*[A-Za-z0-9/\\-_.\\s]+[\\s]*$");
     // 匹配连续空白
     private static final Pattern WHITESPACE_PATTERN = Pattern.compile("\\s+");
     // 真表头行关键词（标题行密度扫描用）：中英文常见表头词
@@ -30,6 +29,29 @@ public final class ExcelHeaderNormalizer {
         "名称", "品名", "规格", "尺寸", "材质", "数量", "颜色", "风格", "货号", "编码",
         "item", "serial", "picture", "price", "image", "description", "sort", "no."
     };
+
+    private static final Map<String, Pattern> ENGLISH_HEADER_COLUMNS = Map.ofEntries(
+        Map.entry("picture", Pattern.compile("图片|图形|图样|配图")),
+        Map.entry("image", Pattern.compile("图片|图形|图样|配图")),
+        Map.entry("item no", Pattern.compile("编号|型号|货号|编码")),
+        Map.entry("item name", Pattern.compile("品名|名称")),
+        Map.entry("color", Pattern.compile("颜色|色号|主色|配色")),
+        Map.entry("spec", Pattern.compile("规格|尺寸")),
+        Map.entry("size", Pattern.compile("规格|尺寸")),
+        Map.entry("remark", Pattern.compile("说明|描述|备注")),
+        Map.entry("remarks", Pattern.compile("说明|描述|备注")),
+        Map.entry("pkg", Pattern.compile("包数|件数|包装")),
+        Map.entry("cbm", Pattern.compile("体积|方数")),
+        Map.entry("gw", Pattern.compile("重量|毛重")),
+        Map.entry("price", Pattern.compile("价格|单价|报价|售价|出厂价"))
+    );
+
+    /** 匹配数据区中英文重复表头与本列的中文含义。 */
+    public static boolean matchesEnglishHeader(String columnHeader, String value) {
+        String key = WHITESPACE_PATTERN.matcher(value.toLowerCase(Locale.ROOT).replace(".", "")).replaceAll(" ");
+        Pattern chineseColumn = ENGLISH_HEADER_COLUMNS.get(key.strip());
+        return chineseColumn != null && chineseColumn.matcher(columnHeader).find();
+    }
 
     /**
      * 合并并清洗多行表头。
@@ -163,7 +185,9 @@ public final class ExcelHeaderNormalizer {
 
         // 2. 去除末尾的英文/数字/符号备注（保留中文核心词）
         if (containsChinese(cleaned)) {
-            cleaned = ASCII_FRAGMENT_PATTERN.matcher(cleaned).replaceAll("").trim();
+            int end = cleaned.length();
+            while (end > 0 && isAsciiSuffixCharacter(cleaned.charAt(end - 1))) end--;
+            cleaned = cleaned.substring(0, end).trim();
         }
 
         // 3. 统一空白
@@ -171,6 +195,12 @@ public final class ExcelHeaderNormalizer {
 
         // 兜底：如果清洗后为空，返回原始值
         return StringUtils.hasText(cleaned) ? cleaned : original;
+    }
+
+    private static boolean isAsciiSuffixCharacter(char ch) {
+        // 单元格也可能是很长的商品说明。倒序扫描后缀，避免整段 ASCII 或空白触发正则回溯。
+        return ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9'
+            || ch == '/' || ch == '-' || ch == '_' || ch == '.' || ch == ' ' || ch >= '\t' && ch <= '\r';
     }
 
     /**

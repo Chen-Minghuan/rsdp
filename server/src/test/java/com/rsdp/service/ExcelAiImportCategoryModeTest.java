@@ -43,6 +43,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -1143,6 +1144,41 @@ class ExcelAiImportCategoryModeTest {
         Method m = ExcelAiImportService.class.getDeclaredMethod("resolveRowExternalCode", Map.class, Map.class);
         m.setAccessible(true);
         return (String) m.invoke(excelAiImportService, row, mapping);
+    }
+
+    @Test
+    void repeatedEnglishColumnLabelsAreSkippedAndEnglishProductTextIsKept() throws Exception {
+        Map<String, String> mapping = Map.of("产品编号", "externalCode", "产品名称", "name");
+        Map<String, String> header = Map.ofEntries(
+            Map.entry("产品图形", "PICTURE"), Map.entry("产品编号", "ITEM NO."),
+            Map.entry("产品名称", "ITEM NAME"), Map.entry("产品颜色", "COLOR"),
+            Map.entry("规格(长x宽x高)", "SPEC"), Map.entry("说明", "REMARK"),
+            Map.entry("包数", "PKG"), Map.entry("体积", "CBM"), Map.entry("重量", "G.W."),
+            Map.entry("价格", "PRICE"), Map.entry("未命名列", "#N/A"));
+        assertTrue(isFilteredRow(header, mapping));
+        assertFalse(isFilteredRow(Map.of("产品编号", "CHAIR-101", "产品名称", "Chair",
+            "产品颜色", "Color", "说明", "Solid oak", "价格", "500"), mapping));
+    }
+
+    @Test
+    void sectionTitleBeforeRepeatedHeaderIsExcludedWithoutExcludingProductRows() throws Exception {
+        Map<Integer, String> headers = Map.of(0, "产品图形", 1, "产品编号", 2, "产品名称", 3, "价格");
+        Map<Integer, String> repeatedHeader = Map.of(0, "产品图形", 1, "产品编号", 2, "产品名称", 3, "价格");
+        Map<Integer, String> sectionTitle = Map.of(0, "宋韵系列——【柜类】", 11, "#N/A");
+        Map<Integer, String> product = Map.of(0, "主图", 1, "13UYM002", 2, "茶水柜");
+        Map<Integer, String> imageOnly = Map.of(0, "=DISPIMG(\"ID_IMAGE\",1)");
+        Method section = ExcelAiImportService.class.getDeclaredMethod("isSectionTitleBeforeRepeatedHeader",
+            List.class, int.class, Map.class);
+        section.setAccessible(true);
+        assertTrue((boolean) section.invoke(excelAiImportService, List.of(sectionTitle, repeatedHeader), 0, headers));
+        assertFalse((boolean) section.invoke(excelAiImportService, List.of(product, repeatedHeader), 0, headers));
+        assertFalse((boolean) section.invoke(excelAiImportService, List.of(imageOnly, repeatedHeader), 0, headers));
+        Map<Integer, String> imageLink = Map.of(0, "https://example.com/product.png");
+        assertFalse((boolean) section.invoke(excelAiImportService, List.of(imageLink, repeatedHeader), 0, headers));
+        Map<Integer, String> nameFirst = Map.of(0, "产品名称", 1, "产品编号", 2, "价格");
+        Map<Integer, String> nameOnly = Map.of(0, "茶水柜");
+        assertFalse((boolean) section.invoke(excelAiImportService, List.of(nameOnly, nameFirst), 0, nameFirst));
+        assertFalse((boolean) section.invoke(excelAiImportService, List.of(sectionTitle, product), 0, headers));
     }
 
     private boolean isFilteredRow(Map<String, String> row, Map<String, String> mapping) throws Exception {

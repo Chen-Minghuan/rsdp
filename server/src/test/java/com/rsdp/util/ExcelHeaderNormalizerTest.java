@@ -16,6 +16,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ExcelHeaderNormalizerTest {
 
     @Test
+    void cleanDoesNotBacktrackAcrossLongProductDescriptions() {
+        String description = "配置" + " ".repeat(4_000) + "灯带";
+        org.junit.jupiter.api.Assertions.assertTimeout(java.time.Duration.ofSeconds(1), () -> {
+            assertEquals("配置 灯带", ExcelHeaderNormalizer.clean(description));
+            assertEquals("配置 灯带", ExcelHeaderNormalizer.clean(description + " LED_4500-K"));
+        });
+    }
+
+    @Test
     void clean_shouldRemoveEnglishNoteAndParenthesis() {
         assertEquals("型号品名", ExcelHeaderNormalizer.clean("型号品名 ITEM NO/DESCRIPTION"));
         assertEquals("产品尺寸", ExcelHeaderNormalizer.clean("产品尺寸(厘米) SIZE（CM）"));

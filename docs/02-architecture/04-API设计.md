@@ -569,6 +569,8 @@ POST   /api/v1/products/excel-ai-import/import
        #     Request = expectedRevision、categoryMode、categoryHint、candidateCategoryCodes、
        #     mapping、categoryMapping、rowCategorySelections、previewEdits、skipRows；
        #     修改源单元格或跳过行后须提交此命令取得新 previewRevision，再 confirm。
+       #     响应丢失后，原操作人可重试完全相同的命令并获得当前等值版本。不同的编辑仍返回 409。
+       #     签名版本已退役时，同一请求须核验原快照及 AES-GCM 源行，再用现行签名创建新版本。
        #   - 详细语义见 v3.3 完整收口版 §18.3/§24/§32/§34.1/§38.1/§47.1.5/§49/§50/§72；
        #     正式实施时本节必须将“现状”和“目标”合并为单一已实现契约
 

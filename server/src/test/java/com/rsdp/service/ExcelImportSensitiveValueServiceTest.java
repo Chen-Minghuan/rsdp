@@ -1,5 +1,6 @@
 package com.rsdp.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rsdp.config.EncryptionProperties;
 import com.rsdp.entity.ExcelImportSensitiveValue;
 import com.rsdp.mapper.ExcelImportSensitiveValueMapper;
@@ -77,6 +78,26 @@ class ExcelImportSensitiveValueServiceTest {
             () -> service.readGroupSourceRows("B-1", 2L, "G-1", row.getSensitiveValueId()));
     }
 
+    @Test
+    void replayCanResealIdenticalRowsAfterLegacyKeyRetirement() throws Exception {
+        var old = newService(new SensitiveValueHmac(Map.of(1, KEY_V1), 1));
+        var current = newService(new SensitiveValueHmac(Map.of(2, KEY_V2), 2));
+        var json = new ObjectMapper();
+        String rows = "[{\"__rowIndex__\":\"2\",\"名称\":\"访客椅\"}]";
+        var stored = old.prepareGroupSourceRows("B-1", 2L, "G-1", rows);
+        String ref = stored.getSensitiveValueId();
+        when(sensitiveValueMapper.selectById(ref)).thenReturn(stored);
+        assertEquals(ExcelImportSensitiveValueService.ReplayMatch.RETIRED_KEY,
+            current.compareForReplay("B-1", 2L, "G-1", ref, json.readTree(rows)));
+        assertEquals(ExcelImportSensitiveValueService.ReplayMatch.MISMATCH,
+            current.compareForReplay("B-1", 2L, "G-2", ref, json.readTree(rows)));
+        assertEquals(ExcelImportSensitiveValueService.ReplayMatch.MISMATCH,
+            current.compareForReplay("B-1", 2L, "G-1", ref, json.readTree("[]")));
+        assertThrows(IllegalStateException.class, () -> current.readGroupSourceRows("B-1", 2L, "G-1", ref));
+        stored.setValueHmac("0".repeat(64));
+        assertEquals(ExcelImportSensitiveValueService.ReplayMatch.MISMATCH,
+            old.compareForReplay("B-1", 2L, "G-1", ref, json.readTree(rows)));
+    }
 
 
 
