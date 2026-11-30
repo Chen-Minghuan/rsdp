@@ -4,6 +4,30 @@ import type {
 } from '@/types/officeProductReview'
 
 const basePath = '/v1/office-product-reviews'
+const displayPricesPath = `${basePath}/display-prices`
+
+export interface OfficeDisplayPrice {
+  rspuId: string
+  variantId: string
+  amount: number
+}
+
+export async function listOfficePriceWorkspaces() {
+  const { data } = await apiClient.get<ApiResult<string[]>>(`${displayPricesPath}/workspaces`)
+  return data.data
+}
+
+export async function listOfficeDisplayPrices(workspaceId: string, rspuId: string) {
+  const { data } = await apiClient.get<ApiResult<OfficeDisplayPrice[]>>(displayPricesPath, { params: { workspaceId, rspuId } })
+  return data.data
+}
+
+export async function changeOfficeDisplayPrice(workspaceId: string, variantId: string, amount: number | null) {
+  const path = `${displayPricesPath}/${encodeURIComponent(variantId)}`
+  const options = { params: { workspaceId } }
+  if (amount === null) await apiClient.delete(path, options)
+  else await apiClient.put(path, { amount }, options)
+}
 
 export async function listOfficeReviewBatches(page: number) {
   const { data } = await apiClient.get<ApiResult<{ total: number, size: number, page: number, rows: OfficeReviewBatch[] }>>(

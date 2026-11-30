@@ -14,6 +14,7 @@ END $$;
 DROP TABLE IF EXISTS office_product_review_image CASCADE;
 DROP TABLE IF EXISTS office_product_review_item CASCADE;
 DROP TABLE IF EXISTS office_product_review_source CASCADE;
+DROP TABLE IF EXISTS office_catalog_display_price CASCADE;
 DROP TABLE IF EXISTS office_product_review CASCADE;
 DROP TABLE IF EXISTS office_product_review_receipt CASCADE;
 DROP TABLE IF EXISTS matching_feedback CASCADE;
@@ -923,6 +924,13 @@ create table if not exists office_product_review_receipt (
 );
 create index if not exists idx_office_review_receipt_decisions
     on office_product_review_receipt using gin (decisions jsonb_path_ops);
+
+create table if not exists office_catalog_display_price (
+    workspace_id varchar(64) not null,
+    variant_id varchar(64) not null references rspu_variant(variant_id) on delete cascade,
+    amount numeric(12,2) not null check (amount > 0),
+    primary key (workspace_id, variant_id)
+);
 
 CREATE TABLE IF NOT EXISTS excel_import_batch (
     batch_id VARCHAR(64) PRIMARY KEY,

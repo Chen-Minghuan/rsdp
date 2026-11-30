@@ -5,9 +5,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rsdp.common.PageResult;
 import com.rsdp.common.Result;
 import com.rsdp.dto.request.OfficeProductIntakeRequest;
+import com.rsdp.dto.request.OfficeDisplayPriceRequest;
 import com.rsdp.dto.request.OfficeProductReviewDecision;
+import com.rsdp.dto.response.OfficeCatalogPolicyResponse;
 import com.rsdp.dto.response.OfficeProductReviewResponse;
 import com.rsdp.service.OfficeProductReviewService;
+import com.rsdp.service.OfficeCatalogPolicyService;
+import com.rsdp.exception.BusinessException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
@@ -33,18 +37,24 @@ import java.util.UUID;
 public class OfficeProductReviewController {
     private static final int MAX_REQUEST_BYTES = 20 * 1024 * 1024;
     private static final String REVIEWER = "hasAnyRole('ADMIN','EDITOR') and hasAuthority('product:create')";
+    private static final String PRICE_ADMIN = "hasRole('ADMIN') and hasAuthority('product:update')";
 
     private final OfficeProductReviewService reviews;
+    private final OfficeCatalogPolicyService catalogPolicy;
     private final ObjectMapper json;
     private final byte[] intakeKey;
+    private final byte[] linkReadKey;
     private final Map<String, Set<String>> bindings;
 
-    public OfficeProductReviewController(OfficeProductReviewService reviews, ObjectMapper json,
+    public OfficeProductReviewController(OfficeProductReviewService reviews, OfficeCatalogPolicyService catalogPolicy, ObjectMapper json,
             @Value("${RSDP_OFFICE_INTAKE_KEY:}") String key,
+            @Value("${RSDP_OFFICE_LINK_READ_KEY:}") String linkKey,
             @Value("${RSDP_OFFICE_INTAKE_BINDINGS:}") String bindings) {
         this.reviews = reviews;
+        this.catalogPolicy = catalogPolicy;
         this.json = json;
         intakeKey = key.getBytes(StandardCharsets.UTF_8);
+        linkReadKey = linkKey.getBytes(StandardCharsets.UTF_8);
         Map<String, Set<String>> allowed = new HashMap<>();
         for (String pair : bindings.split(",")) {
             if (pair.isBlank()) continue;
@@ -59,6 +69,71 @@ public class OfficeProductReviewController {
             }
         }
         this.bindings = Map.copyOf(allowed);
+    }
+
+    /** 只向已绑定的 Office 工作区返回审核确认关联的公共款式 ID。 */
+    @GetMapping("/integrations/office-product-links")
+    public ResponseEntity<Result<List<String>>> linkedProducts(
+            @RequestHeader(name = "X-Office-Link-Key", defaultValue = "") String key,
+            @RequestParam String workspaceId) {
+        if (!canReadCatalog(key, workspaceId)) {
+            return ResponseEntity.status(403).body(Result.error(403, "工作区未授权读取商品关联"));
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Result.ok(reviews.linkedRspuIds(workspaceId)));
+    }
+
+    /** Reads confirmed product and variant links and the dedicated Office price feed. */
+    @GetMapping("/integrations/office-catalog-policy")
+    public ResponseEntity<Result<OfficeCatalogPolicyResponse>> officeCatalogPolicy(
+            @RequestHeader(name = "X-Office-Link-Key", defaultValue = "") String key, @RequestParam String workspaceId) {
+        if (!canReadCatalog(key, workspaceId)) {
+            return ResponseEntity.status(403).body(Result.error(403, "工作区未授权读取 Office 目录策略"));
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Result.ok(catalogPolicy.policy(workspaceId)));
+    }
+
+    private boolean canReadCatalog(String key, String workspace) {
+        return linkReadKey.length >= 32 && MessageDigest.isEqual(linkReadKey, key.getBytes(StandardCharsets.UTF_8))
+            && bindings.containsKey(workspace);
+    }
+
+    /** Returns the registered Office workspaces eligible to receive display prices. */
+    @GetMapping("/office-product-reviews/display-prices/workspaces")
+    @PreAuthorize(PRICE_ADMIN)
+    public Result<List<String>> displayPriceWorkspaces() {
+        return Result.ok(bindings.keySet().stream().sorted().toList());
+    }
+
+    /** Reads the grants for one RSDP product in a selected workspace. */
+    @GetMapping("/office-product-reviews/display-prices")
+    @PreAuthorize(PRICE_ADMIN)
+    public Result<List<OfficeCatalogPolicyResponse.Price>> displayPrices(@RequestParam String workspaceId, @RequestParam String rspuId) {
+        requireCatalogWorkspace(workspaceId);
+        return Result.ok(catalogPolicy.configuredPrices(workspaceId, rspuId));
+    }
+
+    /** Saves a dedicated workspace display price. */
+    @PutMapping("/office-product-reviews/display-prices/{variantId}")
+    @PreAuthorize(PRICE_ADMIN)
+    public Result<Void> changeDisplayPrice(@RequestParam String workspaceId, @PathVariable String variantId,
+                                           @RequestBody OfficeDisplayPriceRequest change) {
+        requireCatalogWorkspace(workspaceId);
+        if (change == null || change.amount() == null) throw new BusinessException("请填写 Office 展示价");
+        catalogPolicy.changePrice(workspaceId, variantId, change.amount());
+        return Result.ok();
+    }
+
+    /** Revokes a dedicated workspace display price. */
+    @DeleteMapping("/office-product-reviews/display-prices/{variantId}")
+    @PreAuthorize(PRICE_ADMIN)
+    public Result<Void> revokeDisplayPrice(@RequestParam String workspaceId, @PathVariable String variantId) {
+        requireCatalogWorkspace(workspaceId);
+        catalogPolicy.changePrice(workspaceId, variantId, null);
+        return Result.ok();
+    }
+
+    private void requireCatalogWorkspace(String workspace) {
+        if (!bindings.containsKey(workspace)) throw new BusinessException("Office 工作区尚未配置接入");
     }
 
     /** 接收一轮 Office 保存的数据，接入密钥仅用于此入口。 */

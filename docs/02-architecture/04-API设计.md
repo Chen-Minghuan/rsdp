@@ -23,6 +23,13 @@
 - `GET /api/v1/products/variants/retail-prices` 接受重复的 `variantId` 查询参数（1–50 个）以及 `viewMode`、`factoryCode`。返回规格 ID 到零售参考价的映射。仅返回可见在售主档的有效规格和正数价格。
 - `GET /api/v1/products/variants/catalog-items` 接受重复的 `variantId` 查询参数（1–50 个）。返回共享视图可见在售规格的主档 ID、品名、主图和规格描述。出厂价继续通过原 RSKU 接口和授权读取。
 
+### Office 工作区同款关联与授权展示价
+
+- `GET /api/v1/integrations/office-catalog-policy?workspaceId=…` 校验独立的 `X-Office-Link-Key` 和接入工作区绑定。返回 `links`（本地商品 ID、公共主档 ID 和本地到公共规格映射）及 `prices`（公共主档 ID、规格 ID 和明确授予该工作区的金额）。已确认同款的整件公共商品不返回价格。
+- `GET /api/v1/integrations/office-product-links?workspaceId=…` 使用相同授权，返回兼容的公共同款 ID 列表。
+- `GET /api/v1/office-product-reviews/display-prices/workspaces` 列出已配置的工作区。`GET /api/v1/office-product-reviews/display-prices` 通过 `workspaceId` 和 `rspuId` 查询授权记录。
+- `PUT /api/v1/office-product-reviews/display-prices/{variantId}?workspaceId=…` 接收正数人民币 `amount`，最多两位小数。`DELETE` 同一路径撤销授权。展示价管理接口要求 ADMIN 和 `product:update`。
+
 ## 通用约定
 
 - 业务 API 基地址：`http://localhost:8081/api/v1`

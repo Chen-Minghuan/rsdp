@@ -58,6 +58,15 @@ public class OfficeProductReviewService {
     private record ReviewRow(Item item, String workspace, int latestRevision, Map<UUID, String> variants,
                              Map<UUID, String> images, ProductService.ReviewedOfficeEntry entry) {}
 
+    /** Persisted decisions survive review and attachment retention. */
+    public List<String> linkedRspuIds(String workspace) {
+        return jdbc.queryForList("""
+            select distinct rspu_id from office_product_review_source
+            where workspace_id = ? and rspu_id is not null
+            order by rspu_id
+            """, String.class, workspace);
+    }
+
     /** 创建或重放上传批次，在正式目录之外保存不可变候选。 */
     @Transactional
     public Receipt receive(OfficeProductIntakeRequest request, Set<String> allowedFactories) {

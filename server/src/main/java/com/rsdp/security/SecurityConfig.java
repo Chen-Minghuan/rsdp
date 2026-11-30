@@ -81,6 +81,8 @@ public class SecurityConfig {
                     && SecurityOperatorContext.hasAuthority(Permissions.PRODUCT_IMPORT)))
                 .requestMatchers("/api/v1/auth/register").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/integrations/office-product-intake").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/integrations/office-product-links").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/integrations/office-catalog-policy").permitAll()
                 .requestMatchers("/api/v1/office-product-reviews", "/api/v1/office-product-reviews/**").hasAnyRole("ADMIN", "EDITOR")
                 .requestMatchers(HttpMethod.GET, "/api/v1/images/**").permitAll()
                 // 订单邀请公开页（免登录，token 自校验）
