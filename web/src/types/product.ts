@@ -733,6 +733,8 @@ export interface PreviewDataVariant {
 export interface PreviewDataGroup {
   /** 商品外部编码（型号） */
   externalCode: string
+  /** 清洗预览中解析出的商品名称 */
+  productName?: string | null
   /** 商品级原始表头 → 单元格值 */
   productRawValues: Record<string, string>
   /** 商品级原始表头 → 系统字段 */

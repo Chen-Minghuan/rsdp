@@ -226,8 +226,13 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
 <template>
   <div v-if="group" class="inspector-container">
     <div class="inspector-header">
-      <div class="inspector-title">
-        {{ group!.externalCode || `第 ${group!.representativeRowIndex} 行` }}
+      <div class="inspector-identity">
+        <div class="inspector-title">
+          {{ group.productName || `第 ${group.representativeRowIndex} 行` }}
+        </div>
+        <div v-if="group.externalCode" class="inspector-model">
+          型号 {{ group.externalCode }}
+        </div>
       </div>
       <n-space>
         <n-tag type="default">共 {{ group!.variants.length }} 个变体</n-tag>
@@ -484,14 +489,25 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   margin-bottom: 16px;
   padding-bottom: 12px;
   border-bottom: 1px solid #eee;
 }
 
+.inspector-identity {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .inspector-title {
   font-size: 16px;
   font-weight: 500;
+}
+
+.inspector-model {
+  color: var(--rsdp-text-secondary);
+  font-size: 12px;
 }
 
 .inspector-group {

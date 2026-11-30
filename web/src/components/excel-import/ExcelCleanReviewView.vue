@@ -116,11 +116,7 @@ const filteredGroups = computed(() => {
   if (!kw) return groups
   return groups.filter(g => {
     const externalMatch = (g.externalCode ?? '').toLowerCase().includes(kw)
-    const nameHeader = Object.keys(g.productMappedFieldByHeader)
-      .find(h => g.productMappedFieldByHeader[h] === 'productName')
-    const nameMatch = nameHeader
-      ? (g.productRawValues[nameHeader] ?? '').toLowerCase().includes(kw)
-      : false
+    const nameMatch = g.productName?.toLowerCase().includes(kw)
     const variantMatch = g.variants.some(v =>
       Object.values(v.rawValues).some(val => String(val).toLowerCase().includes(kw))
     )
@@ -174,22 +170,6 @@ function groupStatus(group: PreviewDataGroup): { text: string; type: 'default' |
     return { text: '已修改', type: 'info' }
   }
   return { text: '已确认', type: 'success' }
-}
-
-function primaryIdentifier(group: PreviewDataGroup): string {
-  const externalValue = group.externalCode
-  const nameHeader = Object.keys(group.productMappedFieldByHeader).find(h => group.productMappedFieldByHeader[h] === 'productName')
-  const nameValue = nameHeader ? (group.productRawValues[nameHeader] ?? '') : ''
-  if (externalValue && nameValue) {
-    return `${externalValue}（${nameValue}）`
-  }
-  if (externalValue) {
-    return String(externalValue)
-  }
-  if (nameValue) {
-    return String(nameValue)
-  }
-  return `第 ${group.representativeRowIndex} 行`
 }
 
 function categoryLabel(code: string | undefined): string {
@@ -352,7 +332,7 @@ function onUpdateShowOnlyFailed(value: boolean) {
               </span>
               <n-checkbox
                 :checked="checkedGroupKeys.has(groupKey(group))"
-                :aria-label="`选择 ${primaryIdentifier(group)}`"
+                :aria-label="`选择 ${group.productName || `第 ${group.representativeRowIndex} 行`}`"
                 @click.stop
                 @update:checked="(checked: boolean) => toggleGroupChecked(group, checked)"
               />
@@ -368,10 +348,11 @@ function onUpdateShowOnlyFailed(value: boolean) {
                 无图
               </div>
               <div style="flex: 1; min-width: 0;">
-                <div style="font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                  {{ primaryIdentifier(group) }}
+                <div class="review-product-name">
+                  {{ group.productName || `第 ${group.representativeRowIndex} 行` }}
                 </div>
                 <n-space size="small" style="margin-top: 4px;">
+                  <span v-if="group.externalCode" class="review-product-model">型号 {{ group.externalCode }}</span>
                   <span v-if="categoryMode" style="color: #666; font-size: 12px;">{{ categoryLabel(rowCategorySelections[group.representativeRowIndex]) }}</span>
                   <n-tag :type="groupStatus(group).type" size="tiny" :bordered="false">{{ groupStatus(group).text }}</n-tag>
                 </n-space>
@@ -414,6 +395,19 @@ function onUpdateShowOnlyFailed(value: boolean) {
 </template>
 
 <style scoped>
+.review-product-name {
+  font-size: 14px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-product-model {
+  color: var(--rsdp-text-secondary);
+  font-size: 12px;
+}
+
 .review-layout {
   display: flex;
   gap: 16px;

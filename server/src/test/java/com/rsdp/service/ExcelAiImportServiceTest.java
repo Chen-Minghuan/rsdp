@@ -4715,6 +4715,31 @@ class ExcelAiImportServiceTest {
         assertEquals("categoryCode", row.getMappedFieldByHeader().get("品类"));
         assertEquals("productName", row.getMappedFieldByHeader().get("名称"));
         assertEquals("positioningLabel", row.getMappedFieldByHeader().get("风格"));
+        assertEquals("休闲椅 A", response.getGroups().getFirst().getProductName());
+    }
+
+    @Test
+    void getPreviewData_shouldDisplayProductNameSeparatelyFromModel() throws IOException {
+        String header = "型号品名";
+        String glued = "MJ-S101山野沙发";
+        String multiline = "MJ-S06\n新版普拉达沙发";
+        var batch = new ExcelImportBatch();
+        batch.setBatchId("BATCH-NAME-PREVIEW");
+        batch.setColumnMapping(objectMapper.writeValueAsString(Map.of(header, "externalCode,productName")));
+        batch.setPreviewRows(objectMapper.writeValueAsString(List.of(
+            Map.of(header, glued, "__rowIndex__", "127"),
+            Map.of(header, multiline, "__rowIndex__", "215"))));
+        when(batchMapper.selectById(batch.getBatchId())).thenReturn(batch);
+
+        var groups = excelAiImportService.getPreviewData(batch.getBatchId()).getGroups();
+
+        assertEquals(2, groups.size());
+        assertEquals("MJ-S101", groups.get(0).getExternalCode());
+        assertEquals("山野沙发", groups.get(0).getProductName());
+        assertEquals(glued, groups.get(0).getProductRawValues().get(header));
+        assertEquals("MJ-S06", groups.get(1).getExternalCode());
+        assertEquals("新版普拉达沙发", groups.get(1).getProductName());
+        assertEquals(multiline, groups.get(1).getProductRawValues().get(header));
     }
 
     @Test

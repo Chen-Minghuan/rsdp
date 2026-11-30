@@ -1687,7 +1687,7 @@ public class ExcelAiImportService {
         for (List<PreviewDataRow> members : grouped.values()) {
             PreviewDataRow representative = members.get(0);
             PreviewDataGroup group = new PreviewDataGroup();
-            group.setExternalCode(resolveRowExternalCode(representative, mapping));
+            setPreviewProductIdentity(group, representative.getRawValues(), mapping);
             group.setRepresentativeRowIndex(representative.getRowIndex());
             // Excel 浮动图片的锚点不一定在型号首行：合并的产品图样跨多行时，
             // 首行可能只有模块示例图。商品卡片只选图片列的主图候选。
@@ -1736,12 +1736,20 @@ public class ExcelAiImportService {
         return groups;
     }
 
-    private String resolveRowExternalCode(PreviewDataRow row, Map<String, String> mapping) {
-        // 预览分组与 Snapshot / 正式导入共用复合映射及「型号品名」拆分语义。
-        // 仅匹配字段值恰为 externalCode 会漏掉 externalCode,productName，
-        // 使纵向合并的一个型号在清洗页按行号拆成多个商品。
-        String code = resolveRowExternalCode(row.getRawValues(), mapping);
-        return code != null ? code : "";
+    private void setPreviewProductIdentity(PreviewDataGroup group, Map<String, String> rawValues,
+                                           Map<String, String> mapping) {
+        Map<String, String> displayValues = new LinkedHashMap<>(rawValues);
+        for (Map.Entry<String, String> entry : displayValues.entrySet()) {
+            String fields = mapping.get(entry.getKey());
+            if (entry.getValue() != null && mapsField(fields, "externalCode") && mapsField(fields, "productName")) {
+                // 用空格表达复合列中的换行分隔，保留原单元格供清洗编辑。
+                entry.setValue(entry.getValue().strip().replaceFirst("\\R", " "));
+            }
+        }
+        String model = resolveRowExternalCode(displayValues, mapping);
+        String name = resolveRowProductName(displayValues, mapping);
+        group.setExternalCode(Objects.toString(model, ""));
+        group.setProductName(Objects.equals(name, model) ? null : name);
     }
 
     private boolean isProductLevelHeader(String header, Map<String, String> mapping) {

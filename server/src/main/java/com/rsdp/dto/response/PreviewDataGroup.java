@@ -23,6 +23,9 @@ public class PreviewDataGroup {
      */
     private String externalCode;
 
+    /** 从原表解析出的商品名称，供清洗页展示。 */
+    private String productName;
+
     /**
      * 商品级原始表头 → 单元格值。
      * 取组内第一行的值（已做过 forward fill）。

@@ -610,6 +610,8 @@ GET    /api/v1/products/excel-ai-import/{batchId}/preview-data
        #   }]
        #   groups: [{
        #     representativeRowIndex: number,          // 商品首行（编辑与覆盖图操作行）
+       #     externalCode: string,                    // 清洗页显示的工厂型号
+       #     productName: string | null,              // 清洗页显示的商品名称
        #     imageRowIndex: number,                   // 商品图样实际锚定行；无主图候选时为 0
        #     images: PreviewRowImage[]                // 仅产品图样列主图候选，不含模块示例图
        #     variants: [{ images: PreviewRowImage[] }] // 各行模块/变体示意图，不含产品图样列
@@ -619,6 +621,7 @@ GET    /api/v1/products/excel-ai-import/{batchId}/preview-data
        #   - 以原始表头为视角返回全量数据行，避免复合映射列（如「型号品名」同时映射到
        #     externalCode 与 productName）在编辑时产生歧义
        #   - 前端数据清洗页的编辑以 (rowIndex, header) 为键，通过 previewEdits 在 category-revision 提交
+       #   - 清洗页分别显示品名和型号，复合列的原始单元格仍供编辑
        #   - 横向合并表头覆盖但实际有数据的列以「未命名列+Excel 列字母」保留（如未命名列C）；
        #     同一模块字段可由互斥的多列填入，空单元格不会覆盖另一列的非空值
        #   - 「型号品名」复合列按型号+品名组织，同款跨页重复起始行会归到同一组；
