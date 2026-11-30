@@ -357,6 +357,15 @@ public class ProductQueryService {
         return scopedListWrapper(request, null);
     }
 
+    /** Rechecks supplied search candidates against the caller's current catalog scope. */
+    public List<RspuMaster> visibleCatalogSearchCandidates(List<String> ids) {
+        if (ids.isEmpty()) return List.of();
+        ProductListRequest request = new ProductListRequest();
+        request.setViewMode("full");
+        return rspuMapper.selectList(scopedListWrapper(request, null).in("rspu_id", ids)
+            .select("rspu_id", "rspu_code", "external_code", "product_name"));
+    }
+
     private CatalogSearchQuery buildListWrapper(ProductListRequest request, String viewMode,
                                                CatalogSearchService.Match match) {
         CatalogSearchQuery wrapper = new CatalogSearchQuery();

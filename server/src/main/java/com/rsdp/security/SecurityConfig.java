@@ -44,7 +44,9 @@ public class SecurityConfig {
     private static boolean isOfficeCatalogReadRequest(jakarta.servlet.http.HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
         if ("POST".equals(request.getMethod())) {
-            return "/api/v1/auth/logout".equals(path);
+            return "/api/v1/auth/logout".equals(path)
+                || "/api/v1/products/catalog-search/queries".equals(path)
+                || "/api/v1/products/catalog-search/rank".equals(path);
         }
         if (!"GET".equals(request.getMethod())) {
             return false;
@@ -166,6 +168,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/v1/matching/**").hasAuthority(Permissions.PRODUCT_READ)
                 .requestMatchers(HttpMethod.POST, "/api/v1/retrieval/**").hasAuthority(Permissions.PRODUCT_READ)
                 .requestMatchers(HttpMethod.POST, "/api/v1/products/image-search").hasAuthority(Permissions.PRODUCT_READ)
+                .requestMatchers(HttpMethod.POST, "/api/v1/products/catalog-search/queries",
+                    "/api/v1/products/catalog-search/rank").hasAuthority(Permissions.PRODUCT_READ)
 
                 // 产品录入与批量导入
                 .requestMatchers(HttpMethod.POST, "/api/v1/products/entry").hasAuthority(Permissions.PRODUCT_CREATE)

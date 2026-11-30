@@ -1346,6 +1346,10 @@ POST   /api/v1/retrieval/similar
        #      ② pgvector 向量召回（product_image_embedding，JOIN image_assets 过滤软删）；③ 按 RSPU 聚合 + 规则重排。
 ```
 
+### Office 商品目录语义检索
+
+Office 商品库使用商品读取账号访问 `POST /api/v1/products/catalog-search/queries` 和 `POST /api/v1/products/catalog-search/rank`。前者用 multipart 提交 `scope` 与 `description` 或 `image`，返回 `searchId` 和 `keywordOnly`。后者接受 `{scope, searchId, candidateIds}`，每批最多 500 个款式，返回 `{rspuId, lexicalRank, distance}` 列表。RSDP 逐次核验当前账号的商品可见性。查询 ID 绑定账号与调用方会话范围，有效期 30 分钟。
+
 ### 管理后台
 
 ```

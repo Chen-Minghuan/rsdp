@@ -95,6 +95,18 @@ public interface ProductImageEmbeddingMapper extends BaseMapper<ProductImageEmbe
                            @Param("categoryCode") String categoryCode,
                            @Param("activeOnly") boolean activeOnly);
 
+    /** Scores each authorized candidate by its closest current image. */
+    @Select("<script>"
+        + "SELECT NULL AS imageId, i.rspu_id AS rspuId,"
+        + " MIN(e.embedding &lt;=> #{queryVector, typeHandler=" + VECTOR_TYPE_HANDLER + "}) AS distance"
+        + " FROM image_assets i JOIN product_image_embedding e ON " + CURRENT_VECTOR
+        + " WHERE i.deleted_at IS NULL AND i.rspu_id IN "
+        + "<foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach>"
+        + " GROUP BY i.rspu_id"
+        + "</script>")
+    List<VectorHit> scoreCatalogCandidates(@Param("queryVector") float[] queryVector,
+                                           @Param("profileId") String profileId, @Param("ids") List<String> ids);
+
     /**
      * 锁定图片行（须在事务内调用），供写入前版本/删除状态核验。
      *

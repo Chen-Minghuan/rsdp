@@ -29,6 +29,9 @@ public interface ProductVectorStore {
      */
     List<VectorHit> search(float[] queryVector, int limit, String categoryCode, boolean activeOnly);
 
+    /** Computes exact distances for the supplied visible catalog candidates. */
+    List<VectorHit> scoreCatalogCandidates(float[] queryVector, List<String> rspuIds);
+
     /**
      * 写入某张图片在当前编码配置下的向量（幂等，冲突全量覆盖）。
      *

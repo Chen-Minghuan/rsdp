@@ -57,6 +57,14 @@ public class PgvectorProductVectorStore implements ProductVectorStore {
         }
     }
 
+    /** Computes exact distances from current image vectors for the provided product IDs. */
+    @Override
+    public List<VectorHit> scoreCatalogCandidates(float[] queryVector, List<String> rspuIds) {
+        if (rspuIds.isEmpty()) return List.of();
+        ProductVectorProfile.validate(queryVector);
+        return mapper.scoreCatalogCandidates(queryVector, ProductVectorProfile.CURRENT, rspuIds);
+    }
+
     /**
      * 写入某张图片在当前编码配置下的向量（幂等，冲突全量覆盖）。
      *
