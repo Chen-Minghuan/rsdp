@@ -120,7 +120,9 @@ public class AsyncTaskReaper {
 
             int processingReaped = asyncTaskMapper.update(null, new UpdateWrapper<AsyncTask>()
                 .eq("status", "processing")
-                .lt("created_at", processingThreshold)
+                .apply("(CASE WHEN task_type = 'vector_rebuild' THEN "
+                    + "COALESCE(CAST(result_data ->> 'heartbeatAt' AS timestamptz), created_at) "
+                    + "ELSE created_at END) < {0}", processingThreshold)
                 .set("status", "failed")
                 .set("progress", 100)
                 .set("error_message", "任务执行超时（可能进程重启导致执行中断），已被收割任务标记失败，请重试")

@@ -1,6 +1,7 @@
 package com.rsdp.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.rsdp.dto.response.CatalogVectorCoverage;
 import com.rsdp.entity.ImageAssets;
 import com.rsdp.entity.ProductImageEmbedding;
 import com.rsdp.service.vector.ExistingVector;
@@ -24,6 +25,45 @@ import java.util.List;
 public interface ProductImageEmbeddingMapper extends BaseMapper<ProductImageEmbedding> {
 
     String VECTOR_TYPE_HANDLER = "com.rsdp.config.typehandler.VectorTypeHandler";
+
+    String INDEXABLE_IMAGE = "i.deleted_at IS NULL AND NULLIF(btrim(i.storage_path), '') IS NOT NULL";
+    String CURRENT_VECTOR = "e.image_id = i.image_id AND e.profile_id = #{profileId}"
+        + " AND e.source_revision = i.content_revision";
+
+    /** Finds missing or obsolete vectors in stable image ID order, independently of AI recognition. */
+    @Select("<script>"
+        + "SELECT i.image_id, i.storage_path, i.content_revision"
+        + " FROM image_assets i JOIN rspu_master r ON r.rspu_id = i.rspu_id"
+        + " LEFT JOIN product_image_embedding e ON " + CURRENT_VECTOR
+        + " WHERE " + INDEXABLE_IMAGE + " AND r.deleted_at IS NULL"
+        + " AND r.status IN ('active', 'inactive') AND e.image_id IS NULL"
+        + "<if test='afterImageId != null'> AND i.image_id &gt; #{afterImageId}</if>"
+        + " ORDER BY i.image_id LIMIT #{limit}"
+        + "</script>")
+    List<ImageAssets> findMissingCatalogVectors(@Param("profileId") String profileId,
+                                                @Param("afterImageId") String afterImageId,
+                                                @Param("limit") int limit);
+
+    /** Measures current vector coverage for active catalog products, including those without images. */
+    @Select("""
+        WITH active_products AS (
+            SELECT rspu_id FROM rspu_master WHERE status = 'active' AND deleted_at IS NULL
+        ), image_counts AS (
+            SELECT i.rspu_id, count(*) AS image_count, count(e.image_id) AS vector_count
+            FROM image_assets i JOIN active_products r ON r.rspu_id = i.rspu_id
+            LEFT JOIN product_image_embedding e ON
+        """ + CURRENT_VECTOR + " WHERE " + INDEXABLE_IMAGE + """
+
+            GROUP BY i.rspu_id
+        )
+        SELECT count(*) AS "activeProductCount",
+               count(c.rspu_id) AS "productsWithImages",
+               count(*) FILTER (WHERE c.vector_count > 0) AS "productsWithCurrentVectors",
+               coalesce(sum(c.image_count), 0)::bigint AS "eligibleImageCount",
+               coalesce(sum(c.vector_count), 0)::bigint AS "currentVectorCount"
+        FROM active_products r LEFT JOIN image_counts c ON c.rspu_id = r.rspu_id
+        """)
+    CatalogVectorCoverage getCatalogVectorCoverage(@Param("profileId") String profileId);
 
     /**
      * 相似图片检索：返回图片 ID、所属 RSPU 与原始余弦距离（升序，HNSW 索引）。

@@ -5,7 +5,9 @@ import com.rsdp.config.LoggingRejectedExecutionHandler;
 import com.rsdp.dto.SupplierConfigurationDryRunReport;
 import com.rsdp.dto.SupplierIdentityBackfillReport;
 import com.rsdp.dto.response.AsyncMetricsResponse;
+import com.rsdp.dto.response.CatalogVectorCoverage;
 import com.rsdp.security.SecurityOperatorContext;
+import com.rsdp.service.AsyncTaskProcessor;
 import com.rsdp.service.SupplierConfigurationMigrationService;
 import com.rsdp.service.SupplierIdentityBackfillService;
 import com.rsdp.service.VectorBackfillService;
@@ -18,6 +20,7 @@ import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -41,6 +44,7 @@ public class AdminController {
 
     private final VectorBackfillService vectorBackfillService;
     private final VectorRebuildService vectorRebuildService;
+    private final AsyncTaskProcessor asyncTaskProcessor;
     private final SupplierIdentityBackfillService supplierIdentityBackfillService;
     private final SupplierConfigurationMigrationService supplierConfigurationMigrationService;
 
@@ -57,13 +61,20 @@ public class AdminController {
      * @return 处理统计
      */
     @PostMapping("/vectors/backfill")
-    @Operation(summary = "向量回填", description = "为存量已识别图片生成 embedding 并写入向量库")
+    @Operation(summary = "向量回填", description = "为缺少当前有效向量的正式商品图生成向量")
     public Result<BackfillResult> backfillVectors(@RequestParam(defaultValue = "100")
                                                   @Min(value = 1, message = "batchSize 不能小于 1")
                                                   @Max(value = 1000, message = "batchSize 不能超过 1000")
                                                   int batchSize) {
         BackfillResult result = vectorBackfillService.backfill(batchSize);
         return Result.ok(result);
+    }
+
+    /** Reports current product and image coverage for the active catalog. */
+    @GetMapping("/vectors/coverage")
+    @Operation(summary = "商品向量覆盖")
+    public Result<CatalogVectorCoverage> vectorCoverage() {
+        return Result.ok(vectorBackfillService.coverage());
     }
 
     /**
@@ -82,6 +93,11 @@ public class AdminController {
                                          @Max(value = 1000, message = "batchSize 不能超过 1000")
                                          int batchSize) {
         String taskId = vectorRebuildService.submitRebuildTask(batchSize, SecurityOperatorContext.currentUsername());
+        try {
+            asyncTaskProcessor.processVectorRebuild(taskId);
+        } catch (TaskRejectedException e) {
+            vectorRebuildService.rejectRebuildTask(taskId);
+        }
         return Result.ok(taskId);
     }
 

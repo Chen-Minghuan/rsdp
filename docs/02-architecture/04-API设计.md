@@ -1350,10 +1350,19 @@ POST   /api/v1/retrieval/similar
 
 ```
 POST   /api/v1/admin/vectors/backfill
-       # 存量图片向量回填（已实现）
-       # Query: batchSize (默认 100，最大 1000)
+       # 处理一批缺少当前有效向量的正式商品图
+       # Query: batchSize（默认 100，最大 1000）
        # Response: { successCount, failedCount }
-       # 说明：为已 AI 识别但缺少向量的存量图片生成 embedding，并写入 pgvector（product_image_embedding 表）。
+
+POST   /api/v1/admin/vectors/rebuild
+       # 异步遍历缺少当前有效向量的正式商品图。Query: batchSize（默认 500，最大 1000）
+       # 返回 taskId。通过 GET /api/v1/tasks/{taskId} 读取 totalSuccess、totalFailed 和终态。
+       # 已有正确图片版本与编码配置的向量跳过。单图失败时继续，结束状态为 partial_success。
+
+GET    /api/v1/admin/vectors/coverage
+       # 只读统计在售商品，按当前图片版本和编码配置统计覆盖。
+       # Response: { activeProductCount, productsWithImages, productsWithCurrentVectors,
+       #             eligibleImageCount, currentVectorCount }
 
 GET    /api/v1/admin/async/metrics
        # 异步任务线程池运行时指标（已实现）
@@ -1362,6 +1371,8 @@ GET    /api/v1/admin/async/metrics
        # 说明：用于监控 AI 识别等后台任务的线程池状态；rejectedPolicy 取值见
        #      rsdp.async.rejected-policy 配置（abort / discard / discard-oldest / caller-runs）。
 ```
+
+正式商品图库的向量回填包含在售和下架商品。未删除图片关联正式主档且存储路径非空即可参加回填。AI 识别状态独立。部署时可通过 `RSDP_CATALOG_VECTOR_SYNC_ENABLED=true` 开启后台补齐，默认关闭。`RSDP_CATALOG_VECTOR_SYNC_INTERVAL_MS` 默认 60000，`RSDP_CATALOG_VECTOR_SYNC_BATCH_SIZE` 默认 10。多实例部署只需在一个实例开启后台补齐。全量重建期间可暂停后台补齐以避免重复编码调用。
 
 ### 风格数据库（规划中）
 

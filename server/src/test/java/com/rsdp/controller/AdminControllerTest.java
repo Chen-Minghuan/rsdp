@@ -1,8 +1,10 @@
 package com.rsdp.controller;
 
 import com.rsdp.dto.SupplierIdentityBackfillReport;
+import com.rsdp.dto.response.CatalogVectorCoverage;
 import com.rsdp.exception.GlobalExceptionHandler;
 import com.rsdp.security.JwtAuthenticationFilter;
+import com.rsdp.service.AsyncTaskProcessor;
 import com.rsdp.service.SupplierConfigurationMigrationService;
 import com.rsdp.service.SupplierIdentityBackfillService;
 import com.rsdp.service.VectorBackfillService;
@@ -14,6 +16,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -22,9 +25,12 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -47,6 +53,9 @@ class AdminControllerTest {
     private VectorRebuildService vectorRebuildService;
 
     @MockBean
+    private AsyncTaskProcessor asyncTaskProcessor;
+
+    @MockBean
     private SupplierIdentityBackfillService supplierIdentityBackfillService;
 
     @MockBean
@@ -57,6 +66,39 @@ class AdminControllerTest {
 
     @MockBean
     private JwtAuthenticationFilter jwtAuthenticationFilter;
+
+    @Test
+    void vectorCoverageReportsCounts() throws Exception {
+        when(vectorBackfillService.coverage()).thenReturn(new CatalogVectorCoverage(4, 3, 2, 5, 2));
+
+        mockMvc.perform(get("/api/v1/admin/vectors/coverage"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.activeProductCount").value(4))
+            .andExpect(jsonPath("$.data.productsWithCurrentVectors").value(2))
+            .andExpect(jsonPath("$.data.currentVectorCount").value(2));
+        verifyNoInteractions(asyncTaskProcessor);
+    }
+
+    @Test
+    void rebuildDispatchesTheRegisteredTask() throws Exception {
+        when(vectorRebuildService.submitRebuildTask(eq(2), any())).thenReturn("TASK-A");
+
+        mockMvc.perform(post("/api/v1/admin/vectors/rebuild").param("batchSize", "2"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data").value("TASK-A"));
+        verify(asyncTaskProcessor).processVectorRebuild("TASK-A");
+    }
+
+    @Test
+    void rejectedRebuildStillReturnsATaskWithInspectableStatus() throws Exception {
+        when(vectorRebuildService.submitRebuildTask(eq(1), any())).thenReturn("TASK-A");
+        doThrow(new TaskRejectedException("executor unavailable")).when(asyncTaskProcessor).processVectorRebuild("TASK-A");
+
+        mockMvc.perform(post("/api/v1/admin/vectors/rebuild").param("batchSize", "1"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data").value("TASK-A"));
+        verify(vectorRebuildService).rejectRebuildTask("TASK-A");
+    }
 
     @Test
     void backfillSupplierIdentity_shouldDefaultToDryRun() throws Exception {
