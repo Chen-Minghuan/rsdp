@@ -46,6 +46,7 @@ const selectedVariantId = ref<string | null>(null)
 const selectedVariant = computed(() =>
   variants.value.find(v => v.variantId === selectedVariantId.value) ?? null
 )
+const displayPrice = computed(() => selectedVariant.value?.retailPrice ?? product.value?.retailPrice)
 
 /** 变体胶囊文案：显示名 > 尺寸原文 > 变体编码。 */
 function variantLabel(v: PublicProductDetail['variants'][number]): string {
@@ -205,8 +206,8 @@ useHead({
             <h1 class="p-name">{{ name }}</h1>
             <div v-if="metaLine" class="p-meta">{{ metaLine }}</div>
 
-            <div class="p-price">
-              <PriceText v-if="product.retailPrice != null" :value="product.retailPrice" />
+            <div class="p-price" aria-live="polite">
+              <PriceText v-if="displayPrice != null" :value="displayPrice" />
               <span v-if="priceBandText" class="p-band">{{ priceBandText }}</span>
             </div>
 
@@ -220,6 +221,7 @@ useHead({
                   type="button"
                   class="variant"
                   :class="{ on: selectedVariantId === v.variantId }"
+                  :aria-pressed="selectedVariantId === v.variantId"
                   @click="selectedVariantId = selectedVariantId === v.variantId ? null : v.variantId"
                 >
                   {{ variantLabel(v) }}

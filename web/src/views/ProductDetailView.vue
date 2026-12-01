@@ -1206,6 +1206,7 @@ onBeforeRouteUpdate((to, from) => {
                 <h2 class="section-title">变体与报价</h2>
                 <VariantRskuTab
                   :variant-list="variantList"
+                  :product-sale-price="detail.rspu.retailPrice"
                   :variant-loading="variantLoading"
                   :rsku-list="rskuList"
                   :rsku-loading="rskuLoading"

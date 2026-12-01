@@ -146,6 +146,7 @@ class PublicCatalogControllerTest {
         PublicProductDetailResponse.VariantItem variant = new PublicProductDetailResponse.VariantItem();
         variant.setVariantId("VAR-1");
         variant.setDisplayName("585*580*750");
+        variant.setRetailPrice(new BigDecimal("5890.00"));
         detail.setVariants(List.of(variant));
 
         when(publicCatalogService.getProductDetail("RSPU-1")).thenReturn(detail);
@@ -156,6 +157,8 @@ class PublicCatalogControllerTest {
             .andExpect(jsonPath("$.data.rspuCode").value("SF-WJ-002-L"))
             .andExpect(jsonPath("$.data.images[0].url").value("/api/v1/images/IMG-1"))
             .andExpect(jsonPath("$.data.variants[0].displayName").value("585*580*750"))
+            .andExpect(jsonPath("$.data.variants[0].retailPrice").value(5890.0))
+            .andExpect(jsonPath("$.data.variants[0].factoryPrice").doesNotExist())
             // 脱敏红线：响应不含工厂/出厂价字段
             .andExpect(jsonPath("$.data.factoryPrice").doesNotExist())
             .andExpect(jsonPath("$.data.factoryCode").doesNotExist());

@@ -54,6 +54,7 @@ export interface PublicProductDetail {
     colorText?: string
     materialCode?: string
     materialText?: string
+    retailPrice?: number | null
   }>
 }
 

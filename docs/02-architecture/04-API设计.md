@@ -1786,7 +1786,9 @@ GET    /api/v1/public/products/{rspuId}
        #            sixDimTags{}, keySpecs{}, createdAt,
        #            images: [{ imageId, url, primary, variantId? }]（主图在前）,
        #            variants: [{ variantId, displayName, variantCode, sizeCode, sizeText,
-       #                         dimensions{}, colorCode, colorText, materialCode, materialText }] }
+       #                         dimensions{}, colorCode, colorText, materialCode, materialText,
+       #                         retailPrice }] }
+       # 每个规格返回独立销售价。规格缺价时沿用主档销售价，两者均缺省时无可显示的价格。
 
 GET    /api/v1/public/scenes
        # 空间入口列表：启用场景字典 + 每个空间一张代表图（可空）

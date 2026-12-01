@@ -43,7 +43,7 @@ public class PublicProductDetailResponse {
     private LocalDateTime createdAt;
     /** 全部产品图（主图在前）。 */
     private List<ImageItem> images;
-    /** 全部在变体（组合选择）。 */
+    /** 商品变体（组合选择）。 */
     private List<VariantItem> variants;
 
     /**
@@ -61,7 +61,7 @@ public class PublicProductDetailResponse {
     }
 
     /**
-     * 变体展示项（仅展示字段，不含报价）。
+     * 变体展示项及对外销售价。
      */
     @Data
     public static class VariantItem {
@@ -78,5 +78,7 @@ public class PublicProductDetailResponse {
         private String colorText;
         private String materialCode;
         private String materialText;
+        /** 规格销售价，缺独立售价时沿用商品主档。 */
+        private BigDecimal retailPrice;
     }
 }

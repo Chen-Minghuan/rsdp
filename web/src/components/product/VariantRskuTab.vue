@@ -15,6 +15,7 @@ import { formatDimensions } from '@/utils/jsonDisplay'
  */
 const props = defineProps<{
   variantList: RspuVariant[]
+  productSalePrice?: number | null
   variantLoading: boolean
   rskuList: Rsku[]
   rskuLoading: boolean
@@ -130,7 +131,7 @@ function handleOpenRsku(row: Rsku) {
           :class="{ active: selectedVariantId === 'all' }"
           @click="selectedVariantId = 'all'"
         >
-          <span class="variant-name">全部报价</span>
+          <span class="variant-name">全部工厂报价</span>
           <span class="variant-stats">{{ rskuList.length }} 条</span>
         </button>
 
@@ -147,9 +148,13 @@ function handleOpenRsku(row: Rsku) {
             <n-tag v-if="v.status !== 'active'" size="tiny">{{ v.status }}</n-tag>
           </span>
           <span v-if="variantMeta(v)" class="variant-meta">{{ variantMeta(v) }}</span>
+          <span v-if="v.status === 'active'" class="variant-sale-price">
+            规格售价 {{ v.retailPrice != null || productSalePrice != null
+              ? '¥' + Number(v.retailPrice ?? productSalePrice).toFixed(2) : '—' }}
+          </span>
           <span class="variant-footer">
             <span class="variant-stats">
-              {{ variantRskus(v.variantId).length }} 条报价<template v-if="variantMinPrice(v.variantId) != null"> · 最低 ¥{{ Number(variantMinPrice(v.variantId)).toFixed(2) }}</template>
+              {{ variantRskus(v.variantId).length }} 条报价<template v-if="variantMinPrice(v.variantId) != null"> · 最低出厂价 ¥{{ Number(variantMinPrice(v.variantId)).toFixed(2) }}</template>
             </span>
             <span
               v-if="canCreateVariant && variantList.length >= 2 && v.status === 'active'"
@@ -170,7 +175,7 @@ function handleOpenRsku(row: Rsku) {
     <!-- 报价明细（卡片列表，无横向滚动） -->
     <section class="rsku-panel">
       <div class="panel-header">
-        <span class="panel-title">{{ selectedLabel }}的报价（{{ filteredRskus.length }}）</span>
+        <span class="panel-title">{{ selectedLabel }}的工厂报价（{{ filteredRskus.length }}）</span>
         <span v-if="canCreateRsku" class="panel-actions">
           <n-button size="small" type="primary" @click="emit('create-rsku')">新增报价</n-button>
           <n-button size="small" type="info" @click="emit('batch-create-rsku')">批量新增</n-button>
@@ -196,7 +201,7 @@ function handleOpenRsku(row: Rsku) {
                 </span>
               </div>
               <span class="rsku-price">
-                {{ row.factoryPrice != null ? `¥${Number(row.factoryPrice).toFixed(2)}` : '-' }}
+                {{ row.factoryPrice != null ? `出厂价 ¥${Number(row.factoryPrice).toFixed(2)}` : '—' }}
               </span>
             </div>
             <div class="rsku-code">{{ row.rskuCode || row.rskuId }}</div>
@@ -306,6 +311,12 @@ function handleOpenRsku(row: Rsku) {
 .variant-meta {
   font-size: 12px;
   color: var(--rsdp-text-secondary);
+}
+
+.variant-sale-price {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--rsdp-text);
 }
 
 .variant-footer {

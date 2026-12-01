@@ -318,7 +318,7 @@ public class PublicCatalogService {
         detail.setKeySpecs(parseObjectMap(rspu.getKeySpecs()));
         detail.setCreatedAt(rspu.getCreatedAt());
         detail.setImages(listImageItems(rspuId));
-        detail.setVariants(listVariantItems(rspuId));
+        detail.setVariants(listVariantItems(rspu));
         return detail;
     }
 
@@ -344,14 +344,14 @@ public class PublicCatalogService {
     }
 
     /**
-     * 查询产品的全部变体（仅展示字段，不含报价）。
+     * 查询产品变体的展示资料及对外销售价。
      *
-     * @param rspuId RSPU ID
+     * @param rspu 款式主档
      * @return 变体项列表
      */
-    private List<PublicProductDetailResponse.VariantItem> listVariantItems(String rspuId) {
+    private List<PublicProductDetailResponse.VariantItem> listVariantItems(RspuMaster rspu) {
         List<RspuVariant> variants = rspuVariantMapper.selectList(new QueryWrapper<RspuVariant>()
-            .eq("rspu_id", rspuId)
+            .eq("rspu_id", rspu.getRspuId())
             .orderByAsc("created_at"));
         return variants.stream().map(variant -> {
             PublicProductDetailResponse.VariantItem item = new PublicProductDetailResponse.VariantItem();
@@ -365,6 +365,7 @@ public class PublicCatalogService {
             item.setColorText(variant.getColorText());
             item.setMaterialCode(variant.getMaterialCode());
             item.setMaterialText(variant.getMaterialText());
+            item.setRetailPrice(PricingService.catalogSalePrice(rspu, variant));
             return item;
         }).toList();
     }

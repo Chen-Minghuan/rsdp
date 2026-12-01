@@ -322,7 +322,10 @@ class PublicCatalogServiceTest {
         variant.setSizeText("585*580*750");
         variant.setDimensions("{\"w\":585,\"d\":580,\"h\":750,\"unit\":\"mm\"}");
         variant.setMaterialText("实木");
-        when(rspuVariantMapper.selectList(any(QueryWrapper.class))).thenReturn(List.of(variant));
+        variant.setRetailPrice(new BigDecimal("5890.00"));
+        RspuVariant inherited = new RspuVariant();
+        inherited.setVariantId("VAR-2");
+        when(rspuVariantMapper.selectList(any(QueryWrapper.class))).thenReturn(List.of(variant, inherited));
 
         PublicProductDetailResponse result = publicCatalogService.getProductDetail("RSPU-1");
 
@@ -338,7 +341,9 @@ class PublicCatalogServiceTest {
         assertThat(result.getImages().get(0).getPrimary()).isTrue();
         assertThat(result.getImages().get(1).getVariantId()).isEqualTo("VAR-1");
 
-        assertThat(result.getVariants()).hasSize(1);
+        assertThat(result.getVariants()).hasSize(2);
+        assertThat(result.getVariants().get(0).getRetailPrice()).isEqualByComparingTo("5890.00");
+        assertThat(result.getVariants().get(1).getRetailPrice()).isEqualByComparingTo("4680.00");
         assertThat(result.getVariants().get(0).getDisplayName()).isEqualTo("585*580*750");
         assertThat(result.getVariants().get(0).getDimensions())
             .containsEntry("w", 585)
