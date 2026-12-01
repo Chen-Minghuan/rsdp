@@ -30,9 +30,6 @@ public class FactoryProductEntryRequest {
     @jakarta.validation.constraints.Size(max = 4000)
     private String description;
 
-    @jakarta.validation.constraints.PositiveOrZero
-    private BigDecimal retailPrice;
-
     /** 厂内型号，用于单条录入与 Excel 导入识别同一商品。 */
     private String externalCode;
 

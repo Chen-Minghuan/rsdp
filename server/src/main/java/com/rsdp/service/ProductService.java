@@ -48,7 +48,6 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -280,7 +279,7 @@ public class ProductService {
             request.getMaterialTags(), request.getFabricTags(), request.getSceneTags(), request.getSixDimTags(),
             request.getProductLevel(), request.getWarrantyYears(), request.getKeySpecs(),
             request.getProductName(), request.getExternalCode(), request.getFactoryCode(),
-            request.getDescription(), request.getRetailPrice(), "ROOMVIP_FACTORY", null);
+            request.getDescription(), "ROOMVIP_FACTORY", null);
         String rspuCode = assignRspuCode(rspu);
         String variantId = createDefaultVariantForEntry(
             rspu.getRspuId(), rspu.getProductLevel(), request.getVariantDisplayName(),
@@ -295,6 +294,7 @@ public class ProductService {
         rskuRequest.setFactoryCode(request.getFactoryCode());
         rskuRequest.setFactorySku(request.getFactorySku());
         rskuRequest.setFactoryPrice(request.getFactoryPrice());
+        rskuRequest.setTaxIncluded(true);
         rskuRequest.setMaterialCode(request.getVariantMaterialCode());
         rskuRequest.setMaterialDescription(request.getMaterialDescription());
         rskuRequest.setLeadTimeDays(request.getLeadTimeDays());
@@ -336,7 +336,7 @@ public class ProductService {
             request.getCategoryCode(), request.getPositioningLabel(), request.getColorPrimaryName(),
             request.getMaterialTags(), request.getFabricTags(), request.getSceneTags(), null,
             request.getProductLevel(), request.getWarrantyYears(), null,
-            request.getProductName(), null, null, null, null, "ROOMVIP_MANUAL", null);
+            request.getProductName(), null, null, null, "ROOMVIP_MANUAL", null);
         String rspuCode = assignRspuCode(rspu);
         String variantId = createDefaultVariantForEntry(
             rspu.getRspuId(), rspu.getProductLevel(), request.getVariantDisplayName(),
@@ -358,7 +358,7 @@ public class ProductService {
     /** 在审核事务内建档或更新 Office 来源商品，正式产品的上下架状态独立维护。 */
     Published publishOfficeProduct(Product product, List<Image> images, String existingRspuId,
                                   Map<UUID, String> priorVariants, Map<UUID, String> priorImages,
-                                  String productLevel, BigDecimal retailPrice, ReviewedOfficeEntry officeEntry) throws IOException {
+                                  String productLevel, ReviewedOfficeEntry officeEntry) throws IOException {
         if (!SecurityOperatorContext.isPlatformStaff()) throw new BusinessException("仅平台审核员可发布");
         validateCategoryCode(product.categoryCode());
         String rspuId;
@@ -369,7 +369,7 @@ public class ProductService {
             }
             RspuMaster created = insertRspuForEntry(product.categoryCode(), "TBD", null, null, null, null,
                 null, level, null, null, product.name(), product.factoryModel(), product.factoryCode(),
-                null, retailPrice, "OFFICE_REVIEW", officeEntry);
+                null, "OFFICE_REVIEW", officeEntry);
             assignRspuCode(created);
             rspuId = created.getRspuId();
         } else {
@@ -490,7 +490,7 @@ public class ProductService {
                                           Object sixDimTags,
                                           String productLevel, Integer warrantyYears, Object keySpecs,
                                           String productName, String externalCode, String entryFactoryCode,
-                                          String description, java.math.BigDecimal retailPrice, String sourceChannel,
+                                          String description, String sourceChannel,
                                           ReviewedOfficeEntry officeEntry) {
         String rspuId = IdGenerator.rspuId();
 
@@ -515,7 +515,6 @@ public class ProductService {
         rspu.setUpdatedAt(LocalDateTime.now());
         // INTEG-001：录入归属打标（谁录入谁负责）——factory-entry 归请求工厂，手工录入按当前账号身份
         rspu.setDescription(description);
-        rspu.setRetailPrice(retailPrice);
         if (officeEntry == null) {
             dataScopeHelper.applyOwnershipOnCreate(rspu, entryFactoryCode);
             recordEntry(rspu, sourceChannel);

@@ -204,7 +204,7 @@ public class ExcelAiImportService {
     private static final int HEADER_KEYWORD_THRESHOLD = 2;
     /** 价格列角色：出厂价（建变体 + RSKU） */
     private static final String PRICE_ROLE_FACTORY = "factory";
-    /** 价格列角色：销售价（写 RSPU 零售参考价，不建变体/RSKU） */
+    /** 历史客户端提交的销售价角色，兼容接收并跳过。 */
     private static final String PRICE_ROLE_SALES = "sales";
     private static final String PRICE_ROLE_REVIEW = "review";
     private static final String PRICE_ROLE_NONE = "none";
@@ -279,7 +279,6 @@ public class ExcelAiImportService {
         - leadTimeDays（交期天数，数字，单位天；对应：交期、货期、生产周期、交货期、PRODUCTION CYCLE、LEAD TIME）
         - description（长文本描述/配置说明原文，原样保留不加工；对应：材质解析、材质说明、功能配置、配置说明、配置、说明、产品说明、DISPOSE）
         - quantity（数量/件数，仅限单元格为数字时；对应：数量、件数、qty、quantity。当「备注」列单元格为纯数字时映射为 quantity，文本备注仍映射为 description）
-        - retailPrice（零售参考价，数字；对应：销售价、含税价、零售价、市场价）
 
         复合表头处理规则：
         - 「型号品名」这类同时包含型号和名称的列，请映射为 "externalCode,productName"（用英文逗号分隔）。
@@ -287,6 +286,7 @@ public class ExcelAiImportService {
         - 「产品尺寸」及一切 W*D*H 数值尺寸列映射为 dimensions，严禁映射为 sizeCode。
 
         价格列处理规则（非常重要）：
+        - 工作簿由用户事先整理。只导入含税出厂金额，销售、零售或未税金额跳过。
         - 清洗后的表头可能是「价格-A级布」「价格-AA级布」「价格-S级布」「价格-半皮」等父子表头。
         - 每一列价格都对应一个材质版本的变体，请把这种列映射为特殊字段："__PRICE__:材质名"。
         - 例如：「价格-A级布」→ "__PRICE__:A级布"；「价格-半皮」→ "__PRICE__:半皮"。
@@ -504,8 +504,7 @@ public class ExcelAiImportService {
         // 出厂价价格列生成 RSKU 必须依赖默认工厂编码；静默跳过会导致「空心成功」（RSPU+变体建成却无报价）
         List<PriceColumnInfo> priceColumns = loadPriceColumns(batch);
         List<PriceColumnInfo> selectedPriceColumns = resolveSelectedPriceColumns(priceColumns, request);
-        boolean hasFactoryPriceColumn = selectedPriceColumns.stream()
-            .anyMatch(p -> !PRICE_ROLE_SALES.equals(roleOf(p)));
+        boolean hasFactoryPriceColumn = !selectedPriceColumns.isEmpty();
         if (hasFactoryPriceColumn && !StringUtils.hasText(request.getDefaultFactoryCode())) {
             throw new BusinessException("存在出厂价价格列，必须填写默认工厂编码");
         }
@@ -2813,9 +2812,9 @@ public class ExcelAiImportService {
             if (!StringUtils.hasText(standardField)) {
                 continue;
             }
-            boolean priceColumn = fallbackField != null && (fallbackField.startsWith("__PRICE__:") || "retailPrice".equals(fallbackField));
-            if (priceColumn && !standardField.startsWith("__PRICE__:") && !PRICE_ROLE_SALES.equals(resolvePriceRole(mergedHeader))) {
-                standardField = fallbackField.startsWith("__PRICE__:") ? fallbackField : "__PRICE__:" + cleanHeader;
+            boolean priceColumn = fallbackField != null && fallbackField.startsWith("__PRICE__:");
+            if ((priceColumn || "retailPrice".equals(standardField)) && !standardField.startsWith("__PRICE__:")) {
+                standardField = priceColumn ? fallbackField : "__PRICE__:" + cleanHeader;
             }
 
             // 丢弃纯内嵌图片列被 AI 误映射的 URL 字段：含内嵌图片的列应走图片提取，
@@ -2829,13 +2828,13 @@ public class ExcelAiImportService {
             // 识别价格列特殊字段：__PRICE__:材质名
             if (standardField.startsWith("__PRICE__:")) {
                 String materialName = standardField.substring("__PRICE__:".length()).trim();
-                if (!StringUtils.hasText(materialName)) {
+                if (!StringUtils.hasText(materialName) || materialName.equals(cleanHeader)) {
                     // 从合并表头兜底提取材质名
                     materialName = extractMaterialNameFromPriceHeader(mergedHeader);
                 }
                 // 价格词本身不是材质名（单列「出厂价」等普通价格表头）：置空，
                 // 避免污染变体显示名「尺寸-出厂价」、材质原文与未归一采集
-                if (isPriceWord(materialName)) {
+                if (!StringUtils.hasText(materialName) || isPriceWord(materialName)) {
                     materialName = null;
                 }
                 PriceColumnInfo info = new PriceColumnInfo();
@@ -2854,7 +2853,7 @@ public class ExcelAiImportService {
 
     /**
      * 按表头关键词识别价格列角色：出厂价/工厂价/EXW → factory；
-     * 销售价/含税价/零售价/市场价 → sales；含义不明确或提示冲突时待确认。
+     * 明确销售或未税价格跳过。整理后的含税出厂价进入供应报价，泛用价格列待确认。
      *
      * @param header 价格列原始表头
      * @return 价格列角色或待确认状态
@@ -2864,10 +2863,10 @@ public class ExcelAiImportService {
         String h = header.toLowerCase(java.util.Locale.ROOT);
         boolean factory = h.contains("出厂") || h.contains("工厂") || h.contains("供货") || h.contains("采购")
             || h.contains("批发") || h.contains("成本") || h.contains("exw") || h.contains("factory price") || h.contains("wholesale");
-        boolean sales = h.contains("销售价") || h.contains("零售价") || h.contains("市场价")
-            || h.contains("retail price") || h.contains("selling price") || (!factory && h.contains("含税价"));
-        if (factory == sales) return PRICE_ROLE_REVIEW;
-        return factory ? PRICE_ROLE_FACTORY : PRICE_ROLE_SALES;
+        if (h.contains("销售价") || h.contains("零售价") || h.contains("市场价") || h.contains("售价")
+            || h.contains("retail price") || h.contains("selling price") || h.contains("未税")
+            || h.contains("不含税") || h.contains("税前")) return PRICE_ROLE_NONE;
+        return factory || h.contains("含税价") ? PRICE_ROLE_FACTORY : PRICE_ROLE_REVIEW;
     }
 
     // ==================== 标准模板直导（V26 映射模板） ====================
@@ -2914,10 +2913,19 @@ public class ExcelAiImportService {
                 result.priceColumns = objectMapper.readValue(template.getPriceColumnRoles(),
                     new TypeReference<List<PriceColumnInfo>>() {
                     });
-                for (PriceColumnInfo column : result.priceColumns) {
-                    if (!Boolean.TRUE.equals(column.getRoleConfirmed())) column.setRole(resolvePriceRole(column.getHeader()));
-                }
+                result.priceColumns.forEach(this::normalizeStoredPriceRole);
             }
+            var previousPriceFields = new ArrayList<String>();
+            result.mapping.forEach((header, field) -> {
+                if (!"retailPrice".equals(field)) return;
+                previousPriceFields.add(header);
+                if (result.priceColumns.stream().anyMatch(column -> header.equals(column.getHeader()))) return;
+                var column = new PriceColumnInfo();
+                column.setHeader(header);
+                column.setRole(resolvePriceRole(header));
+                result.priceColumns.add(column);
+            });
+            previousPriceFields.forEach(result.mapping::remove);
         } catch (Exception e) {
             throw new BusinessException("映射模板数据损坏，请重新保存模板: " + template.getTemplateName());
         }
@@ -2998,34 +3006,17 @@ public class ExcelAiImportService {
     }
 
 
-    /**
-     * 读取价格列角色（null 安全）：历史批次/旧前端无角色信息时按 factory 处理。
-     *
-     * @param priceColumn 价格列信息
-     * @return "factory" | "sales"
-     */
-    private String roleOf(PriceColumnInfo priceColumn) {
-        return PRICE_ROLE_SALES.equals(priceColumn.getRole()) ? PRICE_ROLE_SALES : PRICE_ROLE_FACTORY;
-    }
-
     private String extractMaterialNameFromPriceHeader(String header) {
         if (!StringUtils.hasText(header)) {
             return header;
         }
         String cleaned = ExcelHeaderNormalizer.clean(header);
-        if (cleaned.startsWith("价格")) {
-            String suffix = cleaned.substring(2).trim();
-            if (suffix.startsWith("-") || suffix.startsWith("/") || suffix.startsWith(" ")) {
-                suffix = suffix.substring(1).trim();
-            }
-            return StringUtils.hasText(suffix) ? suffix : cleaned;
-        }
-        return cleaned;
+        return cleaned.replaceFirst("^(含税出厂价|出厂含税价|含税价|出厂价|工厂价|供货价|价格)[\\s:/：-]*", "");
     }
 
     /** 价格词集合：这些词出现在价格列「材质名」位置时一律视为无材质名。 */
     private static final java.util.Set<String> PRICE_WORDS = java.util.Set.of(
-        "价格", "出厂价", "单价", "售价", "销售价", "零售价", "市场价", "含税价", "批发价",
+        "价格", "出厂价", "单价", "售价", "销售价", "零售价", "市场价", "含税价", "含税出厂价", "批发价",
         "price", "cost", "factory price");
 
     /**
@@ -3665,14 +3656,10 @@ public class ExcelAiImportService {
         if (h.contains("价格带") || h.contains("价格区间") || h.contains("价位")) {
             return "referencePriceBand";
         }
-        // 零售参考价类表头（不含「价格/单价」等价格列词）：直接映射 retailPrice 标准字段，
-        // 写 rspu_master.retail_price；「销售价」保持价格列通道（双价格列场景由用户选角色，既有行为兼容）
-        if (h.contains("含税价") || h.contains("零售价") || h.contains("市场价")) {
-            return "retailPrice";
-        }
         // 价格类表头走价格列通道（由用户在向导中勾选启用），不要误映射为参考价格带
         if (h.contains("价格") || h.contains("price") || h.contains("出厂价") || h.contains("工厂价") || h.contains("供货价") || h.contains("exw")
-            || h.contains("销售价") || h.contains("单价") || h.contains("批发价")) {
+            || h.contains("售价") || h.contains("销售价") || h.contains("单价") || h.contains("批发价") || h.contains("含税价")
+            || h.contains("零售价") || h.contains("市场价") || h.contains("未税价")) {
             return "__PRICE__:" + cleanHeader;
         }
         // 图片列语义（含清洗后 URL 后缀被剥离的「主图/详情图/附图」形态）：
@@ -3963,11 +3950,23 @@ public class ExcelAiImportService {
             return List.of();
         }
         try {
-            return objectMapper.readValue(batch.getPriceColumns(), new TypeReference<List<PriceColumnInfo>>() {
+            List<PriceColumnInfo> columns = objectMapper.readValue(batch.getPriceColumns(), new TypeReference<List<PriceColumnInfo>>() {
             });
+            columns.forEach(this::normalizeStoredPriceRole);
+            return columns;
         } catch (Exception e) {
             log.error("读取批次价格列失败，batchId={}", batch.getBatchId(), e);
             return List.of();
+        }
+    }
+
+    private void normalizeStoredPriceRole(PriceColumnInfo column) {
+        String headerRole = resolvePriceRole(column.getHeader());
+        if (PRICE_ROLE_NONE.equals(headerRole)
+            || (PRICE_ROLE_SALES.equals(column.getRole()) && !PRICE_ROLE_FACTORY.equals(headerRole))) {
+            column.setRole(PRICE_ROLE_NONE);
+        } else if (PRICE_ROLE_SALES.equals(column.getRole())) {
+            column.setRole(headerRole);
         }
     }
 
@@ -3988,9 +3987,7 @@ public class ExcelAiImportService {
     /**
      * 解析确认请求中的价格列选择（含角色）。
      *
-     * <p>优先级：priceColumnSelections（新契约，逐列带 factory/sales 角色）
-     * > selectedPriceColumns（旧契约兼容，全部视为 factory）。两者都为 null 时默认全部
-     * （保留 preview 识别的角色）；待确认的列必须明确指定 factory、sales 或 none。</p>
+     * <p>新契约逐列选择含税出厂价或跳过，旧选择只在识别出的出厂价列上生效。</p>
      *
      * @param all     批次识别的全部价格列
      * @param request 确认导入请求
@@ -4008,7 +4005,7 @@ public class ExcelAiImportService {
             List<PriceColumnInfo> result = new ArrayList<>();
             for (PriceColumnInfo column : all) {
                 String role = roleByHeader.get(column.getHeader());
-                if (role == null || PRICE_ROLE_NONE.equals(role)) {
+                if (!PRICE_ROLE_FACTORY.equals(role) || PRICE_ROLE_NONE.equals(resolvePriceRole(column.getHeader()))) {
                     continue;
                 }
                 column.setRole(role);
@@ -4603,10 +4600,6 @@ public class ExcelAiImportService {
         // 失败语义由 markFailed 的 failure_stage/failure_reason 承载，不受影响
         // 三码容错解析（V19）：未识别的尺寸/颜色/材质码降级为原文保留并采集待治理，不阻断导入
         resolveVariantCodeFields(row, dictCache, rowIssues, batchId, importCache);
-        // sales 角色价格列：不建变体/RSKU，价格值作为零售参考价（仅当行内尚无 retailPrice 时取值）
-        if (row.getRetailPrice() == null) {
-            row.setRetailPrice(extractSalesRetailPrice(dataRow, priceColumns, rowIndex, rowIssues));
-        }
         List<DownloadedImage> images = new ArrayList<>();
         // 数据清洗页用户覆盖图片优先级最高；有覆盖时跳过 Excel 内嵌图与 URL 图
         List<DownloadedImage> overrideImages = loadOverrideImages(batchId, importRowId, rowIndex, rowIssues);
@@ -4869,9 +4862,8 @@ public class ExcelAiImportService {
         row.setColorCode(getValue(standardValues, "colorCode"));
         row.setMaterialCode(getValue(standardValues, "materialCode"));
         row.setLeadTimeDays(parseDaysValue(getValue(standardValues, "leadTimeDays")));
-        // 长文本描述原文（材质解析/功能配置/配置说明等），零售参考价数字解析（复用多行容忍）
+        // 保留材质解析、功能配置和配置说明等长文本描述原文
         row.setDescription(getValue(standardValues, "description"));
-        row.setRetailPrice(parsePrice(getValue(standardValues, "retailPrice")));
         row.setQuantity(parseInt(getValue(standardValues, "quantity")));
 
         // 品类兜底链：行类别列 > sheet 名归一 > 用户品类提示 > AI 品类猜测
@@ -6734,7 +6726,6 @@ public class ExcelAiImportService {
             : row.getVariantDisplayName();
         rspu.setProductName(trim(productName));
         rspu.setDescription(trim(row.getDescription()));
-        rspu.setRetailPrice(row.getRetailPrice());
         rspu.setCategoryCode(row.getCategoryCode().trim().toUpperCase());
         rspu.setCategoryPath(CategoryPaths.resolve(rspu.getCategoryCode()));
         // 多风格时主字段存第一个风格（主风格），其余进 rspu_style 辅风格
@@ -6919,44 +6910,6 @@ public class ExcelAiImportService {
     }
 
     /**
-     * 从 sales 角色价格列提取零售参考价（取首个可解析的价格值）。
-     *
-     * <p>sales 角色价格列（销售价/含税价等）不建变体/RSKU，价格值写本行 RSPU 的
-     * retail_price；解析失败记入行失败明细（用户可见），不阻断导入。</p>
-     *
-     * @param dataRow      数据行（表头 → 值）
-     * @param priceColumns 选中的价格列
-     * @param rowIndex     行号（日志用）
-     * @param rowIssues    行内问题收集器
-     * @return 零售参考价；无 sales 列或无可解析值时为 null
-     */
-    private BigDecimal extractSalesRetailPrice(Map<String, String> dataRow, List<PriceColumnInfo> priceColumns,
-                                               int rowIndex, List<String> rowIssues) {
-        if (priceColumns == null || priceColumns.isEmpty()) {
-            return null;
-        }
-        for (PriceColumnInfo priceColumn : priceColumns) {
-            if (!PRICE_ROLE_SALES.equals(roleOf(priceColumn))) {
-                continue;
-            }
-            String rawPrice = dataRow.get(priceColumn.getHeader());
-            String priceText = rawPrice != null ? rawPrice.trim() : "";
-            if (!StringUtils.hasText(priceText)) {
-                continue;
-            }
-            BigDecimal price = parsePrice(priceText);
-            if (price != null) {
-                return price;
-            }
-            log.warn("销售价解析失败，rowIndex={}, header={}, value={}", rowIndex, priceColumn.getHeader(), priceText);
-            String displayValue = priceText.replaceAll("\\R", " ");
-            rowIssues.add("销售价列「" + priceColumn.getHeader() + "」价格解析失败："
-                + (displayValue.length() > 30 ? displayValue.substring(0, 30) + "…" : displayValue));
-        }
-        return null;
-    }
-
-    /**
      * 报价侧产品等级兜底（2026-11-05）：行内等级 → 请求默认等级 → 工厂主等级。
      *
      * <p>工厂报价册普遍无等级列（实测沃高批次 92 个产品等级全空），而 RskuService
@@ -7050,10 +7003,8 @@ public class ExcelAiImportService {
             log.info("识别到 {} 个尺寸规格，本行按尺寸展开创建变体：{}", parsedSpecs.size(),
                 parsedSpecs.stream().map(SizeSpecParser.SizeSpec::sizeText).toList());
         }
-        // sales 角色价格列不建变体/RSKU（价格值已在 processRow 写入 RSPU 零售参考价 retail_price）；
-        // 只有 factory 角色价格列走变体 + RSKU 链路
-        List<PriceColumnInfo> factoryPriceColumns = priceColumns == null ? List.of()
-            : priceColumns.stream().filter(p -> !PRICE_ROLE_SALES.equals(roleOf(p))).toList();
+        // 已确认的含税出厂价列用于生成变体和供应报价
+        List<PriceColumnInfo> factoryPriceColumns = priceColumns == null ? List.of() : priceColumns;
         // P0-F Attempt 计数（§47.1.5 / §38.1）：报价被拒绝数与 Policy/聚合决策说明
         int quoteRejectedCount = 0;
         List<String> quotePolicyNotes = new ArrayList<>();
@@ -7248,6 +7199,7 @@ public class ExcelAiImportService {
                     rskuRequest.setVariantId(variantId);
                     rskuRequest.setFactoryCode(factoryCode);
                     rskuRequest.setFactoryPrice(price);
+                    rskuRequest.setTaxIncluded(true);
                     rskuRequest.setMaterialCode(materialCode);
                     rskuRequest.setMaterialDescription(materialName);
                     rskuRequest.setLeadTimeDays(leadTimeDays);
@@ -7498,14 +7450,10 @@ public class ExcelAiImportService {
                 rspu.setProductName(productName.trim());
             }
         }
-        // description/retailPrice 只补空缺：人工已填的内容不被 Excel 导入覆盖
+        // 描述只补空缺：人工已填的内容不被 Excel 导入覆盖
         if (!StringUtils.hasText(rspu.getDescription()) && StringUtils.hasText(row.getDescription())
             && !preserved.contains("/description")) {
             rspu.setDescription(row.getDescription().trim());
-        }
-        if (rspu.getRetailPrice() == null && row.getRetailPrice() != null
-            && !preserved.contains("/retailPrice")) {
-            rspu.setRetailPrice(row.getRetailPrice());
         }
         // 跨品类保护（§21.1）：更新模式命中已有 RSPU 时品类不更新——已有品类可能经过人工治理，
         // 导入链路（AI/批量操作）不应静默把 RSPU 改到其他品类；不一致保留原品类并记行级提示，
@@ -7573,9 +7521,6 @@ public class ExcelAiImportService {
         }
         if (!StringUtils.hasText(rspu.getDescription()) && StringUtils.hasText(row.getDescription())) {
             rspu.setDescription(row.getDescription().trim());
-        }
-        if (rspu.getRetailPrice() == null && row.getRetailPrice() != null) {
-            rspu.setRetailPrice(row.getRetailPrice());
         }
         // categoryCode / categoryPath 不补不改：分类属共享主数据，非平台身份无权变更
         String primaryStyleName = splitCsv(row.getPositioningLabel()).stream().findFirst().orElse(null);

@@ -127,6 +127,9 @@ public class RskuService {
      */
     @Transactional
     public String createRsku(RskuCreateRequest request) {
+        if (Boolean.FALSE.equals(request.getTaxIncluded())) {
+            throw new BusinessException("请填写含税出厂价");
+        }
         // 服务层兜底：出厂价必须 > 0（与 updateRskuPrice 口径一致，防绕过 Bean Validation 的内部调用）
         if (request.getFactoryPrice() == null || request.getFactoryPrice().compareTo(BigDecimal.ZERO) <= 0) {
             throw new BusinessException("出厂价必须大于 0");
@@ -236,7 +239,7 @@ public class RskuService {
         if (StringUtils.hasText(request.getCurrencyCode())) {
             rsku.setCurrencyCode(request.getCurrencyCode().trim().toUpperCase());
         }
-        rsku.setTaxIncluded(request.getTaxIncluded());
+        rsku.setTaxIncluded(true);
         rsku.setQuoteDate(request.getQuoteDate());
         rsku.setEffectiveFrom(request.getEffectiveFrom());
         rsku.setEffectiveTo(request.getEffectiveTo());
@@ -275,6 +278,10 @@ public class RskuService {
      */
     @Transactional(noRollbackFor = BusinessException.class)
     public String upsertRsku(RskuCreateRequest request) {
+        if (Boolean.FALSE.equals(request.getTaxIncluded())) {
+            throw new BusinessException("请填写含税出厂价");
+        }
+        if (request.getFactoryPrice() != null) request.setTaxIncluded(true);
         // v3.3 §32.1：Identity = (variant_id, factory_code, supplier_configuration_key)；
         // 横向 A/AA/S 等级以不同 Key 生成各自 RSKU，互不覆盖（§56）
         String configKey = resolveConfigKey(request);
@@ -398,8 +405,8 @@ public class RskuService {
             if (StringUtils.hasText(request.getCurrencyCode())) {
                 locked.setCurrencyCode(request.getCurrencyCode().trim().toUpperCase());
             }
-            if (request.getTaxIncluded() != null) {
-                locked.setTaxIncluded(request.getTaxIncluded());
+            if (request.getFactoryPrice() != null && !pricePreservedByOverride) {
+                locked.setTaxIncluded(true);
             }
         }
         if (!quoteFactFrozen || validityUpdateOnly) {
@@ -508,7 +515,8 @@ public class RskuService {
             return false;
         }
         // null 与 false 是不同材料（§38.1 同口径）；请求未提供（null）时不构成差异
-        return request.getTaxIncluded() == null
+        // 历史报价可能没有记录含税标记。保留既有日期/金额规则，明确未税的报价仍按口径冲突处理。
+        return request.getTaxIncluded() == null || existing.getTaxIncluded() == null
             || request.getTaxIncluded().equals(existing.getTaxIncluded());
     }
 
@@ -697,6 +705,7 @@ public class RskuService {
         String operator = SecurityOperatorContext.currentUsername();
 
         locked.setFactoryPrice(newPrice);
+        locked.setTaxIncluded(true);
         locked.setPriceBand(resolvePriceBand(newPrice));
         locked.setPriceUpdated(LocalDate.now());
         locked.setUpdatedAt(now);

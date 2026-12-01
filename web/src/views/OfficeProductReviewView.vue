@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { NAlert, NButton, NCard, NCheckbox, NEmpty, NImage, NImageGroup, NInput, NInputNumber, NPagination, NSelect, NSpin, NTable, NTag } from 'naive-ui'
+import { NAlert, NButton, NCard, NCheckbox, NEmpty, NImage, NImageGroup, NInput, NPagination, NSelect, NSpin, NTable, NTag } from 'naive-ui'
 import { decideOfficeReviewItem, getOfficeReviewBatch, listOfficeReviewBatches, listOfficeReviewMatches, officeReviewImageUrl } from '@/api/officeProductReview'
 import { listDicts } from '@/api/dict'
 import type { OfficeReviewBatch, OfficeReviewDecision, OfficeReviewItem, OfficeReviewMatch, OfficeReviewState } from '@/types/officeProductReview'
@@ -16,7 +16,6 @@ const openState = ref<'ALL' | OfficeReviewState>('ALL')
 const selected = ref<string[]>([])
 const levels = ref<{ label: string, value: string }[]>([])
 const level = ref<string | null>(null)
-const retailPrice = ref<number | null>(null)
 const linked = ref<string | null>(null)
 const reason = ref('')
 const loading = ref(false)
@@ -31,8 +30,6 @@ const labels: Record<OfficeReviewState, string> = { PENDING: '待审核', ACCEPT
 const filterOptions = [{ label: '全部商品', value: 'ALL' }, ...Object.entries(labels).map(([value, label]) => ({ label, value }))]
 const shown = computed(() => openState.value === 'ALL' ? items.value : items.value.filter(item => item.state === openState.value))
 const checkedItems = computed(() => items.value.filter(item => selected.value.includes(item.id) && item.state === 'PENDING'))
-const canSetRetailPrice = computed(() => current.value?.state === 'PENDING' && !current.value.managed
-  && !current.value.linkedRspuId && !matchLoading.value && matches.value.length === 0)
 const matchOptions = computed(() => matches.value.filter(item => !item.deleted && (!current.value?.linkedRspuId
   || item.rspuId === current.value.linkedRspuId)).map(item => ({
   label: [item.code, item.name, item.categoryCode].filter(Boolean).join(' · ') || item.rspuId, value: item.rspuId
@@ -97,7 +94,6 @@ function openBatch(id: string) {
 
 async function showItem(item: OfficeReviewItem | null, clearMessages = true) {
   const request = ++matchRequest
-  if (item?.id !== current.value?.id || item?.state !== 'PENDING') retailPrice.value = null
   current.value = item
   matches.value = []
   linked.value = null
@@ -146,7 +142,6 @@ async function apply(items: OfficeReviewItem[], action: 'accept' | 'decline', si
       decision = {
         action: 'CREATE',
         productLevel: level.value ?? undefined,
-        retailPrice: item.id === current.value?.id && canSetRetailPrice.value ? retailPrice.value ?? undefined : undefined,
       }
     }
     return { item, decision }
@@ -272,11 +267,6 @@ async function apply(items: OfficeReviewItem[], action: 'accept' | 'decline', si
             <template v-if="checkedItems.some(item => !item.linkedRspuId) || (current && !linked && !current.linkedRspuId)">
               <label for="office-review-level">新建商品等级</label>
               <n-select v-model:value="level" input-id="office-review-level" :disabled="saving" :options="levels" placeholder="选择产品等级" />
-            </template>
-            <template v-if="canSetRetailPrice">
-              <label for="office-review-retail-price">当前商品的公共销售价（元）</label>
-              <n-input-number v-model:value="retailPrice" input-id="office-review-retail-price" :disabled="saving"
-                :min="0.01" :max="999999999999.99" :precision="2" clearable placeholder="选填，也可入库后补" />
             </template>
             <label for="office-review-reason">审核意见</label>
             <n-input v-model:value="reason" id="office-review-reason" type="textarea" :maxlength="1000" :disabled="saving" placeholder="不收入时必填" />

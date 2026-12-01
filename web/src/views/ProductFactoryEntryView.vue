@@ -557,9 +557,9 @@ function viewCreatedProduct() {
           <n-input v-model:value="form.factorySku" placeholder="工厂内部 SKU 编码" />
         </n-form-item>
 
-        <n-form-item label="出厂价" path="factoryPrice">
+        <n-form-item label="含税出厂价" path="factoryPrice">
           <!-- 金额以 JS number 提交：≤ 999,999,999.99（两位小数以内）经 JSON → 后端 BigDecimal 全链路精确 -->
-          <n-input-number v-model:value="form.factoryPrice" placeholder="请输入出厂价" :min="0.01" style="width: 100%;" />
+          <n-input-number v-model:value="form.factoryPrice" placeholder="请输入含税出厂价" :min="0.01" style="width: 100%;" />
         </n-form-item>
 
         <n-form-item label="最小起订量">

@@ -26,7 +26,7 @@
 ### Office 工作区同款关联与授权展示价
 
 - 新版 Office 按目录权限读取可见公共商品主档的销售价。已确认的本地同款在对应工作区整件过滤。原展示价接口保留给仍使用该契约的旧版客户端。
-- `POST /api/v1/office-product-reviews/items/{itemId}/decision` 的 `CREATE` 决定支持选填 `retailPrice`。金额为正数人民币，最多十二位整数和两位小数，随新建公共主档保存。关联和资料更新沿用既有主档销售价。
+- 商品审核只处理资料和关联，旧请求中的非空 `retailPrice` 会提示前往商品库维护价格。
 - `GET /api/v1/integrations/office-catalog-policy?workspaceId=…` 校验独立的 `X-Office-Link-Key` 和接入工作区绑定。返回 `links`（本地商品 ID、公共主档 ID 和本地到公共规格映射）及 `prices`（公共主档 ID、规格 ID 和明确授予该工作区的金额）。已确认同款的整件公共商品不返回价格。
 - `GET /api/v1/integrations/office-product-links?workspaceId=…` 使用相同授权，返回兼容的公共同款 ID 列表。
 - `GET /api/v1/office-product-reviews/display-prices/workspaces` 列出已配置的工作区。`GET /api/v1/office-product-reviews/display-prices` 通过 `workspaceId` 和 `rspuId` 查询授权记录。
@@ -410,7 +410,7 @@ POST   /api/v1/products/excel-ai-import/preview
        #   previewRows: { [header: string]: string }[],
        #   suggestedMapping: { [header: string]: string },
        #   priceColumns: [{ header: string, materialName: string, suggestedField: string,
-       #                    role: "factory"|"sales"|"review"|"none" }], // 明确角色按表头识别；通用价格列待确认；已确认模板可记住选择
+       #                    role: "factory"|"review"|"none" }], // 含税出厂价、待确认、跳过
        #   categoryMappings: [{ rawValue: string, suggestedCode: string, source: "dict"|"alias"|"ai"|"none" }],
        #   unmappedColumns: [{ header: string, sampleValues: string[] }], // 未被 AI 映射的列（含最多 3 个非空样例值），供用户忽略或手动映射
        #   categoryGuess: string,
@@ -435,7 +435,7 @@ POST   /api/v1/products/excel-ai-import/preview
        #   - 复合表头「型号品名」会映射为 "externalCode,productName"，导入时按空格/斜杠拆分
        #   - 交期列（交期/货期/生产周期/LEAD TIME 等）映射为标准字段 leadTimeDays
        #   - 长文本描述列（材质解析/功能配置/配置说明等）映射为标准字段 description → rspu_master.description
-       #   - 零售参考价列（含税价/零售价/市场价等）映射为标准字段 retailPrice → rspu_master.retail_price
+       #   - 仅接收已整理的含税出厂金额，按原金额保存并标记 tax_included=true。销售与未税金额跳过。
        #   - 多材质价格列（如「价格-A级布」「价格-AA级布」）映射为特殊字段 "__PRICE__:材质名"，
        #     并在 priceColumns 中独立列出（含 role），供前端勾选与指定角色
        #   - 返回的 mapping key 为合并后的原始表头，对应后续确认导入接口的字段名
@@ -455,8 +455,8 @@ POST   /api/v1/products/excel-ai-import/import
        #     mapping: { [header: string]: string },
        #     categoryHint: string,          // 品类提示，如 FS；Excel 无品类列时必填
        #     selectedPriceColumns: string[], // 要导入的价格列 header 列表；缺省/null 导入全部，显式空数组 [] 表示不选任何价格列（只建 RSPU/变体/图片，不建 RSKU）；旧契约兼容，全部视为 factory 角色
-       #     priceColumnSelections: [{ header: string, role: "factory"|"sales"|"none" }], // 优先于 selectedPriceColumns；review 列必须明确选择
-       #                                            // role=factory 建变体+RSKU；role=sales 不建变体/RSKU，价格写 RSPU retail_price（只补空缺）
+       #     priceColumnSelections: [{ header: string, role: "factory"|"none" }], // 优先于 selectedPriceColumns；review 列必须明确选择
+       #                                            // factory 生成含税供应报价；旧 sales 选择按跳过处理
        #     defaultFactoryCode: string,    // 默认工厂编码，用于生成 RSKU 与 RSPU-工厂映射；存在 factory 角色价格列时必填，否则抛 400「存在出厂价价格列，必须填写默认工厂编码」
        #     shippingWarehouseId: string,   // 默认发货仓库 ID（关联 factory_warehouse）
        #     defaultShippingFrom: string,   // 默认发货地（冗余显示字段）

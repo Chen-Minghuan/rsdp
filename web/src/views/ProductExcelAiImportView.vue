@@ -278,10 +278,9 @@ const outcomeText = computed(() => {
   return base
 })
 
-/** 价格列导入模式选项：出厂价/销售价/不导入 */
+/** 价格列只接收已整理好的含税出厂价。 */
 const priceRoleOptions: { label: string; value: PriceColumnImportMode }[] = [
-  { label: '出厂价（生成工厂报价 RSKU）', value: 'factory' },
-  { label: '销售价（参考零售价）', value: 'sales' },
+  { label: '含税出厂价', value: 'factory' },
   { label: '不导入', value: 'none' }
 ]
 
@@ -1003,13 +1002,13 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
           确认价格列角色与默认工厂信息，然后点击「开始导入」。
         </n-alert>
 
-        <n-card v-if="mappingResponse?.priceColumns && mappingResponse.priceColumns.length > 0" title="价格列（出厂价列按 材质 × 尺寸 创建变体 + RSKU 报价；销售价不建变体）" size="small">
+        <n-card v-if="mappingResponse?.priceColumns && mappingResponse.priceColumns.length > 0" title="含税出厂价" size="small">
           <n-space vertical :size="12">
             <n-alert type="info" :show-icon="false">
-              出厂价 = 生成工厂报价（RSKU）；销售价 = 仅记录为产品参考零售价；不导入 = 跳过该价格列。
+              导入整理好的含税出厂金额，按尺寸和材质生成规格报价。销售价在商品列表单独设置。
             </n-alert>
             <n-alert v-if="unconfirmedPriceColumns.length" type="warning">
-              请核对原表中的 {{ unconfirmedPriceColumns.join('、') }}，并选择列的用途。商品库显示销售价。
+              请确认 {{ unconfirmedPriceColumns.join('、') }} 是否为含税出厂价，其余价格列请选择不导入。
             </n-alert>
             <n-space
               v-for="col in mappingResponse.priceColumns"
@@ -1021,6 +1020,7 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
               <n-select
                 :value="priceColumnRoles[col.header] === 'review' ? null : priceColumnRoles[col.header] ?? 'factory'"
                 :options="priceRoleOptions"
+                :disabled="col.role === 'none'"
                 placeholder="请选择价格用途"
                 style="width: 260px;"
                 @update:value="(value: PriceColumnImportMode) => priceColumnRoles[col.header] = value"

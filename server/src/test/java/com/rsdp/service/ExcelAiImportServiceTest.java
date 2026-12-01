@@ -6096,7 +6096,7 @@ class ExcelAiImportServiceTest {
             assertEquals("茶桌", response.getPreviewRows().get(0).get("类别"));
             // 价格列角色识别：销售价 → sales，出厂价 → factory
             assertEquals(2, response.getPriceColumns().size());
-            assertEquals("sales", response.getPriceColumns().get(0).getRole(), "销售价列角色应为 sales");
+            assertEquals("none", response.getPriceColumns().get(0).getRole(), "销售价列跳过");
             assertEquals("factory", response.getPriceColumns().get(1).getRole(), "出厂价列角色应为 factory");
         }
     }
@@ -6127,7 +6127,8 @@ class ExcelAiImportServiceTest {
             assertTrue(response.getHeaders().contains("型号"), "真表头应被定位: " + response.getHeaders());
             assertEquals(1, response.getPreviewRows().size(), "标题行不应计入数据行");
             assertEquals("MK-8001", response.getPreviewRows().get(0).get("型号"));
-            assertEquals("retailPrice", response.getSuggestedMapping().get("含税价"));
+            assertNull(response.getSuggestedMapping().get("含税价"));
+            assertEquals("factory", response.getPriceColumns().getFirst().getRole());
             assertEquals("description", response.getSuggestedMapping().get("功能配置"));
         }
     }
@@ -6198,8 +6199,8 @@ class ExcelAiImportServiceTest {
     }
 
     @Test
-    void confirmAndImport_shouldWriteDescriptionAndRetailPrice() throws IOException {
-        // description/retailPrice 标准字段：功能配置原文 + 含税价数字写入 RSPU
+    void confirmAndImport_shouldWriteDescriptionAndTaxIncludedFactoryPrice() throws IOException {
+        // 功能配置原文写主档，含税价格写供应报价。
         byte[] excelBytes = createExcelWithDescriptionAndRetailPrice();
         MockMultipartFile file = new MockMultipartFile("test.xlsx", "test.xlsx",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", excelBytes);
@@ -6240,6 +6241,8 @@ class ExcelAiImportServiceTest {
         request.setBatchId(preview.getBatchId());
         request.setMapping(preview.getSuggestedMapping());
         request.setCategoryHint("FS");
+        request.setDefaultFactoryCode("F001");
+        when(rskuService.upsertRsku(any())).thenReturn("RSKU-1");
 
         ExcelAiImportResult result = confirmAndImport(request);
 
@@ -6247,7 +6250,11 @@ class ExcelAiImportServiceTest {
         ArgumentCaptor<RspuMaster> rspuCaptor = ArgumentCaptor.forClass(RspuMaster.class);
         verify(rspuMapper).insert(rspuCaptor.capture());
         assertEquals("接触面真皮，电动功能", rspuCaptor.getValue().getDescription(), "配置说明原文应写 description");
-        assertEquals(new java.math.BigDecimal("1280"), rspuCaptor.getValue().getRetailPrice(), "含税价应写 retail_price");
+        assertNull(rspuCaptor.getValue().getRetailPrice());
+        var quote = ArgumentCaptor.forClass(com.rsdp.dto.request.RskuCreateRequest.class);
+        verify(rskuService).upsertRsku(quote.capture());
+        assertEquals(new java.math.BigDecimal("1280"), quote.getValue().getFactoryPrice());
+        assertEquals(Boolean.TRUE, quote.getValue().getTaxIncluded());
     }
 
     @Test
@@ -6301,6 +6308,7 @@ class ExcelAiImportServiceTest {
         ExcelAiMappingRequest request = new ExcelAiMappingRequest();
         request.setBatchId(preview.getBatchId());
         request.setMapping(preview.getSuggestedMapping());
+        request.setSelectedPriceColumns(List.of());
         request.setCategoryHint("FS");
         request.setDefaultFactoryCode("F001");
 
@@ -6364,6 +6372,7 @@ class ExcelAiImportServiceTest {
         ExcelAiMappingRequest request = new ExcelAiMappingRequest();
         request.setBatchId(preview.getBatchId());
         request.setMapping(preview.getSuggestedMapping());
+        request.setSelectedPriceColumns(List.of());
         request.setCategoryHint("FS");
         request.setUpdateIfExists(true);
         request.setDefaultFactoryCode("F001");
@@ -6429,6 +6438,7 @@ class ExcelAiImportServiceTest {
         ExcelAiMappingRequest request = new ExcelAiMappingRequest();
         request.setBatchId(preview.getBatchId());
         request.setMapping(preview.getSuggestedMapping());
+        request.setSelectedPriceColumns(List.of());
         request.setCategoryHint("FS");
         request.setUpdateIfExists(true);
 
@@ -6438,14 +6448,12 @@ class ExcelAiImportServiceTest {
         ArgumentCaptor<RspuMaster> rspuCaptor = ArgumentCaptor.forClass(RspuMaster.class);
         verify(rspuMapper).updateById(rspuCaptor.capture());
         assertEquals("人工已填描述", rspuCaptor.getValue().getDescription(), "人工已填 description 不应被覆盖");
-        assertEquals(new java.math.BigDecimal("1280"), rspuCaptor.getValue().getRetailPrice(),
-            "retail_price 空缺应被 Excel 值补齐");
+        assertNull(rspuCaptor.getValue().getRetailPrice());
     }
 
     @Test
-    void confirmAndImport_shouldTreatSalesRolePriceColumnAsRetailPrice() throws IOException {
-        // 双价格列（出厂价 + 销售价）：priceColumnSelections 指定角色——
-        // factory 列走变体 + RSKU，sales 列不建变体/RSKU、价格写 RSPU retail_price
+    void confirmAndImport_shouldIgnoreLegacySalesColumnSelection() throws IOException {
+        // 旧客户端仍可能发送 sales 角色，该价格列跳过。
         byte[] excelBytes = createExcelWithFactoryAndSalesPrice();
         MockMultipartFile file = new MockMultipartFile("test.xlsx", "test.xlsx",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", excelBytes);
@@ -6508,11 +6516,10 @@ class ExcelAiImportServiceTest {
             ArgumentCaptor.forClass(com.rsdp.dto.request.RskuCreateRequest.class);
         verify(rskuService, times(1)).upsertRsku(rskuCaptor.capture());
         assertEquals(new java.math.BigDecimal("1999"), rskuCaptor.getValue().getFactoryPrice());
-        // sales 列价格写 RSPU retail_price
+        // 旧 sales 选择不写商品主档。
         ArgumentCaptor<RspuMaster> rspuCaptor = ArgumentCaptor.forClass(RspuMaster.class);
         verify(rspuMapper).insert(rspuCaptor.capture());
-        assertEquals(new java.math.BigDecimal("2999"), rspuCaptor.getValue().getRetailPrice(),
-            "销售价列应写 retail_price");
+        assertNull(rspuCaptor.getValue().getRetailPrice());
     }
 
     @Test

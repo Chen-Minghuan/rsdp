@@ -750,7 +750,7 @@ async function handleUpdateProduct() {
     fabricTags: editForm.value.fabricTags,
     sceneTags: editForm.value.sceneTags,
     referencePriceBand: editForm.value.referencePriceBand,
-    retailPrice: editForm.value.retailPrice ?? undefined,
+    retailPrice: isPlatformStaff.value ? editForm.value.retailPrice ?? undefined : undefined,
     productLevel: editForm.value.productLevel,
     warrantyYears: editForm.value.warrantyYears,
     keySpecs
@@ -1295,10 +1295,10 @@ onBeforeRouteUpdate((to, from) => {
             placeholder="如 A001-CH-2024-07（工厂内部型号）"
           />
         </n-form-item>
-        <n-form-item label="出厂价" required>
+        <n-form-item label="含税出厂价" required>
           <!-- 金额以 JS number 提交：JSON.stringify 输出可精确往返的十进制文本，后端 Jackson 反序列化为 BigDecimal；
                ≤ 999,999,999.99（两位小数以内）全链路精确，超限需改字符串传输 -->
-          <n-input-number v-model:value="rskuForm.factoryPrice" :min="0" placeholder="出厂价" />
+          <n-input-number v-model:value="rskuForm.factoryPrice" :min="0.01" placeholder="含税出厂价" />
         </n-form-item>
         <n-form-item label="材质编码">
           <n-select
@@ -1390,8 +1390,8 @@ onBeforeRouteUpdate((to, from) => {
       </n-alert>
 
       <n-form label-placement="left" label-width="100">
-        <n-form-item label="统一出厂价">
-          <n-input-number v-model:value="batchUniformQuote.factoryPrice" :min="0" placeholder="统一出厂价" style="width: 100%;" />
+        <n-form-item label="统一含税出厂价">
+          <n-input-number v-model:value="batchUniformQuote.factoryPrice" :min="0.01" placeholder="统一含税出厂价" style="width: 100%;" />
         </n-form-item>
         <n-form-item label="工厂SKU模板">
           <n-input v-model:value="batchUniformQuote.factorySku" placeholder="各家工厂默认型号（可选）" />
@@ -1465,8 +1465,8 @@ onBeforeRouteUpdate((to, from) => {
           <n-form-item label="工厂SKU">
             <n-input v-model:value="quote.factorySku" placeholder="工厂内部型号" />
           </n-form-item>
-          <n-form-item label="出厂价" required>
-            <n-input-number v-model:value="quote.factoryPrice" :min="0" placeholder="出厂价" style="width: 100%;" />
+          <n-form-item label="含税出厂价" required>
+            <n-input-number v-model:value="quote.factoryPrice" :min="0.01" placeholder="含税出厂价" style="width: 100%;" />
           </n-form-item>
           <n-form-item label="材质编码">
             <n-select
@@ -1678,7 +1678,7 @@ onBeforeRouteUpdate((to, from) => {
             clearable
           />
         </n-form-item>
-        <n-form-item label="销售价">
+        <n-form-item v-if="isPlatformStaff" label="销售价">
           <n-input-number
             v-model:value="editForm.retailPrice"
             :min="0.01"

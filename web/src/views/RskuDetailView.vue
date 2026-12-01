@@ -271,13 +271,13 @@ onBeforeRouteUpdate((to) => {
 
     <n-modal
       v-model:show="showPriceModal"
-      title="更新出厂价"
+      title="更新含税出厂价"
       preset="card"
       style="width: 500px;"
     >
       <n-form label-placement="left" label-width="100">
         <n-form-item label="新价格" required>
-          <n-input-number v-model:value="newPrice" :min="0" placeholder="新出厂价" />
+          <n-input-number v-model:value="newPrice" :min="0.01" placeholder="新含税出厂价" />
         </n-form-item>
         <n-form-item label="变更原因">
           <n-input
