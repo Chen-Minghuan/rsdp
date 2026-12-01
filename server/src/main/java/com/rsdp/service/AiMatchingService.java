@@ -382,12 +382,13 @@ public class AiMatchingService {
             .collect(Collectors.toMap(RspuMaster::getRspuId, r -> r, (a, b) -> a));
         List<RskuSupply> capableRskus = rskuSupplyMapper.selectCapableByRspuIds(
             candidates.stream().map(RspuMaster::getRspuId).toList());
+        var variants = pricingService.loadSalePriceVariants(capableRskus);
         Map<String, BigDecimal> result = new java.util.HashMap<>();
         for (RskuSupply rsku : capableRskus) {
             if (!dataScopeHelper.canAccessFactory(rsku.getFactoryCode())) {
                 continue;
             }
-            BigDecimal salePrice = pricingService.resolveSalePrice(rspuMap.get(rsku.getRspuId()), rsku);
+            BigDecimal salePrice = pricingService.resolveCatalogSalePrice(rspuMap.get(rsku.getRspuId()), rsku, variants);
             if (salePrice == null) {
                 continue;
             }

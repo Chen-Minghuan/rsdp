@@ -46,6 +46,7 @@ import { useSelectionStore, describeAddManyResult, MAX_SELECTION_ITEMS } from '@
 import { useProductListQueryStore } from '@/stores/productListQuery'
 import { PERMISSIONS, ROLES } from '@/utils/constants'
 import HoverZoomImage from '@/components/HoverZoomImage.vue'
+import BatchSalePriceModal from '@/components/product/BatchSalePriceModal.vue'
 import { useRequestAbort } from '@/composables/useRequestAbort'
 import type { ProductSort, ProductSummary, SpuStatusCounts, SpuStatusTab } from '@/types/product'
 import { entryActorLabel, hasVerifiedFactoryOwner, sourceLabel, sourceOptions } from '@/utils/catalogSource'
@@ -190,6 +191,8 @@ const isReadOnlyFullCatalog = computed(() => viewMode.value === 'full' && !isPla
 const batchDeleting = ref(false)
 const batchRestoring = ref(false)
 const batchPurging = ref(false)
+const batchPriceVisible = ref(false)
+const batchPriceIds = ref<string[]>([])
 
 async function toggleFullCatalog(value: boolean) {
   if (savingPreference.value) return
@@ -891,7 +894,17 @@ function handleBatchPrice() {
     message.warning('请先选择商品')
     return
   }
-  message.info('批量修改价格功能即将上线，敬请期待')
+  if (selectedRowKeys.value.length > 500) {
+    message.warning('单次最多为 500 个商品设置售价')
+    return
+  }
+  batchPriceIds.value = [...selectedRowKeys.value]
+  batchPriceVisible.value = true
+}
+
+function handleBatchPriceSaved() {
+  selectedRowKeys.value = []
+  refreshAll()
 }
 
 function handleBuildQuote() {
@@ -1221,7 +1234,7 @@ watch([sourceChannel, categoryCode, productLevel, styleCode, sceneCode, material
       <div style="margin-top: 16px;">
         <n-space v-if="!isRecycledTab" style="margin-bottom: 4px;">
           <n-button v-if="canUpdateProduct" type="primary" @click="handleBatchStatus">修改产品状态</n-button>
-          <n-button v-if="canUpdateProduct" type="error" @click="handleBatchPrice">批量修改价格</n-button>
+          <n-button v-if="canUpdateProduct && isPlatformStaff" @click="handleBatchPrice">按系数设置售价</n-button>
           <n-button
             v-if="deletableSelectedKeys.length > 0"
             type="error"
@@ -1298,6 +1311,13 @@ watch([sourceChannel, categoryCode, productLevel, styleCode, sceneCode, material
         </n-space>
       </div>
     </n-card>
+
+    <BatchSalePriceModal
+      v-if="batchPriceVisible"
+      v-model:show="batchPriceVisible"
+      :rspu-ids="batchPriceIds"
+      @saved="handleBatchPriceSaved"
+    />
 
     <!-- 批量修改产品状态弹窗 -->
     <n-modal

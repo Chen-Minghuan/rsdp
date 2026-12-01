@@ -204,6 +204,9 @@ public class SecurityConfig {
                 // 产品复核
 
                 // 产品更新/删除
+                .requestMatchers("/api/v1/products/batch-sale-price", "/api/v1/products/batch-sale-price/preview")
+                .access((authentication, context) -> new AuthorizationDecision(SecurityOperatorContext.isPlatformStaff()
+                    && SecurityOperatorContext.hasAuthority(Permissions.PRODUCT_UPDATE)))
                 .requestMatchers(HttpMethod.PUT, "/api/v1/products/**").hasAuthority(Permissions.PRODUCT_UPDATE)
                 // 六维标签单维度修正（PATCH 不被上方 PUT 规则覆盖，单列）
                 .requestMatchers(HttpMethod.PATCH, "/api/v1/products/*/six-dim-tags").hasAuthority(Permissions.PRODUCT_UPDATE)

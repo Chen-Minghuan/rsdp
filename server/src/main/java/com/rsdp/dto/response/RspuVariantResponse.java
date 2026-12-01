@@ -10,6 +10,7 @@ import java.util.List;
  */
 @Data
 public class RspuVariantResponse {
+    private java.math.BigDecimal retailPrice;
 
     private String variantId;
     private String rspuId;

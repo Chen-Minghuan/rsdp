@@ -16,6 +16,8 @@ import java.time.LocalDateTime;
 @TableName("rspu_variant")
 public class RspuVariant {
 
+    private java.math.BigDecimal retailPrice;
+
     @TableId
     private String variantId;
 

@@ -464,6 +464,7 @@ public class RspuVariantService {
 
     private RspuVariantResponse toResponse(RspuVariant variant) {
         RspuVariantResponse response = new RspuVariantResponse();
+        response.setRetailPrice(variant.getRetailPrice());
         response.setVariantId(variant.getVariantId());
         response.setRspuId(variant.getRspuId());
         response.setDisplayName(variant.getDisplayName());

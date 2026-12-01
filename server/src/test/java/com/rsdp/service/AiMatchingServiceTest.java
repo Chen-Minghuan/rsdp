@@ -424,7 +424,7 @@ class AiMatchingServiceTest {
         when(factoryMasterMapper.selectBatchIds(any())).thenReturn(List.of(factory));
         when(imageAssetsMapper.selectList(any())).thenReturn(List.of());
         when(dictService.listByType("room_type")).thenReturn(List.of(createDict("LIVING_ROOM", "客厅")));
-        when(pricingService.resolveSalePrice(any(), any())).thenReturn(new BigDecimal("3999"));
+        when(pricingService.resolveCatalogSalePrice(any(), any(), any())).thenReturn(new BigDecimal("3999"));
 
         AiSchemeRecommendation rec = new AiSchemeRecommendation();
         rec.setRspuIds(List.of("RSPU-001"));
@@ -500,7 +500,7 @@ class AiMatchingServiceTest {
         // 真实 DataScopeHelper + DESIGNER 角色上下文（参照 ProductQueryServiceTest.authenticateWithRoles）
         AiMatchingService service = serviceWithRealDataScope("designer", "DESIGNER");
         stubStandardFixture();
-        when(pricingService.resolveSalePrice(any(), any())).thenReturn(new BigDecimal("3999"));
+        when(pricingService.resolveCatalogSalePrice(any(), any(), any())).thenReturn(new BigDecimal("3999"));
 
         AiSchemeRecommendation rec = new AiSchemeRecommendation();
         rec.setRspuIds(List.of("RSPU-001"));
@@ -538,7 +538,7 @@ class AiMatchingServiceTest {
     void generateRoomScheme_admin_shouldSeeBothCostAndSalePrice() throws Exception {
         AiMatchingService service = serviceWithRealDataScope("admin", "ADMIN");
         stubStandardFixture();
-        when(pricingService.resolveSalePrice(any(), any())).thenReturn(new BigDecimal("3999"));
+        when(pricingService.resolveCatalogSalePrice(any(), any(), any())).thenReturn(new BigDecimal("3999"));
 
         AiSchemeRecommendation rec = new AiSchemeRecommendation();
         rec.setRspuIds(List.of("RSPU-001"));

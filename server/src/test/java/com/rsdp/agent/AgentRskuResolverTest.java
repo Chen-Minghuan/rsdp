@@ -80,7 +80,7 @@ class AgentRskuResolverTest {
                 rsku("RSKU-LO", "RSPU-1", "F2")));
         when(dataScopeHelper.canAccessFactory(any())).thenReturn(true);
         RspuMaster master = rspu("RSPU-1");
-        when(pricingService.resolveSalePriceDetail(any(RspuMaster.class), any(RskuSupply.class)))
+        when(pricingService.resolveCatalogSalePriceDetail(any(RspuMaster.class), any(RskuSupply.class), any()))
             .thenAnswer(invocation -> {
                 RskuSupply r = invocation.getArgument(1);
                 return detail("RSKU-HI".equals(r.getRskuId()) ? "3000" : "2000");
@@ -110,7 +110,7 @@ class AgentRskuResolverTest {
         when(rskuSupplyMapper.selectCapableByRspuIds(List.of("RSPU-1")))
             .thenReturn(List.of(rsku("RSKU-1", "RSPU-1", "F1")));
         when(dataScopeHelper.canAccessFactory("F1")).thenReturn(true);
-        when(pricingService.resolveSalePriceDetail(any(RspuMaster.class), any(RskuSupply.class)))
+        when(pricingService.resolveCatalogSalePriceDetail(any(RspuMaster.class), any(RskuSupply.class), any()))
             .thenReturn(new PricingService.SalePriceDetail(null, PricingService.SOURCE_NONE, null, null));
 
         assertThat(resolver.resolveMinPriceRsku(List.of("RSPU-1"))).isEmpty();

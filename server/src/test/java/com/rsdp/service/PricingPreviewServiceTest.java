@@ -70,7 +70,7 @@ class PricingPreviewServiceTest {
     @BeforeEach
     void setUp() {
         PricingService pricingService =
-            new PricingService(new ConfigService(sysConfigMapper, auditLogService), pricingRuleService);
+            new PricingService(new ConfigService(sysConfigMapper, auditLogService), pricingRuleService, org.mockito.Mockito.mock(com.rsdp.mapper.RspuVariantMapper.class));
         previewService = new PricingPreviewService(rspuMapper, rskuSupplyMapper, categoryDictMapper,
             imageAssetsMapper, pricingService, pricingRuleService, dataScopeHelper);
         lenient().when(pricingRuleService.listAllRules()).thenReturn(Map.of());

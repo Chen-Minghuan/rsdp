@@ -260,6 +260,8 @@ CREATE TABLE IF NOT EXISTS rspu_variant (
 );
 COMMENT ON COLUMN rspu_variant.quantity IS '数量/件数（Excel 导入时携带，可选）';
 COMMENT ON COLUMN rspu_variant.manual_override_fields IS '字段级人工修正权威标记（§34.1），同 rspu_master.manual_override_fields';
+ALTER TABLE rspu_variant ADD COLUMN IF NOT EXISTS retail_price NUMERIC(14,2);
+COMMENT ON COLUMN rspu_variant.retail_price IS '变体独立销售价，空时沿用款式销售价';
 
 -- 变体编码流水计数器（按 RSPU 维度生成变体顺序号）
 CREATE TABLE IF NOT EXISTS variant_code_counter (

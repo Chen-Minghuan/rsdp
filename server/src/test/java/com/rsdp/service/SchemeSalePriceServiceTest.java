@@ -51,7 +51,7 @@ class SchemeSalePriceServiceTest {
         // 真实 PricingService：全局倍率 2.5，无品类级规则（走全局兜底）
         lenient().when(configService.getGlobalMarkupMultiplier()).thenReturn(new BigDecimal("2.5"));
         lenient().when(pricingRuleService.listAllRules()).thenReturn(Map.of());
-        PricingService pricingService = new PricingService(configService, pricingRuleService);
+        PricingService pricingService = new PricingService(configService, pricingRuleService, org.mockito.Mockito.mock(com.rsdp.mapper.RspuVariantMapper.class));
         schemeSalePriceService = new SchemeSalePriceService(
             schemeItemMapper, rspuMapper, rskuSupplyMapper, pricingService);
     }
@@ -83,7 +83,7 @@ class SchemeSalePriceServiceTest {
 
     @Test
     void batchTotalSalePrices_shouldSumSalePriceByQuantityPerScheme() {
-        // 方案一：retail_price 优先（1000 × 2）；方案二：成本 × 全局倍率（200 × 2.5 = 500）
+        // 方案一：retail_price 优先（1000 × 2）；方案二仅有成本价，应跳过
         when(schemeItemMapper.selectList(any())).thenReturn(List.of(
             item("SCHEME-1", "RSPU-1", "RSKU-1", 2),
             item("SCHEME-2", "RSPU-2", "RSKU-2", 1)));
@@ -98,17 +98,17 @@ class SchemeSalePriceServiceTest {
             List.of("SCHEME-1", "SCHEME-2"));
 
         assertThat(result.get("SCHEME-1")).isEqualByComparingTo("2000");
-        assertThat(result.get("SCHEME-2")).isEqualByComparingTo("500.00");
+        assertThat(result).doesNotContainKey("SCHEME-2");
     }
 
     @Test
     void batchTotalSalePrices_shouldSkipUnpricedItems() {
-        // 无建议销售价且无成本 → 未定价，跳过求和；方案一只计已定价项
+        // 无目录售价 → 未定价，跳过求和；方案一只计已定价项
         when(schemeItemMapper.selectList(any())).thenReturn(List.of(
             item("SCHEME-1", "RSPU-1", "RSKU-1", 1),
             item("SCHEME-1", "RSPU-2", "RSKU-2", 3)));
         when(rspuMapper.selectList(any())).thenReturn(List.of(
-            rspu("RSPU-1", "SF", null),
+            rspu("RSPU-1", "SF", new BigDecimal("250")),
             rspu("RSPU-2", "TB", null)));
         when(rskuSupplyMapper.selectList(any())).thenReturn(List.of(
             rsku("RSKU-1", "RSPU-1", new BigDecimal("100")),
@@ -116,7 +116,7 @@ class SchemeSalePriceServiceTest {
 
         Map<String, BigDecimal> result = schemeSalePriceService.batchTotalSalePrices(List.of("SCHEME-1"));
 
-        // 仅已定价项计入：100 × 2.5 = 250
+        // 仅已定价项计入
         assertThat(result.get("SCHEME-1")).isEqualByComparingTo("250.00");
     }
 
@@ -156,7 +156,7 @@ class SchemeSalePriceServiceTest {
             "RSKU-1", rsku("RSKU-1", "RSPU-1", new BigDecimal("300")),
             "RSKU-2", rsku("RSKU-2", "RSPU-2", null));
 
-        BigDecimal total = schemeSalePriceService.sumItemsSalePrice(items, rspuMap, rskuMap);
+        BigDecimal total = schemeSalePriceService.sumItemsSalePrice(items, rspuMap, rskuMap, Map.of());
 
         // RSPU-1：800 × 2 = 1600；RSPU-2 未定价跳过
         assertThat(total).isEqualByComparingTo("1600");

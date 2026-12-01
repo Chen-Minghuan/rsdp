@@ -2,6 +2,7 @@ package com.rsdp.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.rsdp.entity.RspuMaster;
+import com.rsdp.entity.RspuVariant;
 import com.rsdp.entity.RskuSupply;
 import com.rsdp.entity.SchemeItem;
 import com.rsdp.mapper.RspuMapper;
@@ -20,9 +21,7 @@ import java.util.stream.Collectors;
 /**
  * 方案售价合计计算服务（方案/项目总价销售价口径改造：方式 A 响应层实时换算，无数据库迁移）。
  *
- * <p>口径：对方案明细绑定的具体 RSKU 逐个经
- * {@link PricingService#resolveSalePrice(RspuMaster, RskuSupply)} 解析标准售价
- * （建议销售价 → 成本×品类倍率 → 成本×全局倍率），乘以数量求和；未定价项跳过求和。
+ * <p>按方案明细所选规格的目录售价乘以数量求和，未定价项跳过。
  * 合计口径与 {@code scheme.total_price} 一致（含方案全部明细，不做数据范围过滤），
  * 售价合计全角色可见。RSPU/RSKU 一律批量加载，避免循环单查。</p>
  */
@@ -54,11 +53,11 @@ public class SchemeSalePriceService {
             items.stream().map(SchemeItem::getRspuId).distinct().toList());
         Map<String, RskuSupply> rskuMap = batchRskuMap(
             items.stream().map(SchemeItem::getRskuId).distinct().toList());
+        var variants = loadSalePriceVariants(rskuMap.values());
 
         Map<String, BigDecimal> result = new HashMap<>();
         for (SchemeItem item : items) {
-            BigDecimal salePrice = pricingService.resolveSalePrice(
-                rspuMap.get(item.getRspuId()), rskuMap.get(item.getRskuId()));
+            BigDecimal salePrice = salePriceOf(rspuMap.get(item.getRspuId()), rskuMap.get(item.getRskuId()), variants);
             if (salePrice == null) {
                 // 未定价项跳过求和
                 continue;
@@ -77,15 +76,16 @@ public class SchemeSalePriceService {
      * @param items    方案明细（含全部明细，不做数据范围过滤，与 scheme.total_price 口径一致）
      * @param rspuMap  rspuId → RSPU 主档
      * @param rskuMap  rskuId → 供应单元
+     * @param variants variantId → 规格
      * @return 售价合计（无已定价项时为 0）
      */
     public BigDecimal sumItemsSalePrice(List<SchemeItem> items,
                                         Map<String, RspuMaster> rspuMap,
-                                        Map<String, RskuSupply> rskuMap) {
+                                        Map<String, RskuSupply> rskuMap,
+                                        Map<String, RspuVariant> variants) {
         BigDecimal total = BigDecimal.ZERO;
         for (SchemeItem item : items) {
-            BigDecimal salePrice = pricingService.resolveSalePrice(
-                rspuMap.get(item.getRspuId()), rskuMap.get(item.getRskuId()));
+            BigDecimal salePrice = salePriceOf(rspuMap.get(item.getRspuId()), rskuMap.get(item.getRskuId()), variants);
             if (salePrice == null) {
                 continue;
             }
@@ -99,10 +99,16 @@ public class SchemeSalePriceService {
      *
      * @param rspu 产品主档（可空）
      * @param rsku 供应单元（可空）
-     * @return 标准售价；三级链均解析不出时返回 null（未定价）
+     * @param variants variantId → 规格
+     * @return 目录售价；未定价时返回 null
      */
-    public BigDecimal salePriceOf(RspuMaster rspu, RskuSupply rsku) {
-        return pricingService.resolveSalePrice(rspu, rsku);
+    public BigDecimal salePriceOf(RspuMaster rspu, RskuSupply rsku, Map<String, RspuVariant> variants) {
+        return pricingService.resolveCatalogSalePrice(rspu, rsku, variants);
+    }
+
+    /** 批量读取方案所选报价关联的规格。 */
+    public Map<String, RspuVariant> loadSalePriceVariants(Collection<RskuSupply> rskus) {
+        return pricingService.loadSalePriceVariants(rskus);
     }
 
     /**

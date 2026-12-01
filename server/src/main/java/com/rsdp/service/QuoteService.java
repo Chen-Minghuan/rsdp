@@ -146,6 +146,7 @@ public class QuoteService {
 
         // 批量查询 RSPU、工厂、主图
         Map<String, RspuMaster> rspuMap = batchRspuMap(rskus);
+        var variants = pricingService.loadSalePriceVariants(rskus);
         Map<String, FactoryMaster> factoryMap = batchFactoryMap(rskus);
 
         // 校验每个 RSKU 所属工厂是否具备对应产品等级能力
@@ -155,7 +156,11 @@ public class QuoteService {
             .map(RspuMaster::getRspuId).toList());
 
         List<QuoteItemResponse> items = mergedItems.stream()
-            .map(item -> buildItem(item, rskuMap.get(item.getRskuId()), rspuMap, factoryMap, primaryImageUrlMap, resolvedMode))
+            .map(item -> {
+                var quote = rskuMap.get(item.getRskuId());
+                BigDecimal salePrice = pricingService.resolveCatalogSalePrice(rspuMap.get(quote.getRspuId()), quote, variants);
+                return buildItem(item, quote, rspuMap, factoryMap, primaryImageUrlMap, resolvedMode, salePrice);
+            })
             .collect(Collectors.toList());
 
         QuoteSummaryResponse summary = computeSummary(items, resolvedMode);
@@ -266,7 +271,7 @@ public class QuoteService {
                                         Map<String, RspuMaster> rspuMap,
                                         Map<String, FactoryMaster> factoryMap,
                                         Map<String, String> primaryImageUrlMap,
-                                        String mode) {
+                                        String mode, BigDecimal salePrice) {
         RspuMaster rspu = rspuMap.get(rsku.getRspuId());
         if (rspu == null) {
             throw new ResourceNotFoundException("RSPU 不存在: " + rsku.getRspuId());
@@ -280,13 +285,10 @@ public class QuoteService {
         boolean canViewPrice = dataScopeHelper.canViewFactoryPrice(rsku.getFactoryCode());
         boolean saleMode = MODE_SALE.equals(mode);
 
-        // 售价口径：标准售价（建议销售价优先，否则成本 × 全局加价倍率），未定价整单拦截
-        // 标准售价双口径均填充（全角色可见）：sale 口径为计价单价；cost 口径供设计师查看售价（未定价为 null 不拦截）
-        BigDecimal salePrice = pricingService.resolveSalePrice(rspu, rsku);
         BigDecimal subtotal;
         if (saleMode) {
             if (salePrice == null) {
-                throw new BusinessException("产品未定价（无建议销售价且无出厂价）: " + rsku.getRspuId());
+                throw new BusinessException("产品未定价，请先设置规格或商品销售价: " + rsku.getRspuId());
             }
             subtotal = salePrice.multiply(BigDecimal.valueOf(quantity))
                 .setScale(2, java.math.RoundingMode.HALF_UP);

@@ -1,4 +1,5 @@
 import { apiClient, uploadClient, type ApiResult } from './client'
+import type { ProductBatchSalePriceRequest, ProductBatchSalePriceRow } from '@/types/product'
 import type { DocumentImportResult, DocumentImportSubmitResult, DuplicateSuspectItem, SuspectPairItem, SuspectCluster, MergeHistoryItem, MergeBatchResult, VariantMergeResult, ExcelAiCategoryRevisionRequest, ExcelAiCategoryRevisionResponse, ExcelAiClassifyCategoriesRequest, ExcelAiClassifyCategoriesResponse, ExcelAiImportStatus, ExcelAiImportSubmitResult, ExcelAiMappingRequest, ExcelAiMappingResponse, ExcelAiPreviewDataResponse, ExcelImportRow, FactoryProductEntryResult, ManualProductEntryResult, MergePreviewResult, MergeResult, PageResult, PreviewRowImage, ProductDetail, ProductListParams, ProductSummary, ProductUpdateRequest, RspuMergeRequest, SpuStatusCounts } from '@/types/product'
 import type { ProductEntryResult } from '@/types/task'
 
@@ -124,6 +125,22 @@ export async function getProductStatusCounts(params: ProductListParams, options?
  */
 export async function updateProductStatus(rspuId: string, status: 'active' | 'inactive'): Promise<void> {
   await updateProduct(rspuId, { status })
+}
+
+/** 预览所选商品按系数设置的销售价。 */
+export async function previewBatchSalePrice(request: ProductBatchSalePriceRequest): Promise<ProductBatchSalePriceRow[]> {
+  const { data: result } = await apiClient.post<ApiResult<ProductBatchSalePriceRow[]>>(
+    '/v1/products/batch-sale-price/preview', request
+  )
+  return result.data
+}
+
+/** 将按系数计算的售价写入所选商品的主档。 */
+export async function applyBatchSalePrice(request: ProductBatchSalePriceRequest): Promise<ProductBatchSalePriceRow[]> {
+  const { data: result } = await apiClient.put<ApiResult<ProductBatchSalePriceRow[]>>(
+    '/v1/products/batch-sale-price', request
+  )
+  return result.data
 }
 
 /**

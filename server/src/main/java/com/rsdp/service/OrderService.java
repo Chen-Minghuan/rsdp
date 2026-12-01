@@ -152,6 +152,7 @@ public class OrderService {
             ? Map.of()
             : rskuSupplyMapper.selectBatchIds(rskuIds).stream()
                 .collect(java.util.stream.Collectors.toMap(RskuSupply::getRskuId, r -> r, (a, b) -> a));
+        var variants = pricingService.loadSalePriceVariants(rskuMap.values());
         Map<String, RspuMaster> rspuMap = rspuIds.isEmpty()
             ? Map.of()
             : rspuMapper.selectBatchIds(rspuIds).stream()
@@ -175,9 +176,9 @@ public class OrderService {
             // 成本价快照（维持原逻辑：出厂价缺失记 0）
             BigDecimal originalPrice = rsku.getFactoryPrice() != null ? rsku.getFactoryPrice() : BigDecimal.ZERO;
             // 标准售价：RSPU 建议销售价优先，否则成本 × 全局加价倍率；无法定价则整单拦截
-            BigDecimal salePrice = pricingService.resolveSalePrice(rspu, rsku);
+            BigDecimal salePrice = pricingService.resolveCatalogSalePrice(rspu, rsku, variants);
             if (salePrice == null) {
-                throw new BusinessException("产品未定价（无建议销售价且无出厂价）: " + schemeItem.getRspuId());
+                throw new BusinessException("产品未定价，请先设置规格或商品销售价: " + schemeItem.getRspuId());
             }
             // 到手单价 = 标准售价 × 折扣率
             BigDecimal finalPrice = salePrice.multiply(priceRate).setScale(2, RoundingMode.HALF_UP);

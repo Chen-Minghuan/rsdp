@@ -10,9 +10,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rsdp.common.PageResult;
 import com.rsdp.dto.request.CatalogPageRequest;
+import com.rsdp.dto.request.ProductBatchSalePriceRequest;
 import com.rsdp.dto.request.ProductListRequest;
 import com.rsdp.dto.request.ProductUpdateRequest;
 import com.rsdp.dto.response.ProductBatchDeleteResponse;
+import com.rsdp.dto.response.ProductBatchSalePriceRow;
+import com.rsdp.dto.response.ProductBatchSalePriceRow.Status;
+import com.rsdp.dto.response.ProductBatchSalePriceRow.VariantPrice;
 import com.rsdp.dto.response.CatalogPageResponse;
 import com.rsdp.dto.response.CatalogVariantResponse;
 import com.rsdp.dto.response.ProductDetailResponse;
@@ -50,6 +54,8 @@ import com.rsdp.mapper.RskuSupplyMapper;
 import com.rsdp.mapper.SysUserMapper;
 import com.rsdp.mapper.UserFavoriteMapper;
 import com.rsdp.service.storage.StorageService;
+import com.rsdp.util.ManualOverrideFields;
+import com.rsdp.util.RskuAvailability;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -62,10 +68,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
@@ -300,17 +308,19 @@ public class ProductQueryService {
         if (variantIds.isEmpty()) return Map.of();
         QueryWrapper<RspuMaster> visible = catalogScope(viewMode, factoryCode);
         List<RspuVariant> variants = rspuVariantMapper.selectList(activeVariants(variantIds)
-            .select("variant_id", "rspu_id"));
+            .select("variant_id", "rspu_id", "retail_price"));
         if (variants.isEmpty()) return Map.of();
 
         List<String> rspuIds = variants.stream().map(RspuVariant::getRspuId).distinct().toList();
-        Map<String, BigDecimal> prices = rspuMapper.selectList(visible
+        Map<String, RspuMaster> products = rspuMapper.selectList(visible
                 .select("rspu_id", "retail_price").in("rspu_id", rspuIds)
-                .eq("status", "active").gt("retail_price", BigDecimal.ZERO))
-            .stream().collect(Collectors.toMap(RspuMaster::getRspuId, RspuMaster::getRetailPrice));
+                .eq("status", "active"))
+            .stream().collect(Collectors.toMap(RspuMaster::getRspuId, product -> product));
         Map<String, BigDecimal> result = new LinkedHashMap<>();
         for (RspuVariant variant : variants) {
-            BigDecimal price = prices.get(variant.getRspuId());
+            RspuMaster product = products.get(variant.getRspuId());
+            if (product == null) continue;
+            BigDecimal price = PricingService.catalogSalePrice(product, variant);
             if (price != null) result.put(variant.getVariantId(), price);
         }
         return result;
@@ -1183,6 +1193,9 @@ public class ProductQueryService {
             rspu.setReferencePriceBand(request.getReferencePriceBand().trim());
         }
         if (request.getRetailPrice() != null) {
+            if (!SecurityOperatorContext.isPlatformStaff()) {
+                throw new com.rsdp.exception.ForbiddenException("销售价由平台维护");
+            }
             rspu.setRetailPrice(request.getRetailPrice());
         }
         if (StringUtils.hasText(request.getProductLevel())) {
@@ -1230,6 +1243,159 @@ public class ProductQueryService {
         }
 
         auditLogService.logUpdate("rspu_master", rspuId, oldSnapshot, rspu, SecurityOperatorContext.currentUsername());
+    }
+
+    /**
+     * 预览商品主档销售价，使用当前有效人民币报价的最低值。
+     *
+     * @param request 商品、系数及覆盖选项
+     * @return 逐商品预览结果
+     */
+    public List<ProductBatchSalePriceRow> previewBatchSalePrice(ProductBatchSalePriceRequest request) {
+        return batchSalePrice(request, false);
+    }
+
+    /**
+     * 锁定所选商品，重新试算并在同一事务中保存可定价的商品。
+     *
+     * @param request 商品、系数及覆盖选项
+     * @return 逐商品保存结果
+     */
+    @Transactional
+    public List<ProductBatchSalePriceRow> applyBatchSalePrice(ProductBatchSalePriceRequest request) {
+        List<ProductBatchSalePriceRow> rows = batchSalePrice(request, true);
+        String operator = SecurityOperatorContext.currentUsername();
+        Runnable audit = () -> {
+            for (ProductBatchSalePriceRow row : rows) {
+                if (row.status() == Status.UPDATED) {
+                    auditLogService.logUpdate("rspu_master", row.rspuId(),
+                        Collections.singletonMap("retailPrice", row.currentSalePrice()),
+                        Map.of("retailPrice", row.newSalePrice()), operator);
+                }
+                for (VariantPrice variant : row.variants()) {
+                    if (variant.status() == Status.UPDATED) {
+                        auditLogService.logUpdate("rspu_variant", variant.variantId(),
+                            Collections.singletonMap("retailPrice", variant.currentSalePrice()),
+                            Map.of("retailPrice", variant.newSalePrice()), operator);
+                    }
+                }
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    audit.run();
+                }
+            });
+        } else {
+            audit.run();
+        }
+        return rows;
+    }
+
+    private List<ProductBatchSalePriceRow> batchSalePrice(ProductBatchSalePriceRequest request, boolean apply) {
+        List<String> ids = request.rspuIds().stream().distinct().toList();
+        QueryWrapper<RspuMaster> query = new QueryWrapper<RspuMaster>()
+            .select("rspu_id", "rspu_code", "product_name", "retail_price", "manual_override_fields")
+            .in("rspu_id", ids)
+            .orderByAsc("rspu_id");
+        if (apply) {
+            query.last("FOR UPDATE");
+        }
+        Map<String, RspuMaster> products = rspuMapper.selectList(query).stream()
+            .collect(Collectors.toMap(RspuMaster::getRspuId, product -> product));
+        List<RskuSupply> quotes = products.isEmpty() ? List.of()
+            : rskuSupplyMapper.selectList(RskuAvailability.applyAvailableFactoryQuote(new QueryWrapper<RskuSupply>()
+                .select("rspu_id", "variant_id", "factory_price")
+                .and(tax -> tax.isNull("tax_included").or().eq("tax_included", true))
+                .in("rspu_id", products.keySet())))
+            .stream()
+            .filter(quote -> quote.getFactoryPrice() != null && quote.getFactoryPrice().signum() > 0)
+            .toList();
+        Map<String, BigDecimal> costs = quotes.stream()
+            .collect(Collectors.toMap(RskuSupply::getRspuId, RskuSupply::getFactoryPrice, BigDecimal::min));
+        Map<String, BigDecimal> variantCosts = quotes.stream().filter(quote -> quote.getVariantId() != null)
+            .collect(Collectors.toMap(RskuSupply::getVariantId, RskuSupply::getFactoryPrice, BigDecimal::min));
+        Map<String, List<RspuVariant>> variants = Map.of();
+        if (!products.isEmpty()) {
+            QueryWrapper<RspuVariant> variantQuery = new QueryWrapper<RspuVariant>()
+                .in("rspu_id", products.keySet()).eq("status", "active").orderByAsc("variant_id");
+            if (apply) variantQuery.last("FOR UPDATE");
+            variants = rspuVariantMapper.selectList(variantQuery).stream()
+                .collect(Collectors.groupingBy(RspuVariant::getRspuId));
+        }
+
+        List<ProductBatchSalePriceRow> rows = new ArrayList<>(ids.size());
+        for (String id : ids) {
+            RspuMaster product = products.get(id);
+            if (product == null) {
+                rows.add(new ProductBatchSalePriceRow(id, null, null, null, null, null, Status.UNAVAILABLE, List.of()));
+                continue;
+            }
+            BigDecimal cost = costs.get(id);
+            BigDecimal current = product.getRetailPrice();
+            BigDecimal proposed = multiplySalePrice(cost, request.multiplier());
+            Status status = batchSalePriceStatus(current, proposed, request.overwriteExisting());
+            if (apply && status == Status.READY) {
+                saveCalculatedSalePrice(product, proposed);
+                status = Status.UPDATED;
+            }
+            List<VariantPrice> variantPrices = variants.getOrDefault(id, List.of()).stream()
+                .map(variant -> batchVariantSalePrice(variant, variantCosts.get(variant.getVariantId()), request, apply))
+                .toList();
+            rows.add(new ProductBatchSalePriceRow(id, product.getRspuCode(), product.getProductName(),
+                cost, current, proposed, status, variantPrices));
+        }
+        return rows;
+    }
+
+    private VariantPrice batchVariantSalePrice(RspuVariant variant, BigDecimal cost,
+                                               ProductBatchSalePriceRequest request, boolean apply) {
+        BigDecimal current = variant.getRetailPrice();
+        BigDecimal proposed = multiplySalePrice(cost, request.multiplier());
+        Status status = batchSalePriceStatus(current, proposed, request.overwriteExisting());
+        if (apply && status == Status.READY) {
+            RspuVariant update = new RspuVariant();
+            update.setVariantId(variant.getVariantId());
+            update.setRetailPrice(proposed);
+            update.setUpdatedAt(LocalDateTime.now());
+            if (rspuVariantMapper.updateById(update) != 1) {
+                throw new BusinessException("规格售价保存失败: " + variant.getVariantId());
+            }
+            status = Status.UPDATED;
+        }
+        return new VariantPrice(variant.getVariantId(), variant.getDisplayName(), cost, current, proposed, status);
+    }
+
+    private BigDecimal multiplySalePrice(BigDecimal cost, BigDecimal multiplier) {
+        return cost == null ? null : cost.multiply(multiplier).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private Status batchSalePriceStatus(BigDecimal current, BigDecimal proposed, boolean overwriteExisting) {
+        if (current != null && !overwriteExisting) {
+            return Status.EXISTING;
+        }
+        if (proposed == null) {
+            return Status.NO_COST;
+        }
+        if (proposed.signum() <= 0 || proposed.precision() > 14) {
+            return Status.INVALID_PRICE;
+        }
+        return current != null && current.compareTo(proposed) == 0 ? Status.UNCHANGED : Status.READY;
+    }
+
+    private void saveCalculatedSalePrice(RspuMaster product, BigDecimal price) {
+        String operator = SecurityOperatorContext.currentUsername();
+        RspuMaster update = new RspuMaster();
+        update.setRspuId(product.getRspuId());
+        update.setRetailPrice(price);
+        update.setManualOverrideFields(ManualOverrideFields.markActive(product.getManualOverrideFields(),
+            "/retailPrice", operator, ManualOverrideFields.SOURCE_PRODUCT_UI));
+        update.setUpdatedAt(LocalDateTime.now());
+        if (rspuMapper.updateById(update) != 1) {
+            throw new BusinessException("商品售价保存失败: " + product.getRspuId());
+        }
     }
 
     /**

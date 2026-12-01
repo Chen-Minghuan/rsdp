@@ -6,6 +6,7 @@ import com.rsdp.dto.request.CatalogPageRequest;
 import com.rsdp.dto.request.FactoryProductEntryRequest;
 import com.rsdp.dto.request.ManualProductEntryRequest;
 import com.rsdp.dto.request.ProductBatchDeleteRequest;
+import com.rsdp.dto.request.ProductBatchSalePriceRequest;
 import com.rsdp.dto.request.ProductListRequest;
 import com.rsdp.dto.request.RspuMergeBatchRequest;
 import com.rsdp.dto.request.RspuMergeRequest;
@@ -15,6 +16,7 @@ import com.rsdp.dto.request.SixDimTagPatchRequest;
 import com.rsdp.dto.response.CatalogPageResponse;
 import com.rsdp.dto.response.CatalogVariantResponse;
 import com.rsdp.dto.response.ProductBatchDeleteResponse;
+import com.rsdp.dto.response.ProductBatchSalePriceRow;
 import com.rsdp.dto.response.ProductDetailResponse;
 import com.rsdp.dto.response.ProductStatusCountsResponse;
 import com.rsdp.dto.response.ProductSummaryResponse;
@@ -406,6 +408,32 @@ public class ProductController {
                                @Valid @RequestBody ProductUpdateRequest request) {
         productQueryService.updateProduct(rspuId, request);
         return Result.ok();
+    }
+
+    /**
+     * 预览所选商品按系数计算的销售价。
+     *
+     * @param request 商品、系数及是否覆盖已有销售价
+     * @return 逐商品预览结果
+     */
+    @PostMapping("/batch-sale-price/preview")
+    @PreAuthorize("hasAnyRole('ADMIN', 'EDITOR') and hasAuthority('" + Permissions.PRODUCT_UPDATE + "')")
+    public Result<List<ProductBatchSalePriceRow>> previewBatchSalePrice(
+        @Valid @RequestBody ProductBatchSalePriceRequest request) {
+        return Result.ok(productQueryService.previewBatchSalePrice(request));
+    }
+
+    /**
+     * 按当前有效报价计算并保存所选商品的销售价。
+     *
+     * @param request 商品、系数及是否覆盖已有销售价
+     * @return 逐商品保存结果
+     */
+    @PutMapping("/batch-sale-price")
+    @PreAuthorize("hasAnyRole('ADMIN', 'EDITOR') and hasAuthority('" + Permissions.PRODUCT_UPDATE + "')")
+    public Result<List<ProductBatchSalePriceRow>> applyBatchSalePrice(
+        @Valid @RequestBody ProductBatchSalePriceRequest request) {
+        return Result.ok(productQueryService.applyBatchSalePrice(request));
     }
 
     /**

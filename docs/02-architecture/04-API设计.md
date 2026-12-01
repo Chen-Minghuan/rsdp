@@ -20,12 +20,12 @@
 以下接口要求 `product:read`，并按当前 RSDP 账号的目录资格过滤。共享视图只返回在售主档，工厂账号缺少全库资格时按其已有的私有目录范围读取；`managed` 必须传已关联的 `factoryCode`，仅返回归属该厂的商品。
 
 - `GET /api/v1/products/catalog-page` 接受 `page`、`size`、`search`、`status`、`viewMode`、`factoryCode` 和可选的 `rspuId`。页码从 1 开始，每页最多 100 条，状态可选 `active` 或 `other`。返回当页 `rows`、过滤后 `total`、过滤前 `catalogTotal` 和 `activeTotal`。
-- `GET /api/v1/products/variants/retail-prices` 接受重复的 `variantId` 查询参数（1–50 个）以及 `viewMode`、`factoryCode`。返回规格 ID 到零售参考价的映射。仅返回可见在售主档的有效规格和正数价格。
+- `GET /api/v1/products/variants/retail-prices` 接受重复的 `variantId` 查询参数（1–50 个）以及 `viewMode`、`factoryCode`。仅返回可见在售主档的有效规格和正数价格，优先取独立规格售价，缺省沿用主档销售价。
 - `GET /api/v1/products/variants/catalog-items` 接受重复的 `variantId` 查询参数（1–50 个）。返回共享视图可见在售规格的主档 ID、品名、主图和规格描述。出厂价继续通过原 RSKU 接口和授权读取。
 
 ### Office 工作区同款关联与授权展示价
 
-- 新版 Office 按目录权限读取可见公共商品主档的销售价。已确认的本地同款在对应工作区整件过滤。原展示价接口保留给仍使用该契约的旧版客户端。
+- 新版 Office 按目录权限读取可见公共商品及规格的销售价。已确认的本地同款在对应工作区整件过滤。原展示价接口保留给仍使用该契约的旧版客户端。
 - 商品审核只处理资料和关联，旧请求中的非空 `retailPrice` 会提示前往商品库维护价格。
 - `GET /api/v1/integrations/office-catalog-policy?workspaceId=…` 校验独立的 `X-Office-Link-Key` 和接入工作区绑定。返回 `links`（本地商品 ID、公共主档 ID 和本地到公共规格映射）及 `prices`（公共主档 ID、规格 ID 和明确授予该工作区的金额）。已确认同款的整件公共商品不返回价格。
 - `GET /api/v1/integrations/office-product-links?workspaceId=…` 使用相同授权，返回兼容的公共同款 ID 列表。
@@ -957,8 +957,8 @@ POST   /api/v1/quotes/generate
        # 根据选中的 RSKU 及数量列表生成报价单（已实现）
        # Request: { items: [{ rskuId, quantity }, ...], mode? }
        # mode 报价口径：cost=成本核价（内部，默认，出厂价 + 权限掩码）| sale=销售报价（对客户，
-       #   单价 = 标准售价：RSPU 建议销售价 retail_price 优先，否则 成本 × 全局加价倍率
-       #   pricing.markup.global；未定价 RSKU 整单 400 拦截"产品未定价"）；非法值 400
+       #   单价优先取规格独立售价，缺省沿用商品主档销售价
+       #   未定价 RSKU 整单 400 拦截"产品未定价"）；非法值 400
        # Response: {
        #   items: [QuoteItem...],           # QuoteItem 包含 quantity、subtotal、productName
        #   # （完整商品名称，rspu_master.product_name，可能为空；rspuName 仍为定位标签）
@@ -1206,8 +1206,8 @@ GET    /api/v1/orders
 POST   /api/v1/orders
        # 由方案生成订单（需 order:create + 方案归属或 ADMIN）
        # 说明：到手价 = 标准售价 × 折扣率（保留两位），生成后价格不可变
-       #      标准售价 = RSPU 建议销售价 retail_price（优先）否则 成本 × 全局加价倍率
-       #      pricing.markup.global（缺省 2.5）；RSKU 未定价（两者皆空）整单 400 拦截；
+       #      标准售价优先取规格独立售价，缺省沿用商品主档销售价
+       #      RSKU 未定价（两者皆空）整单 400 拦截；
        #      售价低于成本不拦截（清库存），响应 priceWarning 给出警告
        # Request: { schemeId, projectId?, receiverName?, receiverPhone?, receiverArea?,
        #            receiverAddress?, remark? }
@@ -1307,7 +1307,17 @@ PUT    /api/v1/configs/{key}
        #   RSPU 已录入建议销售价 retail_price 时不走倍率；仅影响新订单/新报价）
 ```
 
-### 定价管理
+### 商品列表按系数设置售价
+
+平台管理员和编辑需持有 `product:update`。试算与保存接收相同的参数。
+
+- `POST /api/v1/products/batch-sale-price/preview` 返回所选商品的试算结果。
+- `PUT /api/v1/products/batch-sale-price` 按提交时的有效报价，在同一事务内更新可定价的商品及规格售价，提交后逐条记审计。
+- 请求含 `rspuIds`（1–500 个商品 ID）、`multiplier`（正数，最多 6 位整数和 4 位小数）和 `overwriteExisting`（默认 `false`）。
+- 主档以商品的最低有效人民币出厂价计算，规格以本规格最低有效人民币出厂价计算。金额乘系数后四舍五入至两位。明确未税的旧报价跳过，历史未标记报价沿用原金额。默认只补空值，同一次操作可保留已有商品售价同时补齐规格。
+- 每个商品返回 `rspuId`、`rspuCode`、`productName`、`minFactoryPrice`、`currentSalePrice`、`newSalePrice`、`status` 和 `variants`。每个规格项含规格 ID、名称、金额和状态。状态为 `READY`、`UPDATED`、`EXISTING`、`UNCHANGED`、`NO_COST`、`INVALID_PRICE` 或 `UNAVAILABLE`。
+
+### 报价定价与兼容接口
 
 ```
 售价解析链（三级）：RSPU 建议销售价 retail_price（最高优先）

@@ -99,6 +99,7 @@ public class SchemeShareService {
         Map<String, RspuMaster> rspuMap = batchRspuMap(rspuIds);
         Map<String, RskuSupply> rskuMap = batchRskuMap(
             items.stream().map(SchemeItem::getRskuId).distinct().toList());
+        var salePriceVariants = schemeSalePriceService.loadSalePriceVariants(rskuMap.values());
         Map<String, String> imageMap = batchPrimaryImageIds(rspuIds);
         // 空间标签：scheme_item.space_tag 覆盖优先，空则回退产品 rspu_scene 首场景码
         Map<String, String> derivedCodes = batchDerivedSpaceCodes(rspuIds);
@@ -123,7 +124,7 @@ public class SchemeShareService {
             shareItem.setImageId(imageMap.get(item.getRspuId()));
             shareItem.setQuantity(item.getQuantity());
             // 标准售价（对客价格，可公开；未定价为 null）
-            shareItem.setSalePrice(schemeSalePriceService.salePriceOf(rspu, rskuMap.get(item.getRskuId())));
+            shareItem.setSalePrice(schemeSalePriceService.salePriceOf(rspu, rskuMap.get(item.getRskuId()), salePriceVariants));
             String code = StringUtils.hasText(item.getSpaceTag())
                 ? item.getSpaceTag()
                 : derivedCodes.get(item.getRspuId());

@@ -322,6 +322,30 @@ export interface RelatedProduct {
  *
  * 所有字段可选，未传字段保持不变。
  */
+export interface ProductBatchSalePriceRequest {
+  rspuIds: string[]
+  multiplier: number
+  overwriteExisting: boolean
+}
+
+export interface ProductBatchSalePriceRow {
+  rspuId: string
+  rspuCode: string | null
+  productName: string | null
+  minFactoryPrice: number | null
+  currentSalePrice: number | null
+  newSalePrice: number | null
+  status: 'READY' | 'UPDATED' | 'EXISTING' | 'UNCHANGED' | 'NO_COST' | 'INVALID_PRICE' | 'UNAVAILABLE'
+  variants: Array<{
+    variantId: string
+    displayName: string | null
+    minFactoryPrice: number | null
+    currentSalePrice: number | null
+    newSalePrice: number | null
+    status: ProductBatchSalePriceRow['status']
+  }>
+}
+
 export interface ProductUpdateRequest {
   positioningLabel?: string
   /** 商品名称 */

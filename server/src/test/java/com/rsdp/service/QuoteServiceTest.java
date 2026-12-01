@@ -266,7 +266,7 @@ class QuoteServiceTest {
         stubSaleModeFixtures();
         when(dataScopeHelper.canViewFactoryPrice(any())).thenReturn(true);
         // 标准售价 6000（建议销售价或成本×倍率由 PricingService 决定）
-        when(pricingService.resolveSalePrice(any(), any())).thenReturn(new BigDecimal("6000"));
+        when(pricingService.resolveCatalogSalePrice(any(), any(), any())).thenReturn(new BigDecimal("6000"));
 
         var response = quoteService.generateQuote(List.of(req("RSKU-001", 2)), "sale");
 
@@ -289,7 +289,7 @@ class QuoteServiceTest {
     void generateQuote_saleMode_shouldRejectUnpricedRsku() {
         stubSaleModeFixtures();
         when(dataScopeHelper.canViewFactoryPrice(any())).thenReturn(true);
-        when(pricingService.resolveSalePrice(any(), any())).thenReturn(null);
+        when(pricingService.resolveCatalogSalePrice(any(), any(), any())).thenReturn(null);
 
         assertThatThrownBy(() -> quoteService.generateQuote(List.of(req("RSKU-001", 1)), "sale"))
             .isInstanceOf(BusinessException.class)
@@ -302,7 +302,7 @@ class QuoteServiceTest {
         stubSaleModeFixtures();
         // 无出厂价查看权限：绝不返回成本/毛利字段
         when(dataScopeHelper.canViewFactoryPrice(any())).thenReturn(false);
-        when(pricingService.resolveSalePrice(any(), any())).thenReturn(new BigDecimal("6000"));
+        when(pricingService.resolveCatalogSalePrice(any(), any(), any())).thenReturn(new BigDecimal("6000"));
 
         var response = quoteService.generateQuote(List.of(req("RSKU-001", 2)), "sale");
 
@@ -321,7 +321,7 @@ class QuoteServiceTest {
         stubSaleModeFixtures();
         when(dataScopeHelper.canViewFactoryPrice(any())).thenReturn(true);
         // 清库存：售价 2000 低于成本 2500
-        when(pricingService.resolveSalePrice(any(), any())).thenReturn(new BigDecimal("2000"));
+        when(pricingService.resolveCatalogSalePrice(any(), any(), any())).thenReturn(new BigDecimal("2000"));
 
         var response = quoteService.generateQuote(List.of(req("RSKU-001", 1)), "sale");
 
@@ -347,7 +347,7 @@ class QuoteServiceTest {
         stubSaleModeFixtures();
         when(dataScopeHelper.canViewFactoryPrice(any())).thenReturn(true);
         // 标准售价三级链可解析时，cost 口径同样返回售价（全角色可见，解决设计师报价单价格列全空）
-        when(pricingService.resolveSalePrice(any(), any())).thenReturn(new BigDecimal("6250"));
+        when(pricingService.resolveCatalogSalePrice(any(), any(), any())).thenReturn(new BigDecimal("6250"));
 
         var response = quoteService.generateQuote(List.of(req("RSKU-001", 2)), "cost");
 

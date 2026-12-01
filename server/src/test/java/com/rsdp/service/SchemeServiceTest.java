@@ -131,7 +131,7 @@ class SchemeServiceTest {
         lenient().when(dataScopeHelper.canViewFactoryPrice(any())).thenReturn(true);
         // 售价合计服务默认返回空/0，具体用例按需覆盖存根
         lenient().when(schemeSalePriceService.batchTotalSalePrices(any())).thenReturn(Map.of());
-        lenient().when(schemeSalePriceService.sumItemsSalePrice(any(), any(), any())).thenReturn(BigDecimal.ZERO);
+        lenient().when(schemeSalePriceService.sumItemsSalePrice(any(), any(), any(), any())).thenReturn(BigDecimal.ZERO);
         var user = User.withUsername("testuser").password("").authorities("ROLE_DESIGNER", "scheme:read", "scheme:create", "scheme:update", "scheme:delete").build();
         var auth = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
         SecurityContextHolder.getContext().setAuthentication(auth);
@@ -332,9 +332,9 @@ class SchemeServiceTest {
         stubDetailTotalFixtures();
         // 设计师无出厂价查看权限：覆盖 setUp 的默认存根
         when(dataScopeHelper.canViewFactoryPrice(any())).thenReturn(false);
-        when(schemeSalePriceService.sumItemsSalePrice(any(), any(), any()))
+        when(schemeSalePriceService.sumItemsSalePrice(any(), any(), any(), any()))
             .thenReturn(new BigDecimal("6250.00"));
-        when(schemeSalePriceService.salePriceOf(any(), any())).thenReturn(new BigDecimal("2500.00"));
+        when(schemeSalePriceService.salePriceOf(any(), any(), any())).thenReturn(new BigDecimal("2500.00"));
 
         SchemeResponse response = schemeService.getSchemeDetail("SCHEME-001");
 
@@ -350,7 +350,7 @@ class SchemeServiceTest {
     void getSchemeDetail_adminShouldSeeBothCostAndSaleTotals() {
         authenticateWithRoles("admin", "ADMIN");
         stubDetailTotalFixtures();
-        when(schemeSalePriceService.sumItemsSalePrice(any(), any(), any()))
+        when(schemeSalePriceService.sumItemsSalePrice(any(), any(), any(), any()))
             .thenReturn(new BigDecimal("6250.00"));
 
         SchemeResponse response = schemeService.getSchemeDetail("SCHEME-001");

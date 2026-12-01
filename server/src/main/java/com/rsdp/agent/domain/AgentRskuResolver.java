@@ -56,13 +56,15 @@ public class AgentRskuResolver {
                 new QueryWrapper<RspuMaster>().in("rspu_id", ids))
             .stream().collect(Collectors.toMap(RspuMaster::getRspuId, r -> r, (a, b) -> a));
 
+        var quotes = rskuSupplyMapper.selectCapableByRspuIds(ids);
+        var variants = pricingService.loadSalePriceVariants(quotes);
         Map<String, ResolvedRsku> result = new HashMap<>();
-        for (RskuSupply rsku : rskuSupplyMapper.selectCapableByRspuIds(ids)) {
+        for (RskuSupply rsku : quotes) {
             if (!dataScopeHelper.canAccessFactory(rsku.getFactoryCode())) {
                 continue;
             }
             PricingService.SalePriceDetail detail =
-                pricingService.resolveSalePriceDetail(rspuMap.get(rsku.getRspuId()), rsku);
+                pricingService.resolveCatalogSalePriceDetail(rspuMap.get(rsku.getRspuId()), rsku, variants);
             if (detail == null || detail.salePrice() == null) {
                 continue;
             }

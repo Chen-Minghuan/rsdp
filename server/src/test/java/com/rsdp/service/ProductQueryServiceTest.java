@@ -5,13 +5,17 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rsdp.common.PageResult;
 import com.rsdp.dto.request.CatalogPageRequest;
+import com.rsdp.dto.request.ProductBatchSalePriceRequest;
 import com.rsdp.dto.request.ProductListRequest;
 import com.rsdp.dto.request.ProductUpdateRequest;
 import com.rsdp.dto.response.ProductDetailResponse;
+import com.rsdp.dto.response.ProductBatchSalePriceRow;
+import com.rsdp.dto.response.ProductBatchSalePriceRow.Status;
 import com.rsdp.dto.response.ProductSummaryResponse;
 import com.rsdp.dto.response.SchemeRefInfo;
 import com.rsdp.entity.ImageAssets;
 import com.rsdp.entity.RspuMaster;
+import com.rsdp.entity.RskuSupply;
 import com.rsdp.entity.RspuPriceSummary;
 import com.rsdp.entity.RspuScene;
 import com.rsdp.entity.RspuStyle;
@@ -32,6 +36,7 @@ import com.rsdp.mapper.SysUserMapper;
 import com.rsdp.security.datascope.DataScopeHelper;
 import com.rsdp.dto.response.RspuRelationResponse;
 import com.rsdp.event.RspuDeletedEvent;
+import com.rsdp.util.ManualOverrideFields;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,6 +52,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 
 import java.math.BigDecimal;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -255,6 +261,118 @@ class ProductQueryServiceTest {
     }
 
     @Test
+    void previewBatchSalePriceUsesLowestAvailableCostAndReportsSkippedRowsWithoutWriting() {
+        var unpriced = salePriceProduct("P1", null);
+        var priced = salePriceProduct("P2", "450.00");
+        var noCost = salePriceProduct("P3", null);
+        when(rspuMapper.selectList(any())).thenReturn(List.of(unpriced, priced, noCost));
+        when(rskuSupplyMapper.selectList(any())).thenReturn(List.of(
+            factoryQuote("P1", "110.00"), factoryQuote("P1", "95.01"), factoryQuote("P2", "125.00")));
+        var request = new ProductBatchSalePriceRequest(List.of("P1", "P2", "P3", "P4", "P1"),
+            new BigDecimal("2.5"), false);
+
+        var preview = productQueryService.previewBatchSalePrice(request);
+
+        assertThat(preview).extracting(ProductBatchSalePriceRow::status)
+            .containsExactly(Status.READY, Status.EXISTING, Status.NO_COST, Status.UNAVAILABLE);
+        assertThat(preview.getFirst().minFactoryPrice()).isEqualByComparingTo("95.01");
+        assertThat(preview.getFirst().newSalePrice()).isEqualByComparingTo("237.53");
+        verify(rskuSupplyMapper).selectList(org.mockito.ArgumentMatchers.<QueryWrapper<RskuSupply>>argThat(query ->
+            List.of("status", "currency_code", "effective_from", "effective_to").stream()
+                .allMatch(query.getSqlSegment()::contains)));
+        verify(rspuMapper, never()).updateById(any(RspuMaster.class));
+        verify(auditLogService, never()).logUpdate(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void applyBatchSalePriceOnlyUpdatesAllowedRowsAndAuditsEachChange() {
+        var unpriced = salePriceProduct("P1", null);
+        unpriced.setManualOverrideFields(ManualOverrideFields.markActive(
+            null, "/productName", "other-editor", ManualOverrideFields.SOURCE_PRODUCT_UI));
+        var priced = salePriceProduct("P2", "450.00");
+        when(rspuMapper.selectList(any())).thenReturn(List.of(unpriced, priced));
+        when(rskuSupplyMapper.selectList(any())).thenReturn(List.of(
+            factoryQuote("P1", "80.00"), factoryQuote("P2", "125.00")));
+        when(rspuMapper.updateById(any(RspuMaster.class))).thenReturn(1);
+
+        var request = new ProductBatchSalePriceRequest(List.of("P1", "P2"), new BigDecimal("2.5"), false);
+
+        assertThat(productQueryService.applyBatchSalePrice(request)).extracting(ProductBatchSalePriceRow::status)
+            .containsExactly(Status.UPDATED, Status.EXISTING);
+        var changes = ArgumentCaptor.forClass(RspuMaster.class);
+        verify(rspuMapper).updateById(changes.capture());
+        assertThat(changes.getValue().getRspuId()).isEqualTo("P1");
+        assertThat(changes.getValue().getRetailPrice()).isEqualByComparingTo("200.00");
+        assertThat(ManualOverrideFields.activePointers(changes.getValue().getManualOverrideFields()))
+            .containsExactlyInAnyOrder("/productName", "/retailPrice");
+        verify(auditLogService).logUpdate("rspu_master", "P1", Collections.singletonMap("retailPrice", null),
+            Map.of("retailPrice", new BigDecimal("200.00")), "admin");
+    }
+
+    @Test
+    void applyBatchSalePriceOverwritesOnlyOnRequestAndSkipsSameOrInvalidPrices() {
+        when(rspuMapper.selectList(any())).thenReturn(List.of(
+            salePriceProduct("P1", "450.00"), salePriceProduct("P2", "250.00"), salePriceProduct("P3", null)));
+        when(rskuSupplyMapper.selectList(any())).thenReturn(List.of(
+            factoryQuote("P1", "125.00"), factoryQuote("P2", "125.00"), factoryQuote("P3", "900000000000.00")));
+        when(rspuMapper.updateById(any(RspuMaster.class))).thenReturn(1);
+        var request = new ProductBatchSalePriceRequest(List.of("P1", "P2", "P3"), new BigDecimal("2"), true);
+
+        assertThat(productQueryService.applyBatchSalePrice(request)).extracting(ProductBatchSalePriceRow::status)
+            .containsExactly(Status.UPDATED, Status.UNCHANGED, Status.INVALID_PRICE);
+        verify(rspuMapper).updateById(any(RspuMaster.class));
+        verify(auditLogService).logUpdate("rspu_master", "P1", Map.of("retailPrice", new BigDecimal("450.00")),
+            Map.of("retailPrice", new BigDecimal("250.00")), "admin");
+    }
+
+    private RspuMaster salePriceProduct(String id, String price) {
+        var product = new RspuMaster();
+        product.setRspuId(id);
+        product.setRetailPrice(price == null ? null : new BigDecimal(price));
+        return product;
+    }
+
+    private RskuSupply factoryQuote(String id, String price) {
+        var quote = new RskuSupply();
+        quote.setRspuId(id);
+        quote.setFactoryPrice(new BigDecimal(price));
+        return quote;
+    }
+
+    @Test
+    void batchSalePriceFillsEachVariantAtItsOwnCostWhileKeepingAnExistingProductPrice() {
+        var product = salePriceProduct("P1", "300.00");
+        var first = new RspuVariant();
+        first.setVariantId("V1");
+        first.setRspuId("P1");
+        var second = new RspuVariant();
+        second.setVariantId("V2");
+        second.setRspuId("P1");
+        var firstQuote = factoryQuote("P1", "100.00");
+        firstQuote.setVariantId("V1");
+        var secondQuote = factoryQuote("P1", "140.00");
+        secondQuote.setVariantId("V2");
+        when(rspuMapper.selectList(any())).thenReturn(List.of(product));
+        when(rspuVariantMapper.selectList(any())).thenReturn(List.of(first, second));
+        when(rskuSupplyMapper.selectList(any())).thenReturn(List.of(firstQuote, secondQuote));
+        when(rspuVariantMapper.updateById(any(RspuVariant.class))).thenReturn(1);
+        var request = new ProductBatchSalePriceRequest(List.of("P1"), new BigDecimal("2"), false);
+
+        var preview = productQueryService.previewBatchSalePrice(request).getFirst();
+        assertThat(preview.status()).isEqualTo(Status.EXISTING);
+        assertThat(preview.variants()).extracting(ProductBatchSalePriceRow.VariantPrice::newSalePrice)
+            .containsExactly(new BigDecimal("200.00"), new BigDecimal("280.00"));
+        verify(rspuVariantMapper, never()).updateById(any(RspuVariant.class));
+
+        var saved = productQueryService.applyBatchSalePrice(request).getFirst();
+        assertThat(saved.variants()).extracting(ProductBatchSalePriceRow.VariantPrice::status)
+            .containsExactly(Status.UPDATED, Status.UPDATED);
+        verify(rspuMapper, never()).updateById(any(RspuMaster.class));
+        verify(auditLogService).logUpdate(eq("rspu_variant"), eq("V2"), any(),
+            eq(Map.of("retailPrice", new BigDecimal("280.00"))), eq("admin"));
+    }
+
+    @Test
     void batchRetailPricesOnlyMapsRequestedVariantsToVisibleActiveMasters() {
         var visible = new RspuVariant();
         visible.setVariantId("VA");
@@ -262,18 +380,23 @@ class ProductQueryServiceTest {
         var hidden = new RspuVariant();
         hidden.setVariantId("VB");
         hidden.setRspuId("P2");
+        hidden.setRetailPrice(new BigDecimal("99.00"));
+        var independentlyPriced = new RspuVariant();
+        independentlyPriced.setVariantId("VC");
+        independentlyPriced.setRspuId("P1");
+        independentlyPriced.setRetailPrice(new BigDecimal("22.00"));
         var master = new RspuMaster();
         master.setRspuId("P1");
         master.setRetailPrice(new BigDecimal("10.50"));
-        when(rspuVariantMapper.selectList(any())).thenReturn(List.of(visible, hidden));
+        when(rspuVariantMapper.selectList(any())).thenReturn(List.of(visible, hidden, independentlyPriced));
         when(rspuMapper.selectList(any())).thenReturn(List.of(master));
 
-        assertThat(productQueryService.variantRetailPrices(List.of("VA", "VB", "UNKNOWN"), "full", null))
-            .containsExactlyEntriesOf(Map.of("VA", new BigDecimal("10.50")));
+        assertThat(productQueryService.variantRetailPrices(List.of("VA", "VB", "VC", "UNKNOWN"), "full", null))
+            .containsExactlyInAnyOrderEntriesOf(Map.of("VA", new BigDecimal("10.50"), "VC", new BigDecimal("22.00")));
         @SuppressWarnings("unchecked")
         ArgumentCaptor<QueryWrapper<RspuMaster>> query = ArgumentCaptor.forClass(QueryWrapper.class);
         verify(rspuMapper).selectList(query.capture());
-        assertThat(query.getValue().getSqlSegment()).contains("rspu_id IN", "status", "retail_price");
+        assertThat(query.getValue().getSqlSegment()).contains("rspu_id IN", "status");
     }
 
     @Test

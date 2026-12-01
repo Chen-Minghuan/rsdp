@@ -165,7 +165,7 @@ class OrderServiceTest {
         when(categoryDictMapper.selectList(any(QueryWrapper.class))).thenReturn(List.of(living));
         when(priceRateResolver.resolve()).thenReturn(new BigDecimal("0.8"));
         // 标准售价：RSPU 建议销售价 2500 优先
-        when(pricingService.resolveSalePrice(any(), any())).thenReturn(new BigDecimal("2500.00"));
+        when(pricingService.resolveCatalogSalePrice(any(), any(), any())).thenReturn(new BigDecimal("2500.00"));
         when(orderNoGenerator.generate()).thenReturn("DO-20260715-001");
 
         AtomicReference<DesignOrder> insertedOrder = new AtomicReference<>();
@@ -240,7 +240,7 @@ class OrderServiceTest {
         when(rspuMapper.selectBatchIds(anyList())).thenReturn(List.of(new RspuMaster()));
         when(imageAssetsMapper.selectList(any(QueryWrapper.class))).thenReturn(List.of());
         when(priceRateResolver.resolve()).thenReturn(BigDecimal.ONE);
-        when(pricingService.resolveSalePrice(any(), any())).thenReturn(new BigDecimal("2500.00"));
+        when(pricingService.resolveCatalogSalePrice(any(), any(), any())).thenReturn(new BigDecimal("2500.00"));
         when(orderNoGenerator.generate()).thenReturn("DO-20260715-003");
 
         AtomicReference<DesignOrder> insertedOrder = new AtomicReference<>();
@@ -299,7 +299,7 @@ class OrderServiceTest {
         when(imageAssetsMapper.selectList(any(QueryWrapper.class))).thenReturn(List.of());
         when(priceRateResolver.resolve()).thenReturn(BigDecimal.ONE);
         // 无建议销售价且无出厂价：无法定价
-        when(pricingService.resolveSalePrice(any(), any())).thenReturn(null);
+        when(pricingService.resolveCatalogSalePrice(any(), any(), any())).thenReturn(null);
 
         OrderCreateRequest request = new OrderCreateRequest();
         request.setSchemeId("SCHEME-1");
@@ -344,7 +344,7 @@ class OrderServiceTest {
         when(imageAssetsMapper.selectList(any(QueryWrapper.class))).thenReturn(List.of());
         when(priceRateResolver.resolve()).thenReturn(BigDecimal.ONE);
         // 清库存：建议销售价 800 低于成本 1000，允许继续但给出警告
-        when(pricingService.resolveSalePrice(any(), any())).thenReturn(new BigDecimal("800.00"));
+        when(pricingService.resolveCatalogSalePrice(any(), any(), any())).thenReturn(new BigDecimal("800.00"));
         when(orderNoGenerator.generate()).thenReturn("DO-20260715-004");
 
         AtomicReference<DesignOrder> insertedOrder = new AtomicReference<>();
@@ -408,7 +408,7 @@ class OrderServiceTest {
         when(imageAssetsMapper.selectList(any(QueryWrapper.class))).thenReturn(List.of());
         // 企业折扣率 0.9 优先于全局 0.8（由 EffectivePriceRateResolver 收口）
         when(priceRateResolver.resolve()).thenReturn(new BigDecimal("0.9"));
-        when(pricingService.resolveSalePrice(any(), any())).thenReturn(new BigDecimal("1000.00"));
+        when(pricingService.resolveCatalogSalePrice(any(), any(), any())).thenReturn(new BigDecimal("1000.00"));
         when(orderNoGenerator.generate()).thenReturn("DO-20260715-002");
 
         AtomicReference<DesignOrder> insertedOrder = new AtomicReference<>();

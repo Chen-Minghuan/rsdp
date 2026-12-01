@@ -100,7 +100,7 @@ class SchemeShareServiceTest {
         image.setImageId("IMG-001");
         image.setRspuId("RSPU-001");
         when(imageAssetsMapper.selectList(any(QueryWrapper.class))).thenReturn(List.of(image));
-        org.mockito.Mockito.lenient().when(schemeSalePriceService.salePriceOf(any(), any()))
+        org.mockito.Mockito.lenient().when(schemeSalePriceService.salePriceOf(any(), any(), any()))
             .thenReturn(new java.math.BigDecimal("1999.00"));
     }
 

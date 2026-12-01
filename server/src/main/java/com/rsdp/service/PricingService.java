@@ -2,13 +2,19 @@ package com.rsdp.service;
 
 import com.rsdp.entity.PricingRule;
 import com.rsdp.entity.RspuMaster;
+import com.rsdp.entity.RspuVariant;
 import com.rsdp.entity.RskuSupply;
+import com.rsdp.mapper.RspuVariantMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Collection;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * 价格体系服务：成本价 → 标准售价 → 成交价 三级语义。
@@ -37,6 +43,36 @@ public class PricingService {
 
     private final ConfigService configService;
     private final PricingRuleService pricingRuleService;
+    private final RspuVariantMapper rspuVariantMapper;
+
+    /** 批量读取当前报价涉及的规格，供目录售价解析使用。 */
+    public Map<String, RspuVariant> loadSalePriceVariants(Collection<RskuSupply> quotes) {
+        var ids = quotes.stream().map(RskuSupply::getVariantId).filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) return Map.of();
+        return rspuVariantMapper.selectBatchIds(ids).stream()
+            .collect(Collectors.toMap(RspuVariant::getVariantId, variant -> variant));
+    }
+
+    /** 解析对外销售价，优先使用所选规格独立售价，旧规格沿用主档。 */
+    public static BigDecimal catalogSalePrice(RspuMaster product, RspuVariant variant) {
+        BigDecimal price = variant != null && variant.getRetailPrice() != null
+            ? variant.getRetailPrice() : product == null ? null : product.getRetailPrice();
+        return price != null && price.signum() > 0 ? price : null;
+    }
+
+    /** 仅从显式维护的目录销售价取价。 */
+    public BigDecimal resolveCatalogSalePrice(RspuMaster product, RskuSupply quote, Map<String, RspuVariant> variants) {
+        String variantId = quote == null ? null : quote.getVariantId();
+        return catalogSalePrice(product, variantId == null ? null : variants.get(variantId));
+    }
+
+    /** 返回目录售价及授权后可用于内部核价的成本。 */
+    public SalePriceDetail resolveCatalogSalePriceDetail(RspuMaster product, RskuSupply quote,
+                                                         Map<String, RspuVariant> variants) {
+        BigDecimal price = resolveCatalogSalePrice(product, quote, variants);
+        return new SalePriceDetail(price, price == null ? SOURCE_NONE : SOURCE_MANUAL, null,
+            quote == null ? null : quote.getFactoryPrice());
+    }
 
     /**
      * 标准售价解析结果（含来源信息，供定价试算与审计展示使用）。

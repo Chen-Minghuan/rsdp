@@ -488,8 +488,9 @@ public class SchemeService {
         Map<String, FactoryMaster> factoryMap = batchFactoryMap(factoryCodes);
         Map<String, String> primaryImageUrlMap = batchPrimaryImageUrls(rspuIds);
 
+        var salePriceVariants = schemeSalePriceService.loadSalePriceVariants(rskuMap.values());
         List<SchemeItemResponse> itemResponses = items.stream()
-            .map(item -> buildItemResponse(item, rspuMap, rskuMap, factoryMap, primaryImageUrlMap))
+            .map(item -> buildItemResponse(item, rspuMap, rskuMap, factoryMap, primaryImageUrlMap, salePriceVariants))
             .collect(Collectors.toList());
 
         // 空间分区标签（阶段 9 画布空间分区 / 方案 A）：scheme_item.space_tag 覆盖优先，
@@ -525,7 +526,7 @@ public class SchemeService {
         // 成本口径总价仅平台员工可见；销售价合计（方式 A 响应层实时换算）全角色可见
         response.setTotalPrice(SecurityOperatorContext.isPlatformStaff() ? scheme.getTotalPrice() : null);
         response.setTotalSalePrice(
-            schemeSalePriceService.sumItemsSalePrice(allItems, rspuMap, rskuMap));
+            schemeSalePriceService.sumItemsSalePrice(allItems, rspuMap, rskuMap, salePriceVariants));
         response.setFactoryCount(scheme.getFactoryCount());
         response.setMaxLeadTimeDays(scheme.getMaxLeadTimeDays());
         response.setItemCount(scheme.getItemCount());
@@ -1103,7 +1104,8 @@ public class SchemeService {
                                                  Map<String, RspuMaster> rspuMap,
                                                  Map<String, RskuSupply> rskuMap,
                                                  Map<String, FactoryMaster> factoryMap,
-                                                 Map<String, String> primaryImageUrlMap) {
+                                                 Map<String, String> primaryImageUrlMap,
+                                                 Map<String, com.rsdp.entity.RspuVariant> salePriceVariants) {
         RspuMaster rspu = rspuMap.get(item.getRspuId());
         FactoryMaster factory = item.getFactoryCode() != null
             ? factoryMap.get(item.getFactoryCode())
@@ -1128,7 +1130,7 @@ public class SchemeService {
             response.setSubtotal(item.getFactoryPrice().multiply(BigDecimal.valueOf(quantity)));
         }
         // 标准售价全角色可见（设计师端方案明细按售价查看，与出厂价掩码互不影响）
-        response.setSalePrice(schemeSalePriceService.salePriceOf(rspu, rsku));
+        response.setSalePrice(schemeSalePriceService.salePriceOf(rspu, rsku, salePriceVariants));
         response.setLeadTimeDays(item.getLeadTimeDays());
         response.setMoq(item.getMoq());
         response.setSortOrder(item.getSortOrder());

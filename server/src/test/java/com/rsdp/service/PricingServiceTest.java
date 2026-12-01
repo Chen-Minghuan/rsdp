@@ -39,7 +39,7 @@ class PricingServiceTest {
 
     @BeforeEach
     void setUp() {
-        pricingService = new PricingService(new ConfigService(sysConfigMapper, auditLogService), pricingRuleService);
+        pricingService = new PricingService(new ConfigService(sysConfigMapper, auditLogService), pricingRuleService, org.mockito.Mockito.mock(com.rsdp.mapper.RspuVariantMapper.class));
     }
 
     private RspuMaster rspuWithRetailPrice(String retailPrice) {
