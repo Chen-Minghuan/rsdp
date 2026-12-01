@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { NAlert, NButton, NCard, NCheckbox, NEmpty, NImage, NImageGroup, NInput, NPagination, NSelect, NSpin, NTable, NTag } from 'naive-ui'
+import { NAlert, NButton, NCard, NCheckbox, NEmpty, NImage, NImageGroup, NInput, NInputNumber, NPagination, NSelect, NSpin, NTable, NTag } from 'naive-ui'
 import { decideOfficeReviewItem, getOfficeReviewBatch, listOfficeReviewBatches, listOfficeReviewMatches, officeReviewImageUrl } from '@/api/officeProductReview'
 import { listDicts } from '@/api/dict'
 import type { OfficeReviewBatch, OfficeReviewDecision, OfficeReviewItem, OfficeReviewMatch, OfficeReviewState } from '@/types/officeProductReview'
@@ -16,6 +16,7 @@ const openState = ref<'ALL' | OfficeReviewState>('ALL')
 const selected = ref<string[]>([])
 const levels = ref<{ label: string, value: string }[]>([])
 const level = ref<string | null>(null)
+const retailPrice = ref<number | null>(null)
 const linked = ref<string | null>(null)
 const reason = ref('')
 const loading = ref(false)
@@ -24,11 +25,14 @@ const saving = ref(false)
 const error = ref('')
 const notice = ref('')
 let matchRequest = 0
+const batchSource = 'Office'
 
 const labels: Record<OfficeReviewState, string> = { PENDING: '待审核', ACCEPTED: '已收入', DECLINED: '不收入', SUPERSEDED: '已有新版' }
 const filterOptions = [{ label: '全部商品', value: 'ALL' }, ...Object.entries(labels).map(([value, label]) => ({ label, value }))]
 const shown = computed(() => openState.value === 'ALL' ? items.value : items.value.filter(item => item.state === openState.value))
 const checkedItems = computed(() => items.value.filter(item => selected.value.includes(item.id) && item.state === 'PENDING'))
+const canSetRetailPrice = computed(() => current.value?.state === 'PENDING' && !current.value.managed
+  && !current.value.linkedRspuId && !matchLoading.value && matches.value.length === 0)
 const matchOptions = computed(() => matches.value.filter(item => !item.deleted && (!current.value?.linkedRspuId
   || item.rspuId === current.value.linkedRspuId)).map(item => ({
   label: [item.code, item.name, item.categoryCode].filter(Boolean).join(' · ') || item.rspuId, value: item.rspuId
@@ -93,6 +97,7 @@ function openBatch(id: string) {
 
 async function showItem(item: OfficeReviewItem | null, clearMessages = true) {
   const request = ++matchRequest
+  if (item?.id !== current.value?.id || item?.state !== 'PENDING') retailPrice.value = null
   current.value = item
   matches.value = []
   linked.value = null
@@ -138,7 +143,11 @@ async function apply(items: OfficeReviewItem[], action: 'accept' | 'decline', si
     } else if (item.linkedRspuId) {
       decision = { action: 'LINK', existingRspuId: item.linkedRspuId }
     } else {
-      decision = { action: 'CREATE', productLevel: level.value ?? undefined }
+      decision = {
+        action: 'CREATE',
+        productLevel: level.value ?? undefined,
+        retailPrice: item.id === current.value?.id && canSetRetailPrice.value ? retailPrice.value ?? undefined : undefined,
+      }
     }
     return { item, decision }
   })
@@ -171,7 +180,10 @@ async function apply(items: OfficeReviewItem[], action: 'accept' | 'decline', si
 <template>
   <div class="office-review">
     <div class="heading">
-      <div><h1>Office 商品审核</h1><p v-if="batch">{{ batch.workspaceId }} · {{ batch.actorName }} · {{ dateText(batch.createdAt) }}</p></div>
+      <div>
+        <h1>商品审核</h1>
+        <p v-if="batch">来源 {{ batchSource }} · {{ batch.workspaceId }} · {{ batch.actorName }} · {{ dateText(batch.createdAt) }}</p>
+      </div>
       <n-button v-if="batch" :disabled="saving || loading" @click="loadList()">返回审核单</n-button>
       <n-button v-else :disabled="loading" @click="loadList()">刷新</n-button>
     </div>
@@ -179,14 +191,14 @@ async function apply(items: OfficeReviewItem[], action: 'accept' | 'decline', si
     <n-alert v-if="notice" type="success">{{ notice }}</n-alert>
     <n-spin :show="loading">
       <n-card v-if="!batch">
-        <n-empty v-if="!batches.length" description="暂无 Office 上传批次" />
+        <n-empty v-if="!batches.length" description="暂无审核批次" />
         <template v-else>
           <div class="table-wrap">
             <n-table :single-line="false">
-              <thead><tr><th>工作区</th><th>录入人</th><th>上传时间</th><th>商品</th><th>待审核</th><th>已收入</th><th>不收入</th><th>操作</th></tr></thead>
+              <thead><tr><th>来源</th><th>工作区</th><th>录入人</th><th>上传时间</th><th>商品</th><th>待审核</th><th>已收入</th><th>不收入</th><th>操作</th></tr></thead>
               <tbody>
                 <tr v-for="row in batches" :key="row.id">
-                  <td>{{ row.workspaceId }}</td><td>{{ row.actorName }}</td><td>{{ dateText(row.createdAt) }}</td><td>{{ row.total }}</td>
+                  <td>{{ batchSource }}</td><td>{{ row.workspaceId }}</td><td>{{ row.actorName }}</td><td>{{ dateText(row.createdAt) }}</td><td>{{ row.total }}</td>
                   <td>{{ row.pending }}</td><td>{{ row.accepted }}</td><td>{{ row.declined }}</td>
                   <td><n-button text type="primary" @click="openBatch(row.id)">打开审核单</n-button></td>
                 </tr>
@@ -260,6 +272,11 @@ async function apply(items: OfficeReviewItem[], action: 'accept' | 'decline', si
             <template v-if="checkedItems.some(item => !item.linkedRspuId) || (current && !linked && !current.linkedRspuId)">
               <label for="office-review-level">新建商品等级</label>
               <n-select v-model:value="level" input-id="office-review-level" :disabled="saving" :options="levels" placeholder="选择产品等级" />
+            </template>
+            <template v-if="canSetRetailPrice">
+              <label for="office-review-retail-price">当前商品的公共销售价（元）</label>
+              <n-input-number v-model:value="retailPrice" input-id="office-review-retail-price" :disabled="saving"
+                :min="0.01" :max="999999999999.99" :precision="2" clearable placeholder="选填，也可入库后补" />
             </template>
             <label for="office-review-reason">审核意见</label>
             <n-input v-model:value="reason" id="office-review-reason" type="textarea" :maxlength="1000" :disabled="saving" placeholder="不收入时必填" />

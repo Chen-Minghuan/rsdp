@@ -29,7 +29,6 @@ import StatusPill from '@/components/StatusPill.vue'
 import ProductSidePanel from '@/components/product/ProductSidePanel.vue'
 import BasicInfoTab from '@/components/product/BasicInfoTab.vue'
 import VariantRskuTab from '@/components/product/VariantRskuTab.vue'
-import OfficeDisplayPrices from '@/components/product/OfficeDisplayPrices.vue'
 import RelationTab from '@/components/product/RelationTab.vue'
 import AiInsightTab from '@/components/product/AiInsightTab.vue'
 import { getProductDetail, updateProduct, patchProductSixDimTag, deleteProduct, reRecognizeProduct } from '@/api/product'
@@ -1233,11 +1232,6 @@ onBeforeRouteUpdate((to, from) => {
                   @delete-relation="handleDeleteRelation"
                   @open-product="(id: string) => router.push(`/products/${id}`)"
                 />
-              </section>
-
-              <section v-if="userStore.hasRole(ROLES.ADMIN) && canUpdateProduct" class="detail-section">
-                <h2 class="section-title">Office 展示价</h2>
-                <OfficeDisplayPrices :key="rspuId" :rspu-id="rspuId" :variants="variantList" />
               </section>
 
               <section v-if="isPlatformStaff" class="detail-section">

@@ -1,6 +1,8 @@
 package com.rsdp.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rsdp.dto.request.OfficeProductIntakeRequest;
+import com.rsdp.dto.response.RspuVariantResponse;
 import com.rsdp.entity.AsyncTask;
 import com.rsdp.entity.CategoryDict;
 import com.rsdp.entity.ImageAssets;
@@ -32,8 +34,10 @@ import org.springframework.security.core.userdetails.User;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -155,6 +159,30 @@ class ProductServiceTest {
         Field field = ProductService.class.getDeclaredField(name);
         field.setAccessible(true);
         field.set(productService, value);
+    }
+
+    @Test
+    void createsReviewedOfficeProductWithTheReviewersPublicRetailPrice() throws IOException {
+        authenticateWithRoles("admin", "ADMIN");
+        when(dictService.listByType("category")).thenReturn(categoryDicts());
+        when(dictService.listByType("factory_level")).thenReturn(List.of(createDict("factory_level", "L1", "一级")));
+        var sourceVariant = new OfficeProductIntakeRequest.Variant(UUID.randomUUID(), "标准款",
+            new OfficeProductIntakeRequest.Dimensions(new BigDecimal("1200"), new BigDecimal("600"), null, "mm"),
+            null, null, null);
+        var source = new OfficeProductIntakeRequest.Product(UUID.randomUUID(), 1, "办公桌", "DT", "A001", "D1",
+            List.of(sourceVariant), List.of());
+        var variant = new RspuVariantResponse();
+        variant.setVariantId("PUBLIC-V1");
+        when(rspuVariantService.createVariantForEntry(anyString(), any())).thenReturn(variant);
+
+        var reviewed = productService.publishOfficeProduct(source, List.of(), null, Map.of(), Map.of(),
+            "L1", new BigDecimal("1499.50"), new ProductService.ReviewedOfficeEntry("WS-1", UUID.randomUUID(), "U1", "录入人"));
+
+        var saved = ArgumentCaptor.forClass(RspuMaster.class);
+        verify(rspuMapper).insert(saved.capture());
+        assertThat(saved.getValue().getRetailPrice()).isEqualByComparingTo("1499.50");
+        assertThat(saved.getValue().getRspuId()).isEqualTo(reviewed.rspuId());
+        assertThat(reviewed.variants()).containsEntry(sourceVariant.id(), "PUBLIC-V1");
     }
 
     private List<CategoryDict> categoryDicts() {

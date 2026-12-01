@@ -25,6 +25,8 @@
 
 ### Office 工作区同款关联与授权展示价
 
+- 新版 Office 按目录权限读取可见公共商品主档的销售价。已确认的本地同款在对应工作区整件过滤。原展示价接口保留给仍使用该契约的旧版客户端。
+- `POST /api/v1/office-product-reviews/items/{itemId}/decision` 的 `CREATE` 决定支持选填 `retailPrice`。金额为正数人民币，最多十二位整数和两位小数，随新建公共主档保存。关联和资料更新沿用既有主档销售价。
 - `GET /api/v1/integrations/office-catalog-policy?workspaceId=…` 校验独立的 `X-Office-Link-Key` 和接入工作区绑定。返回 `links`（本地商品 ID、公共主档 ID 和本地到公共规格映射）及 `prices`（公共主档 ID、规格 ID 和明确授予该工作区的金额）。已确认同款的整件公共商品不返回价格。
 - `GET /api/v1/integrations/office-product-links?workspaceId=…` 使用相同授权，返回兼容的公共同款 ID 列表。
 - `GET /api/v1/office-product-reviews/display-prices/workspaces` 列出已配置的工作区。`GET /api/v1/office-product-reviews/display-prices` 通过 `workspaceId` 和 `rspuId` 查询授权记录。

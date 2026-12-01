@@ -13,6 +13,7 @@ import com.rsdp.service.OfficeProductReviewService;
 import com.rsdp.service.OfficeCatalogPolicyService;
 import com.rsdp.exception.BusinessException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -193,7 +194,7 @@ public class OfficeProductReviewController {
     @PostMapping("/office-product-reviews/items/{itemId}/decision")
     @PreAuthorize(REVIEWER)
     public Result<OfficeProductReviewResponse.Result> decide(@PathVariable UUID itemId,
-            @RequestBody OfficeProductReviewDecision decision) throws IOException {
+            @Valid @RequestBody OfficeProductReviewDecision decision) throws IOException {
         return Result.ok(reviews.decide(itemId, decision));
     }
 }

@@ -48,6 +48,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -357,7 +358,7 @@ public class ProductService {
     /** 在审核事务内建档或更新 Office 来源商品，正式产品的上下架状态独立维护。 */
     Published publishOfficeProduct(Product product, List<Image> images, String existingRspuId,
                                   Map<UUID, String> priorVariants, Map<UUID, String> priorImages,
-                                  String productLevel, ReviewedOfficeEntry officeEntry) throws IOException {
+                                  String productLevel, BigDecimal retailPrice, ReviewedOfficeEntry officeEntry) throws IOException {
         if (!SecurityOperatorContext.isPlatformStaff()) throw new BusinessException("仅平台审核员可发布");
         validateCategoryCode(product.categoryCode());
         String rspuId;
@@ -368,7 +369,7 @@ public class ProductService {
             }
             RspuMaster created = insertRspuForEntry(product.categoryCode(), "TBD", null, null, null, null,
                 null, level, null, null, product.name(), product.factoryModel(), product.factoryCode(),
-                null, null, "OFFICE_REVIEW", officeEntry);
+                null, retailPrice, "OFFICE_REVIEW", officeEntry);
             assignRspuCode(created);
             rspuId = created.getRspuId();
         } else {

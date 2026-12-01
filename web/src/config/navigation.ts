@@ -117,7 +117,7 @@ export const navGroups: NavGroup[] = [
       },
       {
         key: 'office-product-review',
-        label: 'Office 商品审核',
+        label: '商品审核',
         path: '/products/office-reviews',
         permission: PERMISSIONS.PRODUCT_CREATE,
         roles: [ROLES.ADMIN, ROLES.EDITOR]

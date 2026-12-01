@@ -52,6 +52,7 @@ export interface OfficeReviewMatch {
 export interface OfficeReviewDecision {
   action: 'CREATE' | 'UPDATE' | 'LINK' | 'DECLINE'
   productLevel?: string
+  retailPrice?: number
   existingRspuId?: string
   reason?: string
 }

@@ -177,6 +177,9 @@ public class OfficeProductReviewService {
     public Result decide(UUID itemId, OfficeProductReviewDecision decision) throws IOException {
         if (decision == null || !Set.of("CREATE", "UPDATE", "LINK", "DECLINE").contains(
                 Objects.toString(decision.action(), ""))) throw new BusinessException("请选择审核操作");
+        if (decision.retailPrice() != null && !"CREATE".equals(decision.action())) {
+            throw new BusinessException("仅新建公共商品时可在审核中填写公共销售价");
+        }
         ReviewRow initial = find(itemId);
         lock("office-review:" + initial.workspace());
         ReviewRow current = find(itemId);
@@ -236,7 +239,7 @@ public class OfficeProductReviewService {
         if (product.images().isEmpty()) throw new BusinessException("收入公共库前需要商品主图");
         var files = product.images().stream().map(ref -> image(item.id(), ref.id())).toList();
         return products.publishOfficeProduct(product, files, create ? null : linked, row.variants(), row.images(),
-            decision.productLevel(), row.entry());
+            decision.productLevel(), decision.retailPrice(), row.entry());
     }
 
     private List<Match> matches(Product product) {
