@@ -68,11 +68,15 @@ export function refreshSixDimSchema(schema: SixDimSchema): void {
   schemaCache.value = { ...schemaCache.value, [schema.categoryCode.toUpperCase()]: schema }
 }
 
-/**
- * 格式化六维标签值用于展示：去掉品类前缀码（如 SF-一字型 → 一字型），
- * 无值时显示 '-'。字典码与中文名同形（dict_name = 码后缀），直接剥前缀即可。
- */
-export function formatSixDimValue(value?: string): string {
-  if (!value || !value.trim()) return '-'
-  return value.trim().replace(/^[A-Z]{2}-/, '')
+
+/** Reads a canonical array or a scalar left in a cached response. */
+export function sixDimValues(value?: string | string[] | null): string[] {
+  if (!value) return []
+  return Array.isArray(value) ? value : [value]
+}
+
+export function formatSixDimValue(value?: string | string[] | null): string {
+  return sixDimValues(value)
+    .map(tag => tag.trim().replace(/^[A-Z]{2}-/, ''))
+    .filter(Boolean).join('、') || '-'
 }

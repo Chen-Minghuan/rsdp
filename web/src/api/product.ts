@@ -311,7 +311,7 @@ export async function updateProduct(rspuId: string, request: ProductUpdateReques
  * @param dimKey 维度键（A/B/C/D/E/F）
  * @param value  维度值；null 表示清除该维度
  */
-export async function patchProductSixDimTag(rspuId: string, dimKey: string, value: string | null): Promise<void> {
+export async function patchProductSixDimTag(rspuId: string, dimKey: string, value: string[]): Promise<void> {
   await apiClient.patch<ApiResult<void>>(`/v1/products/${rspuId}/six-dim-tags`, { dimKey, value })
 }
 

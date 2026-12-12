@@ -34,6 +34,7 @@ export interface ProductEntryResult {
  */
 export interface TaskItem {
   taskId: string
+  categoryCode?: string
   rspuId: string
   fileName: string
   imageIds: string[]

@@ -16,6 +16,7 @@ import {
   useMessage
 } from 'naive-ui'
 import type { UploadFileInfo, FormRules } from 'naive-ui'
+import SixDimFields from '@/components/product/SixDimFields.vue'
 import { manualEntry } from '@/api/product'
 import { listDicts } from '@/api/dict'
 import type { DictItem } from '@/types/dict'
@@ -44,6 +45,8 @@ const fileList = ref<UploadFileInfo[]>([])
 const form = ref({
   // RSPU
   categoryCode: null as string | null,
+  productTypeCode: "",
+  sixDimTags: {} as Record<string, string[]>,
   positioningLabel: null as string | null,
   productName: '',
   colorPrimaryName: null as string | null,
@@ -198,6 +201,8 @@ async function handleSubmit() {
 
   const request = {
     categoryCode: form.value.categoryCode!,
+    productTypeCode: form.value.productTypeCode || undefined,
+    sixDimTags: form.value.sixDimTags,
     positioningLabel: form.value.positioningLabel!,
     productName: form.value.productName || undefined,
     colorPrimaryName: form.value.colorPrimaryName || undefined,
@@ -239,6 +244,8 @@ async function handleSubmit() {
 function resetForm() {
   form.value = {
     categoryCode: null,
+    productTypeCode: "",
+    sixDimTags: {},
     positioningLabel: null,
     productName: '',
     colorPrimaryName: null,
@@ -301,6 +308,7 @@ function viewCreatedProduct() {
         <n-form-item label="品类" path="categoryCode">
           <n-select
             v-model:value="form.categoryCode"
+            @update:value="() => { form.productTypeCode = ''; form.sixDimTags = {} }"
             :options="categoryOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
             placeholder="请选择品类"
             clearable
@@ -324,6 +332,15 @@ function viewCreatedProduct() {
           <n-input v-model:value="form.colorPrimaryName" placeholder="如：深咖色" />
         </n-form-item>
 
+        <n-form-item v-if="form.categoryCode" label="六维标签">
+          <SixDimFields
+            :category-code="form.categoryCode"
+            v-model:product-type-code="form.productTypeCode"
+            v-model="form.sixDimTags"
+            :disabled="submitting"
+            with-product-type
+          />
+        </n-form-item>
         <n-form-item label="材质标签">
           <n-select
             v-model:value="form.materialTags"

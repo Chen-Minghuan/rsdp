@@ -5,7 +5,8 @@ import ImageMagnifier from '@/components/ImageMagnifier.vue'
 import type { ProductDetail } from '@/types/product'
 import type { DictItem } from '@/types/dict'
 import { IMAGE_FALLBACK_SRC } from '@/utils/constants'
-import { getSixDimSchema, formatSixDimValue } from '@/utils/sixDimLabels'
+import { getSixDimSchema, formatSixDimValue, sixDimValues } from '@/utils/sixDimLabels'
+import { useSixDimDictionaries } from '@/composables/useSixDimCatalog'
 
 /**
  * 产品详情左侧栏：图廊（主图 + 缩略图切换）+ 产品身份卡 + 折叠的编码与系统信息。
@@ -84,17 +85,24 @@ const tagRows = computed(() => {
   return rows.filter(r => r.names.length > 0)
 })
 
-/** 六维标签 chip（仅展示有值的维度；E 维与材质标签同源，不重复展示）。 */
+const { dicts } = useSixDimDictionaries()
+/** 按维度查当前词名，停用或未收录的旧码仍显示原始文字。 */
 const sixDimChips = computed(() => {
   const tags = rspu.value.sixDimTags
   if (!tags) return []
   const schema = getSixDimSchema(rspu.value.categoryCode)
   return Object.keys(schema.dims)
-    .filter(key => key !== 'E' && tags[key])
+      .filter(key => sixDimValues(tags[key]).length)
     .map(key => ({
       key,
       label: schema.dims[key]?.label ?? `维度 ${key}`,
-      text: formatSixDimValue(tags[key])
+      text: key === 'E' ? sixDimValues(tags[key]).map(value => {
+        if (value.startsWith('material:')) return resolveDictName(props.materialOptions, value.slice('material:'.length))
+        if (value.startsWith('fabric:')) return resolveDictName(props.fabricOptions, value.slice('fabric:'.length))
+        return value
+      }).join('、') : sixDimValues(tags[key]).map(value =>
+        dicts.value[key]?.find(item => item.dictCode === value)?.dictName ?? formatSixDimValue(value)
+      ).join('、')
     }))
 })
 

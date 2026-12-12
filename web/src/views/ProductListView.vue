@@ -41,6 +41,8 @@ import { addFavorite, checkFavorites, listFavoriteFolders } from '@/api/favorite
 import { updateMyPreferences } from '@/api/auth'
 import { listDicts } from '@/api/dict'
 import { getSixDimSchema } from '@/utils/sixDimLabels'
+import { matchSixDimOption } from '@/utils/sixDimDictionary'
+import { SIX_DIM_KEYS, useSixDimCatalog } from '@/composables/useSixDimCatalog'
 import { useUserStore } from '@/stores/user'
 import { useSelectionStore, describeAddManyResult, MAX_SELECTION_ITEMS } from '@/stores/selection'
 import { useProductListQueryStore } from '@/stores/productListQuery'
@@ -50,7 +52,6 @@ import BatchSalePriceModal from '@/components/product/BatchSalePriceModal.vue'
 import { useRequestAbort } from '@/composables/useRequestAbort'
 import type { ProductSort, ProductSummary, SpuStatusCounts, SpuStatusTab } from '@/types/product'
 import { entryActorLabel, hasVerifiedFactoryOwner, sourceLabel, sourceOptions } from '@/utils/catalogSource'
-import type { DictItem } from '@/types/dict'
 import dayjs from 'dayjs'
 
 const router = useRouter()
@@ -69,7 +70,7 @@ const {
   keyword, imageSearchId, supplierCode, rspuCode,
   categoryCode, productLevel, styleCode, sceneCode, materialTag,
   createdRange, priceMin, priceMax, hasPrimaryImage, pendingClassification, sort,
-  dimA, dimB, dimC, dimD, dimF,
+  dimA, dimB, dimC, dimD, dimE, dimF, sixDimMatch, productTypeCode,
   statusTab, filtersExpanded
 } = storeToRefs(listQueryStore)
 
@@ -103,26 +104,17 @@ function toTriBool(value: string | null): boolean | undefined {
 }
 
 // ---------- 六维形态特征筛选（A/B/C/D/F，E 维不枚举不参与筛选） ----------
-const sixDimFilterKeys = ['A', 'B', 'C', 'D', 'F'] as const
-const sixDimRefs: Record<(typeof sixDimFilterKeys)[number], typeof dimA> = { A: dimA, B: dimB, C: dimC, D: dimD, F: dimF }
-/** 原始六维字典（一次拉全，按已选品类的 parentCode 过滤） */
-const sixDimDicts = ref<Record<string, DictItem[]>>({ A: [], B: [], C: [], D: [], F: [] })
+const sixDimFilterKeys = SIX_DIM_KEYS
+const sixDimRefs = { A: dimA, B: dimB, C: dimC, D: dimD, E: dimE, F: dimF }
+const { options: sixDimOptions, types: secondaryTypes, loading: sixDimLoading, error: sixDimError } = useSixDimCatalog(categoryCode)
 const sixDimSchema = computed(() => getSixDimSchema(categoryCode.value ?? undefined))
-/** 品类未选时六维筛选不可用 */
-const sixDimDisabled = computed(() => !categoryCode.value)
-
-function sixDimOptions(dimKey: string): { label: string; value: string }[] {
-  const category = categoryCode.value?.toUpperCase()
-  if (!category) return []
-  return (sixDimDicts.value[dimKey] || [])
-    .filter(d => d.parentCode?.toUpperCase() === category)
-    .map(d => ({ label: d.dictName, value: d.dictCode }))
-}
+const sixDimDisabled = computed(() => !categoryCode.value || sixDimLoading.value || !!sixDimError.value)
 
 /** 切换品类后，原有六维筛选值属于旧品类枚举，全部清空。 */
 watch(categoryCode, () => {
+  productTypeCode.value = null
   sixDimFilterKeys.forEach(k => {
-    sixDimRefs[k].value = null
+    sixDimRefs[k].value = []
   })
 })
 
@@ -145,11 +137,13 @@ const activeAdvancedCount = computed(
       hasPrimaryImage.value,
       priceMin.value,
       priceMax.value,
-      dimA.value,
-      dimB.value,
-      dimC.value,
-      dimD.value,
-      dimF.value
+      dimA.value.length || undefined,
+      dimB.value.length || undefined,
+      dimC.value.length || undefined,
+      dimD.value.length || undefined,
+      productTypeCode.value,
+      dimE.value.length || undefined,
+      dimF.value.length || undefined
     ].filter(v => v != null && v !== '').length
 )
 
@@ -316,11 +310,14 @@ function buildParams(includeTab: boolean): import('@/types/product').ProductList
     priceMin: priceMin.value ?? undefined,
     priceMax: priceMax.value ?? undefined,
     sort: sort.value === 'newest' ? undefined : sort.value,
-    dimA: dimA.value || undefined,
-    dimB: dimB.value || undefined,
-    dimC: dimC.value || undefined,
-    dimD: dimD.value || undefined,
-    dimF: dimF.value || undefined,
+    dimA: dimA.value.join(",") || undefined,
+    dimB: dimB.value.join(",") || undefined,
+    dimC: dimC.value.join(",") || undefined,
+    dimD: dimD.value.join(",") || undefined,
+    productTypeCode: productTypeCode.value || undefined,
+    dimE: dimE.value.join(",") || undefined,
+    dimF: dimF.value.join(",") || undefined,
+    sixDimMatch: sixDimMatch.value,
     hasPrimaryImage: toTriBool(hasPrimaryImage.value),
     pendingClassification: pendingClassification.value || undefined,
     statusTab: includeTab ? statusTab.value : undefined
@@ -951,25 +948,19 @@ function handleBatchAddToBasket() {
 // ---------- 字典 ----------
 async function loadDicts() {
   try {
-    const [categoryDicts, levelDicts, styleDicts, sceneDicts, materialDicts, dimADicts, dimBDicts, dimCDicts, dimDDicts, dimFDicts] =
+    const [categoryDicts, levelDicts, styleDicts, sceneDicts, materialDicts] =
       await Promise.all([
         listDicts('category', { signal }),
         listDicts('factory_level', { signal }),
         listDicts('style', { signal }),
         listDicts('scene', { signal }),
-        listDicts('material', { signal }),
-        listDicts('six_dim_A', { signal }),
-        listDicts('six_dim_B', { signal }),
-        listDicts('six_dim_C', { signal }),
-        listDicts('six_dim_D', { signal }),
-        listDicts('six_dim_F', { signal })
+        listDicts('material', { signal })
       ])
     categoryOptions.value = categoryDicts.map(d => ({ label: d.dictName, value: d.dictCode }))
     levelOptions.value = levelDicts.map(d => ({ label: d.dictName, value: d.dictCode }))
     styleOptions.value = styleDicts.map(d => ({ label: d.dictName, value: d.dictCode }))
     sceneOptions.value = sceneDicts.map(d => ({ label: d.dictName, value: d.dictCode }))
     materialOptions.value = materialDicts.map(d => ({ label: d.dictName, value: d.dictCode }))
-    sixDimDicts.value = { A: dimADicts, B: dimBDicts, C: dimCDicts, D: dimDDicts, F: dimFDicts }
   } catch (e) {
     console.error('加载字典失败', e)
   }
@@ -1097,7 +1088,7 @@ onMounted(async () => {
 })
 
 // 下拉类筛选变化即刷新（文本输入与日期范围由「搜索」按钮触发）
-watch([sourceChannel, categoryCode, productLevel, styleCode, sceneCode, materialTag, hasPrimaryImage, pendingClassification, dimA, dimB, dimC, dimD, dimF, factoryCode, sort], () => {
+watch([sourceChannel, categoryCode, productTypeCode, productLevel, styleCode, sceneCode, materialTag, hasPrimaryImage, pendingClassification, dimA, dimB, dimC, dimD, dimE, dimF, sixDimMatch, factoryCode, sort], () => {
   page.value = 1
   refreshAll()
 })
@@ -1170,11 +1161,29 @@ watch([sourceChannel, categoryCode, productLevel, styleCode, sceneCode, material
             <n-select
               :value="sixDimRefs[dimKey].value"
               :options="sixDimOptions(dimKey)"
-              :placeholder="sixDimDisabled ? '请先选择商品分类' : '请选择'"
+              :filter="matchSixDimOption"
+              :loading="sixDimLoading"
+              :placeholder="!categoryCode ? '请先选择商品分类' : sixDimError || '请选择'"
               :disabled="sixDimDisabled"
               clearable
               filterable
-              @update:value="(v: string | null) => (sixDimRefs[dimKey].value = v)"
+              multiple
+              @update:value="(v: string[]) => (sixDimRefs[dimKey].value = v)"
+            />
+          </n-form-item-gi>
+          <n-form-item-gi v-if="secondaryTypes.length" label="二级产品类型">
+            <n-select
+              v-model:value="productTypeCode"
+              :options="secondaryTypes.map(type => ({ label: type.name, value: type.code, aliases: type.aliases }))"
+              :filter="matchSixDimOption"
+              filterable
+              clearable
+            />
+          </n-form-item-gi>
+          <n-form-item-gi v-if="categoryCode" label="六维匹配">
+            <n-select
+              v-model:value="sixDimMatch"
+              :options="[{ label: '同维全部满足', value: 'all' }, { label: '同维任一满足', value: 'any' }]"
             />
           </n-form-item-gi>
           <!-- 价格区间筛选（平台员工按最低出厂价、其他角色按零售参考价，后端自动区分），由「搜索」按钮触发 -->

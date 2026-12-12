@@ -31,7 +31,7 @@ import BasicInfoTab from '@/components/product/BasicInfoTab.vue'
 import VariantRskuTab from '@/components/product/VariantRskuTab.vue'
 import RelationTab from '@/components/product/RelationTab.vue'
 import AiInsightTab from '@/components/product/AiInsightTab.vue'
-import { getProductDetail, updateProduct, patchProductSixDimTag, deleteProduct, reRecognizeProduct } from '@/api/product'
+import { getProductDetail, updateProduct, deleteProduct, reRecognizeProduct } from '@/api/product'
 import { addFavorite, checkFavorites, listFavoriteFolders } from '@/api/favorite'
 import { listRskuByRspu, createRsku, deleteRsku, batchCreateRskus } from '@/api/rsku'
 import { listVariantsByRspu, createVariant } from '@/api/variant'
@@ -41,7 +41,9 @@ import { listDicts, createDict } from '@/api/dict'
 import { createRelation, deleteRelation } from '@/api/relation'
 import { useUserStore } from '@/stores/user'
 import { PERMISSIONS, ROLES } from '@/utils/constants'
-import { getSixDimSchema } from '@/utils/sixDimLabels'
+import SixDimFields from '@/components/product/SixDimFields.vue'
+import { sixDimValues } from '@/utils/sixDimLabels'
+import { SIX_DIM_KEYS } from '@/composables/useSixDimCatalog'
 import type { ProductDetail, ProductSummary, ProductUpdateRequest } from '@/types/product'
 import { entryActorLabel, hasVerifiedFactoryOwner, sourceLabel } from '@/utils/catalogSource'
 import type { DictItem } from '@/types/dict'
@@ -333,23 +335,6 @@ const fabricOptions = ref<DictItem[]>([])
 const styleOptions = ref<DictItem[]>([])
 const sceneOptions = ref<DictItem[]>([])
 
-// ---------- 六维标签结构化编辑 ----------
-/** 六维维度键（E 维表面材质与材质标签同源，在状态中保留以便保存时不丢失，但不在编辑区展示）。 */
-const sixDimEditKeys = ['A', 'B', 'C', 'D', 'E', 'F'] as const
-/** 编辑区展示的维度（不含 E，E 由材质标签字段维护）。 */
-const sixDimEditDisplayKeys = sixDimEditKeys.filter(k => k !== 'E')
-/** 六维字典（一次拉全，按当前产品品类的 parentCode 过滤）。 */
-const sixDimDicts = ref<Record<string, DictItem[]>>({ A: [], B: [], C: [], D: [], F: [] })
-const editSixDimSchema = computed(() => getSixDimSchema(detail.value?.rspu.categoryCode))
-
-/** 某维度的下拉选项：字典枚举按品类过滤，label 展示中文名、value 为带前缀字典码。 */
-function sixDimEditOptions(dimKey: string): { label: string; value: string }[] {
-  const category = detail.value?.rspu.categoryCode?.toUpperCase()
-  if (!category) return []
-  return (sixDimDicts.value[dimKey] || [])
-    .filter(d => d.parentCode?.toUpperCase() === category)
-    .map(d => ({ label: d.dictName, value: d.dictCode }))
-}
 const productLevelOptions = ref<DictItem[]>([])
 const priceBandOptions = ref<DictItem[]>([
   { dictCode: 'low', dictName: '低', sortOrder: 1 },
@@ -377,13 +362,13 @@ const relationTypeOptions = ref<{ label: string; value: string }[]>([
 
 interface ProductEditForm extends ProductUpdateRequest {
   /** 六维标签编辑态（维度键 → 字典码或自由文本，null 表示未设置） */
-  sixDimTagsEdit?: Record<string, string | null>
+  sixDimTagsEdit: Record<string, string[]>
   keySpecsJson?: string
 }
 
 const showEditModal = ref(false)
 const submittingEdit = ref(false)
-const editForm = ref<ProductEditForm>({})
+const editForm = ref<ProductEditForm>({ sixDimTagsEdit: {} })
 
 const showDictCreateModal = ref(false)
 const submittingDictCreate = ref(false)
@@ -559,7 +544,7 @@ async function loadFactories() {
 
 async function loadDicts() {
   try {
-    const [quoteConfidence, sizes, colors, materials, fabrics, styles, scenes, levels, dimA, dimB, dimC, dimD, dimF] =
+    const [quoteConfidence, sizes, colors, materials, fabrics, styles, scenes, levels] =
       await Promise.all([
         listDicts('quote_confidence', { signal }),
         listDicts('size', { signal }),
@@ -568,12 +553,7 @@ async function loadDicts() {
         listDicts('fabric', { signal }),
         listDicts('style', { signal }),
         listDicts('scene', { signal }),
-        listDicts('factory_level', { signal }),
-        listDicts('six_dim_A', { signal }),
-        listDicts('six_dim_B', { signal }),
-        listDicts('six_dim_C', { signal }),
-        listDicts('six_dim_D', { signal }),
-        listDicts('six_dim_F', { signal })
+        listDicts('factory_level', { signal })
       ])
     quoteConfidenceOptions.value = quoteConfidence
     sizeOptions.value = sizes
@@ -583,7 +563,6 @@ async function loadDicts() {
     styleOptions.value = styles
     sceneOptions.value = scenes
     productLevelOptions.value = levels
-    sixDimDicts.value = { A: dimA, B: dimB, C: dimC, D: dimD, F: dimF }
   } catch (e) {
     console.error('加载字典失败', e)
   }
@@ -705,7 +684,8 @@ function openEditModal() {
     retailPrice: r.retailPrice,
     productLevel: r.productLevel,
     warrantyYears: r.warrantyYears,
-    sixDimTagsEdit: Object.fromEntries(sixDimEditKeys.map(k => [k, r.sixDimTags?.[k] ?? null])),
+    productTypeCode: r.productTypeCode ?? "",
+    sixDimTagsEdit: Object.fromEntries(SIX_DIM_KEYS.map(key => [key, sixDimValues(r.sixDimTags?.[key])])),
     keySpecsJson: r.keySpecs ? JSON.stringify(r.keySpecs, null, 2) : '{}'
   }
   showEditModal.value = true
@@ -717,17 +697,10 @@ async function handleUpdateProduct() {
     return
   }
 
-  // 六维标签不再随整对象 PUT 读-改-写：逐维度 diff，变更的维度走单字段 PATCH（串行提交）
   const originalSixDim = detail.value?.rspu.sixDimTags ?? {}
-  const sixDimPatches: { dimKey: string; value: string | null }[] = []
-  sixDimEditKeys.forEach(k => {
-    const raw = editForm.value.sixDimTagsEdit?.[k]
-    const next = raw && raw.trim() ? raw.trim() : null
-    const prev = originalSixDim[k] ?? null
-    if (next !== prev) {
-      sixDimPatches.push({ dimKey: k, value: next })
-    }
-  })
+  const sixDimTagChanges = Object.fromEntries(SIX_DIM_KEYS
+    .map(key => [key, sixDimValues(editForm.value.sixDimTagsEdit[key])] as const)
+    .filter(([key, values]) => JSON.stringify(values) !== JSON.stringify(sixDimValues(originalSixDim[key]))))
   let keySpecs: Record<string, string> | undefined
 
   try {
@@ -753,7 +726,10 @@ async function handleUpdateProduct() {
     retailPrice: isPlatformStaff.value ? editForm.value.retailPrice ?? undefined : undefined,
     productLevel: editForm.value.productLevel,
     warrantyYears: editForm.value.warrantyYears,
-    keySpecs
+    keySpecs,
+    productTypeCode: editForm.value.productTypeCode !== (detail.value?.rspu.productTypeCode ?? "")
+      ? editForm.value.productTypeCode : undefined,
+    sixDimTagChanges: Object.keys(sixDimTagChanges).length ? sixDimTagChanges : undefined
   }
 
   submittingEdit.value = true
@@ -762,10 +738,6 @@ async function handleUpdateProduct() {
 
   try {
     await updateProduct(rspuId.value, request)
-    // 六维变更串行 PATCH（避免并发写同一 JSONB 列）
-    for (const patch of sixDimPatches) {
-      await patchProductSixDimTag(rspuId.value, patch.dimKey, patch.value)
-    }
     successMessage.value = '产品元数据已更新'
     showEditModal.value = false
     await loadDetail()
@@ -1701,19 +1673,13 @@ onBeforeRouteUpdate((to, from) => {
           <n-input-number v-model:value="editForm.warrantyYears" :min="0" placeholder="保修年限" />
         </n-form-item>
         <n-form-item label="六维标签">
-          <div class="six-dim-edit-grid">
-            <div v-for="dimKey in sixDimEditDisplayKeys" :key="dimKey" class="six-dim-edit-item">
-              <span class="six-dim-edit-label">{{ editSixDimSchema.dims[dimKey]?.label ?? `维度 ${dimKey}` }}</span>
-              <n-select
-                :value="editForm.sixDimTagsEdit?.[dimKey] ?? null"
-                :options="sixDimEditOptions(dimKey)"
-                placeholder="请选择"
-                clearable
-                filterable
-                @update:value="(v: string | null) => { if (editForm.sixDimTagsEdit) editForm.sixDimTagsEdit[dimKey] = v }"
-              />
-            </div>
-          </div>
+          <SixDimFields
+            :category-code="detail?.rspu.categoryCode"
+            v-model:product-type-code="editForm.productTypeCode"
+            v-model="editForm.sixDimTagsEdit"
+            :disabled="submittingEdit"
+            with-product-type
+          />
         </n-form-item>
         <n-form-item label="关键规格">
           <n-input

@@ -34,11 +34,14 @@ export const useProductListQueryStore = defineStore('productListQuery', () => {
   const sort = ref<ProductSort>('newest')
 
   // ---------- 六维形态特征筛选（A/B/C/D/F） ----------
-  const dimA = ref<string | null>(null)
-  const dimB = ref<string | null>(null)
-  const dimC = ref<string | null>(null)
-  const dimD = ref<string | null>(null)
-  const dimF = ref<string | null>(null)
+  const dimA = ref<string[]>([])
+  const dimB = ref<string[]>([])
+  const dimC = ref<string[]>([])
+  const dimD = ref<string[]>([])
+  const productTypeCode = ref<string | null>(null)
+  const dimE = ref<string[]>([])
+  const sixDimMatch = ref<"all" | "any">("all")
+  const dimF = ref<string[]>([])
 
   // ---------- 状态页签与筛选区展开态 ----------
   const statusTab = ref<SpuStatusTab>('onSale')
@@ -62,11 +65,14 @@ export const useProductListQueryStore = defineStore('productListQuery', () => {
     hasPrimaryImage.value = null
     pendingClassification.value = false
     sort.value = 'newest'
-    dimA.value = null
-    dimB.value = null
-    dimC.value = null
-    dimD.value = null
-    dimF.value = null
+    dimA.value = []
+    dimB.value = []
+    dimC.value = []
+    dimD.value = []
+    dimE.value = []
+    productTypeCode.value = null
+    dimF.value = []
+    sixDimMatch.value = "all"
   }
 
   return {
@@ -74,7 +80,7 @@ export const useProductListQueryStore = defineStore('productListQuery', () => {
     keyword, imageSearchId, supplierCode, rspuCode,
     categoryCode, productLevel, styleCode, sceneCode, materialTag,
     createdRange, priceMin, priceMax, hasPrimaryImage, pendingClassification, sort,
-    dimA, dimB, dimC, dimD, dimF,
+    dimA, dimB, dimC, dimD, dimE, dimF, sixDimMatch, productTypeCode,
     statusTab, filtersExpanded,
     reset
   }

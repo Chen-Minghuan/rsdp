@@ -78,6 +78,9 @@ export interface ProductListParams {
   dimB?: string
   dimC?: string
   dimD?: string
+  dimE?: string
+  productTypeCode?: string
+  sixDimMatch?: "any" | "all"
   dimF?: string
   /** 状态页签 */
   statusTab?: SpuStatusTab
@@ -253,7 +256,8 @@ export interface ProductDetail {
     productName?: string
     /** 长文本描述原文（材质解析/功能配置/配置说明等） */
     description?: string
-    sixDimTags: Record<string, string>
+    sixDimTags: Record<string, string[]>
+    productTypeCode?: string
     colorPrimaryName: string
     colorPrimaryHsv: number[]
     /** 辅色名 */
@@ -360,7 +364,9 @@ export interface ProductUpdateRequest {
   /** 面料标签字典码数组（字典类型 fabric） */
   fabricTags?: string[]
   sceneTags?: string[]
-  sixDimTags?: Record<string, string>
+  sixDimTags?: Record<string, string[]>
+  sixDimTagChanges?: Record<string, string[]>
+  productTypeCode?: string
   referencePriceBand?: string
   /** 零售参考价/销售价（必须大于 0；未传则不更新） */
   retailPrice?: number

@@ -31,6 +31,7 @@ import { useUserStore } from '@/stores/user'
 import type { TaskItem } from '@/types/task'
 import type { DictItem } from '@/types/dict'
 import type { OcrResult } from '@/types/product'
+import SixDimFields from '@/components/product/SixDimFields.vue'
 import { getSixDimSchema } from '@/utils/sixDimLabels'
 
 const router = useRouter()
@@ -52,48 +53,26 @@ const uploading = ref(false)
 const errorMessage = ref('')
 const categoryCode = ref<string | null>(null)
 const categoryOptions = ref<DictItem[]>([])
-const currentSixDimSchema = computed(() => getSixDimSchema(categoryCode.value ?? undefined))
 
-// ---------- 六维标签即时修正 ----------
-/** 六维维度键（E 维表面材质与材质标签同源，不在修正区展示）。 */
-const sixDimEditKeys = ['A', 'B', 'C', 'D', 'E', 'F'] as const
-/** 修正区展示的维度（不含 E，E 随材质标签展示）。 */
-const sixDimEditDisplayKeys = sixDimEditKeys.filter(k => k !== 'E')
-/** 六维字典（一次拉全，按已选品类的 parentCode 过滤）。 */
-const sixDimDicts = ref<Record<string, DictItem[]>>({ A: [], B: [], C: [], D: [], F: [] })
-/** 按任务 ID 标记六维修正保存中。 */
 const sixDimSaving = ref<Record<string, boolean>>({})
 
-/** 某维度的下拉选项：字典枚举按品类过滤，label 展示中文名、value 为带前缀字典码。 */
-function sixDimOptions(dimKey: string): { label: string; value: string }[] {
-  const category = categoryCode.value?.toUpperCase()
-  if (!category) return []
-  return (sixDimDicts.value[dimKey] || [])
-    .filter(d => d.parentCode?.toUpperCase() === category)
-    .map(d => ({ label: d.dictName, value: d.dictCode }))
+function taskCategory(task: TaskItem): string | null {
+  return typeof task.result.categoryCode === 'string' ? task.result.categoryCode : (task.categoryCode ?? categoryCode.value)
 }
 
-/** 读取任务识别结果中某维度的当前值。 */
-function sixDimValue(task: TaskItem, dimKey: string): string | null {
-  const tags = task.result.sixDimTags as Record<string, string> | undefined
-  return tags?.[dimKey] ?? null
+function taskTags(task: TaskItem): Record<string, string | string[]> {
+  return (task.result.sixDimTags as Record<string, string | string[]> | undefined) ?? {}
 }
 
-/** 修正某维度值：走单维度 PATCH（服务端只改目标 key），成功后同步本地任务结果。 */
-async function handleSixDimChange(task: TaskItem, dimKey: string, value: string | null) {
-  const nextValue = value && value.trim() ? value.trim() : null
+async function handleSixDimChange(task: TaskItem, dimKey: string, values: string[]) {
+  if (sixDimSaving.value[task.taskId]) return
   sixDimSaving.value[task.taskId] = true
   try {
-    await patchProductSixDimTag(task.rspuId, dimKey, nextValue)
-    const tags: Record<string, string> = { ...((task.result.sixDimTags as Record<string, string>) || {}) }
-    if (nextValue) {
-      tags[dimKey] = nextValue
-    } else {
-      delete tags[dimKey]
-    }
-    task.result.sixDimTags = tags
+    await patchProductSixDimTag(task.rspuId, dimKey, values)
+    task.result.sixDimTags = { ...taskTags(task), [dimKey]: values }
     saveTasks()
-    message.success(`已修正「${currentSixDimSchema.value.dims[dimKey]?.label ?? `维度 ${dimKey}`}」`)
+    const label = getSixDimSchema(taskCategory(task) ?? undefined).dims[dimKey]?.label ?? dimKey
+    message.success('已修正「' + label + '」')
   } catch (e) {
     message.error(e instanceof Error ? e.message : '六维标签修正失败')
   } finally {
@@ -178,6 +157,7 @@ async function handleSplitSubmit() {
       taskList.value.unshift({
         taskId: result.taskId,
         rspuId: result.rspuId,
+        categoryCode: chosen[(result.region ?? i + 1) - 1]?.categoryCode ?? undefined,
         fileName: `拆分区域 ${result.region ?? i + 1}：${chosen[(result.region ?? i + 1) - 1]?.productName || '未命名'}`,
         imageIds: result.imageIds,
         status: 'pending',
@@ -276,16 +256,7 @@ function clearStoredTasks() {
 
 async function loadCategoryDicts() {
   try {
-    const [categories, dimA, dimB, dimC, dimD, dimF] = await Promise.all([
-      listDicts('category'),
-      listDicts('six_dim_A'),
-      listDicts('six_dim_B'),
-      listDicts('six_dim_C'),
-      listDicts('six_dim_D'),
-      listDicts('six_dim_F')
-    ])
-    categoryOptions.value = categories
-    sixDimDicts.value = { A: dimA, B: dimB, C: dimC, D: dimD, F: dimF }
+    categoryOptions.value = await listDicts('category')
   } catch (e) {
     console.error('加载品类字典失败', e)
   }
@@ -382,6 +353,7 @@ async function doUpload(force: boolean) {
   const newTask: TaskItem = {
     taskId: result.taskId,
     rspuId: result.rspuId,
+    categoryCode: categoryCode.value ?? undefined,
     fileName: files.length === 1 ? files[0].name : `${files[0].name} 等 ${files.length} 张`,
     imageIds: result.imageIds,
     status: 'pending',
@@ -640,26 +612,13 @@ function formatPrice(ocr?: OcrResult): string {
                   {{ Array.isArray(task.result.sceneTags) ? task.result.sceneTags.join('、') : '-' }}
                 </n-descriptions-item>
                 <n-descriptions-item label="六维标签">
-                  <div
-                    v-if="task.result.sixDimTags && typeof task.result.sixDimTags === 'object'"
-                    class="six-dim-edit-grid"
-                  >
-                    <div v-for="dimKey in sixDimEditDisplayKeys" :key="dimKey" class="six-dim-edit-item">
-                      <span class="six-dim-edit-label">{{ currentSixDimSchema.dims[dimKey]?.label ?? `维度 ${dimKey}` }}</span>
-                      <n-select
-                        :value="sixDimValue(task, dimKey)"
-                        :options="sixDimOptions(dimKey)"
-                        size="small"
-                        clearable
-                        filterable
-                        placeholder="请选择"
-                        :loading="!!sixDimSaving[task.taskId]"
-                        :disabled="!!sixDimSaving[task.taskId]"
-                        @update:value="(v: string | null) => handleSixDimChange(task, dimKey, v)"
-                      />
-                    </div>
-                  </div>
-                  <span v-else>-</span>
+                  <SixDimFields
+                    :category-code="taskCategory(task)"
+                    :product-type-code="typeof task.result.productTypeCode === 'string' ? task.result.productTypeCode : undefined"
+                    :model-value="taskTags(task)"
+                    :disabled="!!sixDimSaving[task.taskId]"
+                    @change="(key, values) => handleSixDimChange(task, key, values)"
+                  />
                 </n-descriptions-item>
               </n-descriptions>
             </n-card>
