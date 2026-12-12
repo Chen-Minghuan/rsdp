@@ -36,6 +36,9 @@ public class ManualProductEntryRequest {
     /** 场景标签字典码列表，例如 ["LIVING","OFFICE"] */
     private List<String> sceneTags;
 
+    private java.util.Map<String, Object> sixDimTags;
+    private String productTypeCode;
+
     @NotBlank(message = "产品等级不能为空")
     private String productLevel;
 

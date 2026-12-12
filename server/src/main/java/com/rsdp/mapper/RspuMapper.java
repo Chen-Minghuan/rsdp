@@ -12,6 +12,10 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 public interface RspuMapper extends BaseMapper<RspuMaster> {
 
+    /** Serializes edits to a live RSPU so concurrent tag changes preserve other dimensions. */
+    @Select("SELECT * FROM rspu_master WHERE rspu_id = #{rspuId} AND deleted_at IS NULL FOR UPDATE")
+    RspuMaster selectForUpdate(@Param("rspuId") String rspuId);
+
     /**
      * 回收站分页查询：仅返回已软删除的 RSPU（自定义 SQL 不追加 @TableLogic 条件）。
      *

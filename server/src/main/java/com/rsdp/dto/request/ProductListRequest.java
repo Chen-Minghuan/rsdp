@@ -53,11 +53,15 @@ public class ProductListRequest {
     /** 创建时间止（yyyy-MM-dd，含当日）。 */
     private String createdTo;
 
-    /** 六维标签筛选（值为带品类前缀的字典码，如 SF-一字型；E 维为自由材质文本不枚举，不参与筛选）。 */
+    /** 六维标签筛选。维度内多个值用逗号分隔，E 使用 material 或 fabric 命名空间。 */
     private String dimA;
     private String dimB;
     private String dimC;
     private String dimD;
+    private String dimE;
+    private String productTypeCode;
+    /** Within each dimension: all (default) or any. Values are comma-separated. */
+    private String sixDimMatch;
     private String dimF;
 
     /**

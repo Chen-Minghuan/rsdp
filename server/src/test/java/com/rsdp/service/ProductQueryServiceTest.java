@@ -82,6 +82,8 @@ class ProductQueryServiceTest {
 
     @BeforeEach
     void setSecurityContext() {
+        org.springframework.test.util.ReflectionTestUtils.setField(productQueryService, "sixDimSelectionService",
+            new SixDimSelectionService(new DictResolverService(dictService, objectMapper), null, objectMapper));
         var user = User.withUsername("admin").password("").roles("ADMIN").build();
         var auth = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
         SecurityContextHolder.getContext().setAuthentication(auth);
@@ -179,6 +181,17 @@ class ProductQueryServiceTest {
     @Spy
     private com.rsdp.supplychain.security.CostSummaryAccess costSummaryAccess =
         new com.rsdp.supplychain.security.CostSummaryAccess();
+
+    private void sofaOptions(RspuMaster rspu, String dim, String... terms) {
+        rspu.setCategoryCode("SF");
+        when(dictService.listByType("six_dim_" + dim)).thenReturn(java.util.Arrays.stream(terms).map(term -> {
+            var item = new com.rsdp.entity.CategoryDict();
+            item.setParentCode("SF");
+            item.setDictCode("SF-" + term);
+            item.setDictName(term);
+            return item;
+        }).toList());
+    }
 
     private List<com.rsdp.entity.CategoryDict> factoryLevelDicts() {
         com.rsdp.entity.CategoryDict s = new com.rsdp.entity.CategoryDict();
@@ -532,8 +545,9 @@ class ProductQueryServiceTest {
         verify(rspuMapper).selectPage(any(Page.class), captor.capture());
         String sqlSegment = captor.getValue().getSqlSegment();
         // A、C 两维各生成一条 JSONB 包含条件（命中 GIN 索引），未传维度不追加
-        assertThat(sqlSegment).contains("six_dim_tags @>");
-        assertThat(sqlSegment.split("six_dim_tags @>", -1)).hasSize(3);
+        assertThat(sqlSegment).contains("six_dim_tags @>", "category_code =");
+        assertThat(captor.getValue().getParamNameValuePairs()).containsValue("SF");
+        assertThat(sqlSegment.split("six_dim_tags @>", -1)).hasSize(5);
     }
 
     @Test
@@ -681,7 +695,7 @@ class ProductQueryServiceTest {
         rspu.setPositioningLabel("OLD");
         rspu.setSceneTags("[]");
 
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
         when(dictService.listByType("style")).thenReturn(styleDicts());
         when(dictService.listByType("scene")).thenReturn(sceneDicts());
         when(dictService.listByType("material")).thenReturn(materialDicts());
@@ -691,7 +705,8 @@ class ProductQueryServiceTest {
         request.setColorPrimaryName("原木色");
         request.setMaterialTags(List.of("WO"));
         request.setSceneTags(List.of("LIVING"));
-        request.setSixDimTags(Map.of("A", "现代"));
+        sofaOptions(rspu, "A", "一字型");
+        request.setSixDimTags(Map.of("A", "一字型"));
         request.setReferencePriceBand("mid");
         request.setRetailPrice(new java.math.BigDecimal("1999.00"));
         request.setWarrantyYears(3);
@@ -703,7 +718,7 @@ class ProductQueryServiceTest {
         assertThat(rspu.getColorPrimaryName()).isEqualTo("原木色");
         assertThat(rspu.getMaterialTags()).isEqualTo("[\"WO\"]");
         assertThat(rspu.getSceneTags()).isEqualTo("[\"LIVING\"]");
-        assertThat(rspu.getSixDimTags()).isEqualTo("{\"A\":\"现代\"}");
+        assertThat(rspu.getSixDimTags()).isEqualTo("{\"A\":[\"SF-一字型\"]}");
         assertThat(rspu.getReferencePriceBand()).isEqualTo("mid");
         assertThat(rspu.getRetailPrice()).isEqualByComparingTo("1999.00");
         assertThat(rspu.getWarrantyYears()).isEqualTo(3);
@@ -726,7 +741,7 @@ class ProductQueryServiceTest {
         cr.setDictCode("CR");
         cr.setDictName("奶油风");
 
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
         when(dictService.listByType("style")).thenReturn(List.of(styleDicts().get(0), cr));
 
         ProductUpdateRequest request = new ProductUpdateRequest();
@@ -753,7 +768,7 @@ class ProductQueryServiceTest {
         rspu.setRspuId("RSPU-TEST01");
         rspu.setPositioningLabel("MC");
 
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
         when(dictService.listByType("factory_level")).thenReturn(factoryLevelDicts());
 
         ProductUpdateRequest request = new ProductUpdateRequest();
@@ -772,7 +787,7 @@ class ProductQueryServiceTest {
         rspu.setColorPrimaryName("原木色");
         rspu.setRetailPrice(new java.math.BigDecimal("1299.00"));
 
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
 
         ProductUpdateRequest request = new ProductUpdateRequest();
         request.setWarrantyYears(5);
@@ -787,7 +802,7 @@ class ProductQueryServiceTest {
 
     @Test
     void updateProduct_shouldThrowWhenNotFound() {
-        when(rspuMapper.selectById(eq("RSPU-NOTEXIST"))).thenReturn(null);
+        when(rspuMapper.selectForUpdate(eq("RSPU-NOTEXIST"))).thenReturn(null);
 
         ProductUpdateRequest request = new ProductUpdateRequest();
         request.setColorPrimaryName("黑色");
@@ -802,7 +817,7 @@ class ProductQueryServiceTest {
         rspu.setRspuId("RSPU-TEST01");
         rspu.setPositioningLabel("MC");
 
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
         when(dictService.listByType("style")).thenReturn(styleDicts());
 
         ProductUpdateRequest request = new ProductUpdateRequest();
@@ -819,7 +834,7 @@ class ProductQueryServiceTest {
         rspu.setRspuId("RSPU-TEST01");
         rspu.setPositioningLabel("MC");
 
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
         when(dictService.listByType("scene")).thenReturn(sceneDicts());
 
         ProductUpdateRequest request = new ProductUpdateRequest();
@@ -836,7 +851,7 @@ class ProductQueryServiceTest {
         rspu.setRspuId("RSPU-TEST01");
         rspu.setPositioningLabel("OLD");
 
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
         when(dictService.listByType("style")).thenReturn(styleDicts());
 
         ProductUpdateRequest request = new ProductUpdateRequest();
@@ -1255,7 +1270,7 @@ class ProductQueryServiceTest {
         rspu.setRspuId("RSPU-OTHER");
         rspu.setPositioningLabel("MC");
 
-        when(rspuMapper.selectById(eq("RSPU-OTHER"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-OTHER"))).thenReturn(rspu);
         // INTEG-001：维护权改按录入归属（谁录入谁负责）
         doThrow(new BusinessException("只能维护本厂录入的产品"))
             .when(dataScopeHelper).assertCanManageRspu(rspu);
@@ -1363,7 +1378,7 @@ class ProductQueryServiceTest {
         rspu.setRspuId("RSPU-TEST01");
         rspu.setStatus("active");
 
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
 
         ProductUpdateRequest request = new ProductUpdateRequest();
         request.setStatus("inactive");
@@ -1379,7 +1394,7 @@ class ProductQueryServiceTest {
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-TEST01");
 
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
 
         ProductUpdateRequest request = new ProductUpdateRequest();
         request.setStatus("deleted");
@@ -1479,17 +1494,27 @@ class ProductQueryServiceTest {
     }
 
     @Test
+    void emptySixDimChangesDoNotBlockFutureRecognition() {
+        var request = new ProductUpdateRequest();
+        request.setSixDimTagChanges(Map.of());
+        List<String> pointers = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+            productQueryService, "collectManuallyEditedPointers", request);
+        assertThat(pointers).doesNotContain("/sixDimTags");
+    }
+
+    @Test
     void updateSixDimTag_shouldUpdateSingleDimPreservingOthers() {
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-TEST01");
         rspu.setSixDimTags("{\"A\":\"SF-一字型\",\"C\":\"SF-宽厚扶手\"}");
 
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
 
-        productQueryService.updateSixDimTag("RSPU-TEST01", "B", "SF-直排");
+        sofaOptions(rspu, "B", "分段靠包", "高靠背");
+        productQueryService.updateSixDimTag("RSPU-TEST01", "B", List.of("SF-分段靠包", "SF-高靠背", "SF-分段靠包"));
 
         // 只改 B 维，A/C 两维原样保留（单字段 PATCH 消除整对象读-改-写竞态）
-        assertThat(rspu.getSixDimTags()).isEqualTo("{\"A\":\"SF-一字型\",\"C\":\"SF-宽厚扶手\",\"B\":\"SF-直排\"}");
+        assertThat(rspu.getSixDimTags()).isEqualTo("{\"A\":[\"SF-一字型\"],\"C\":[\"SF-宽厚扶手\"],\"B\":[\"SF-分段靠包\",\"SF-高靠背\"]}");
         verify(rspuMapper).updateById(rspu);
         verify(auditLogService).logUpdate(eq("rspu_master"), eq("RSPU-TEST01"), any(), eq(rspu), eq("admin"));
     }
@@ -1499,16 +1524,17 @@ class ProductQueryServiceTest {
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-TEST01");
 
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
 
-        productQueryService.updateSixDimTag("RSPU-TEST01", "a", "SF-一字型");
+        sofaOptions(rspu, "A", "一字型");
+        productQueryService.updateSixDimTag("RSPU-TEST01", "a", List.of("SF-一字型"));
 
-        assertThat(rspu.getSixDimTags()).isEqualTo("{\"A\":\"SF-一字型\"}");
+        assertThat(rspu.getSixDimTags()).isEqualTo("{\"A\":[\"SF-一字型\"]}");
     }
 
     @Test
     void updateSixDimTag_shouldRejectInvalidDimKey() {
-        assertThatThrownBy(() -> productQueryService.updateSixDimTag("RSPU-TEST01", "Z", "任意值"))
+        assertThatThrownBy(() -> productQueryService.updateSixDimTag("RSPU-TEST01", "Z", List.of("任意值")))
             .isInstanceOf(BusinessException.class)
             .hasMessageContaining("非法的六维维度键");
         verify(rspuMapper, never()).updateById(any(RspuMaster.class));
@@ -1520,20 +1546,20 @@ class ProductQueryServiceTest {
         rspu.setRspuId("RSPU-TEST01");
         rspu.setSixDimTags("{\"A\":\"SF-一字型\",\"C\":\"SF-宽厚扶手\"}");
 
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
 
         productQueryService.updateSixDimTag("RSPU-TEST01", "C", null);
 
         // value=null 表示清除该维度，其余维度保留
-        assertThat(rspu.getSixDimTags()).isEqualTo("{\"A\":\"SF-一字型\"}");
+        assertThat(rspu.getSixDimTags()).isEqualTo("{\"A\":[\"SF-一字型\"]}");
         verify(rspuMapper).updateById(rspu);
     }
 
     @Test
     void updateSixDimTag_shouldThrowWhenNotFound() {
-        when(rspuMapper.selectById(eq("RSPU-NOTEXIST"))).thenReturn(null);
+        when(rspuMapper.selectForUpdate(eq("RSPU-NOTEXIST"))).thenReturn(null);
 
-        assertThatThrownBy(() -> productQueryService.updateSixDimTag("RSPU-NOTEXIST", "A", "SF-一字型"))
+        assertThatThrownBy(() -> productQueryService.updateSixDimTag("RSPU-NOTEXIST", "A", List.of("SF-一字型")))
             .isInstanceOf(ResourceNotFoundException.class);
     }
 

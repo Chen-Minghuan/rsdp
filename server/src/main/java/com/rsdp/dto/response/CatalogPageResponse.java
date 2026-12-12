@@ -10,7 +10,7 @@ import java.util.List;
 public record CatalogPageResponse(long total, long catalogTotal, long activeTotal, int page, int size,
                                   List<Card> rows) {
     public record Card(String rspuId, String rspuCode, String externalCode, String productName,
-                       String colorPrimaryName, String categoryPath, @JsonRawValue String sixDimTags,
+                       String colorPrimaryName, String categoryPath, @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.rsdp.util.SixDimTags.StoredSerializer.class) String sixDimTags,
                        String sourceChannel, boolean ownerVerified, String ownerFactoryCode, String sourceFactoryName,
                        String primaryImageUrl, BigDecimal retailPrice,
                        String status, LocalDateTime createdAt, LocalDateTime updatedAt) {}

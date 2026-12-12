@@ -26,6 +26,7 @@ public class RspuMaster {
     private String externalCode;
     private String rspuCode;
     private String categoryCode;
+    private String productTypeCode;
     private String categoryPath;
     private String positioningLabel;
     /** 产品名称（AI OCR 提取 / Excel 导入品名；纯图无文字时为空） */
@@ -35,7 +36,7 @@ public class RspuMaster {
     /** 零售参考价（销售价/含税价等，不加密） */
     private java.math.BigDecimal retailPrice;
 
-    @JsonRawValue
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.rsdp.util.SixDimTags.StoredSerializer.class)
     @TableField(typeHandler = JsonbTypeHandler.class)
     private String sixDimTags;
 

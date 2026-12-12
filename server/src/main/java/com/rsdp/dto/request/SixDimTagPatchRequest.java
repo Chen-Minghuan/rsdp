@@ -16,6 +16,13 @@ public class SixDimTagPatchRequest {
     @NotBlank(message = "维度键不能为空")
     private String dimKey;
 
-    /** 维度值（字典码或自由文本）；null 或空白表示清除该维度。 */
-    private String value;
+    /** 维度值数组。空数组或 null 清除该维度；兼容旧字符串。 */
+    @jakarta.validation.constraints.NotNull(message = "请提供 value，清空请传 [] 或 null")
+    private java.util.List<String> value;
+
+    /** Preserve explicit clears while rejecting malformed arrays and implicit scalar conversions. */
+    @com.fasterxml.jackson.annotation.JsonSetter("value")
+    public void setValue(Object raw) {
+        this.value = com.rsdp.util.SixDimTags.inputValues(raw);
+    }
 }

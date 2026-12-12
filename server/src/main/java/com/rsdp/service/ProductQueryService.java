@@ -39,6 +39,7 @@ import com.rsdp.entity.SysUser;
 import com.rsdp.entity.UserFavorite;
 import com.rsdp.event.RspuDeletedEvent;
 import com.rsdp.exception.BusinessException;
+import com.rsdp.util.SixDimTags;
 import com.rsdp.exception.ResourceNotFoundException;
 import com.rsdp.mapper.AiRecognitionMapper;
 import com.rsdp.mapper.ImageAssetsMapper;
@@ -107,6 +108,8 @@ public class ProductQueryService {
     private final AuditLogService auditLogService;
     private final RspuAssociationHelper associationHelper;
     private final DictService dictService;
+    private final SixDimSelectionService sixDimSelectionService;
+    private final KnowledgeProductTypeService knowledgeProductTypeService;
     private final ObjectMapper objectMapper;
     private final RspuRelationService rspuRelationService;
     private final ApplicationEventPublisher eventPublisher;
@@ -383,6 +386,9 @@ public class ProductQueryService {
         if (StringUtils.hasText(request.getCategoryCode())) {
             wrapper.eq("category_code", request.getCategoryCode());
         }
+        if (StringUtils.hasText(request.getProductTypeCode())) {
+            wrapper.eq("product_type_code", request.getProductTypeCode().trim());
+        }
         if (StringUtils.hasText(request.getExternalCode())) {
             wrapper.eq("external_code", request.getExternalCode().trim());
         }
@@ -413,11 +419,13 @@ public class ProductQueryService {
                 wrapper.apply("1 = 0");
             }
         }
-        applySixDimFilter(wrapper, "A", request.getDimA());
-        applySixDimFilter(wrapper, "B", request.getDimB());
-        applySixDimFilter(wrapper, "C", request.getDimC());
-        applySixDimFilter(wrapper, "D", request.getDimD());
-        applySixDimFilter(wrapper, "F", request.getDimF());
+        boolean anySixDim = "any".equalsIgnoreCase(request.getSixDimMatch());
+        applySixDimFilter(wrapper, "E", request.getDimE(), anySixDim);
+        applySixDimFilter(wrapper, "A", request.getDimA(), anySixDim);
+        applySixDimFilter(wrapper, "B", request.getDimB(), anySixDim);
+        applySixDimFilter(wrapper, "C", request.getDimC(), anySixDim);
+        applySixDimFilter(wrapper, "D", request.getDimD(), anySixDim);
+        applySixDimFilter(wrapper, "F", request.getDimF(), anySixDim);
         if (StringUtils.hasText(request.getStatus())) {
             wrapper.eq("status", request.getStatus());
         } else if (!SecurityOperatorContext.isPlatformStaff()
@@ -465,26 +473,63 @@ public class ProductQueryService {
         return wrapper;
     }
 
-    /**
-     * 六维标签筛选：six_dim_tags JSONB 包含 {"A":"字典码"}，命中 GIN 索引 idx_rspu_six_dim_gin。
-     * 筛选值为带品类前缀的字典码（如 SF-一字型），存量自由文本不匹配属预期。
-     * E 维（表面材质）不枚举，通过材质标签筛选代替，不在此处理。
-     *
-     * @param wrapper 查询构造器
-     * @param dimKey 维度键（A/B/C/D/F）
-     * @param value 字典码筛选值，空则忽略
-     */
-    private void applySixDimFilter(QueryWrapper<RspuMaster> wrapper, String dimKey, String value) {
-        if (!StringUtils.hasText(value)) {
-            return;
+    private void applySixDimFilter(QueryWrapper<RspuMaster> wrapper, String dimKey, String requested, boolean any) {
+        if (!StringUtils.hasText(requested)) return;
+        List<String> values = SixDimTags.values(java.util.Arrays.asList(requested.split(",")));
+        if (values.isEmpty()) return;
+        if (any) {
+            wrapper.and(group -> values.forEach(value -> group.or(nested -> applySixDimValue(nested, dimKey, value))));
+        } else {
+            values.forEach(value -> wrapper.and(group -> applySixDimValue(group, dimKey, value)));
         }
-        try {
-            String dimJson = objectMapper.writeValueAsString(Map.of(dimKey, value.trim()));
-            wrapper.apply("six_dim_tags @> {0}::jsonb", dimJson);
-        } catch (Exception e) {
-            log.warn("六维标签 JSON 序列化失败: dim={}, value={}", dimKey, value, e);
-            wrapper.apply("1 = 0");
+    }
+
+    private void applySixDimValue(QueryWrapper<RspuMaster> wrapper, String dimKey, String value) {
+        Set<String> candidates = new java.util.LinkedHashSet<>();
+        candidates.add(value);
+        SixDimSelectionService.EQUIVALENTS.forEach((old, current) -> {
+            if (old.startsWith(dimKey + ":") && (current.equals(value) || old.substring(2).equals(value))) {
+                candidates.add(current);
+                candidates.add(old.substring(2));
+                candidates.add(old.substring(5));
+            }
+        });
+        String dictType = "six_dim_" + dimKey;
+        String code = value;
+        if ("E".equals(dimKey)) {
+            int separator = value.indexOf(':');
+            if (separator > 0) {
+                dictType = value.substring(0, separator);
+                code = value.substring(separator + 1);
+            }
         }
+        if (!"E".equals(dimKey) || "material".equals(dictType) || "fabric".equals(dictType)) {
+            String dictCode = code;
+            String name = dictService.listAllByType(dictType).stream().filter(item -> dictCode.equals(item.getDictCode()))
+                .map(CategoryDict::getDictName).filter(StringUtils::hasText).findFirst().orElse(null);
+            if (name != null && (!"E".equals(dimKey)
+                    || dictService.listByType("material".equals(dictType) ? "fabric" : "material").stream()
+                        .noneMatch(item -> name.equals(item.getDictName())))) {
+                candidates.add(name);
+            }
+        }
+        // Historical bare names (e.g. 无扶手) are shared across unrelated categories.
+        if (!"E".equals(dimKey) && value.matches("^[A-Z0-9]{2,8}-.+")) {
+            wrapper.eq("category_code", value.substring(0, value.indexOf('-')));
+        }
+        wrapper.and(group -> {
+            for (String candidate : candidates) {
+                String array = writeJson(Map.of(dimKey, List.of(candidate)));
+                String scalar = writeJson(Map.of(dimKey, candidate));
+                group.or().apply("(six_dim_tags @> {0}::jsonb OR six_dim_tags @> {1}::jsonb)", array, scalar);
+            }
+            if ("F".equals(dimKey) && "CW-手拉".equals(value)) {
+                for (String old : List.of("CW-手拉", "手拉")) {
+                    group.or().apply("(category_code = {0} AND (six_dim_tags @> {1}::jsonb OR six_dim_tags @> {2}::jsonb))",
+                        "CW", writeJson(Map.of("D", List.of(old))), writeJson(Map.of("D", old)));
+                }
+            }
+        });
     }
 
     /**
@@ -1129,7 +1174,7 @@ public class ProductQueryService {
      */
     @Transactional
     public void updateProduct(String rspuId, ProductUpdateRequest request) {
-        RspuMaster rspu = rspuMapper.selectById(rspuId);
+        RspuMaster rspu = rspuMapper.selectForUpdate(rspuId);
         if (rspu == null) {
             throw new ResourceNotFoundException("产品不存在: " + rspuId);
         }
@@ -1186,8 +1231,31 @@ public class ProductQueryService {
             validateDictCodes("scene", sceneCodes);
             rspu.setSceneTags(writeJson(sceneCodes));
         }
-        if (request.getSixDimTags() != null) {
-            rspu.setSixDimTags(writeJson(request.getSixDimTags()));
+        if (request.getProductTypeCode() != null) {
+            rspu.setProductTypeCode(knowledgeProductTypeService.validateCode(rspu.getCategoryCode(), request.getProductTypeCode()));
+            if (rspu.getProductTypeCode() == null && oldSnapshot.getProductTypeCode() != null) {
+                rspuMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<RspuMaster>()
+                    .eq(RspuMaster::getRspuId, rspuId).set(RspuMaster::getProductTypeCode, null));
+            }
+        }
+        if (request.getSixDimTags() != null && request.getSixDimTagChanges() != null) {
+            throw new BusinessException("请提交六维全量值或维度变更之一");
+        }
+        boolean typeChanged = !java.util.Objects.equals(oldSnapshot.getProductTypeCode(), rspu.getProductTypeCode());
+        if (request.getSixDimTags() != null || typeChanged ||
+                hasSixDimChanges(request)) {
+            var tags = request.getSixDimTags() != null ? new LinkedHashMap<>(request.getSixDimTags())
+                : SixDimTags.input(SixDimTags.parse(rspu.getSixDimTags()));
+            if (request.getSixDimTagChanges() != null) {
+                request.getSixDimTagChanges().forEach((key, values) -> {
+                    if (values.isEmpty()) tags.remove(key);
+                    else tags.put(key, values);
+                });
+            }
+            var validated = sixDimSelectionService.validate(rspu, tags, typeChanged && rspu.getProductTypeCode() != null);
+            if (request.getSixDimTags() != null || hasSixDimChanges(request)) {
+                rspu.setSixDimTags(writeJson(validated));
+            }
         }
         if (request.getReferencePriceBand() != null) {
             rspu.setReferencePriceBand(request.getReferencePriceBand().trim());
@@ -1428,7 +1496,10 @@ public class ProductQueryService {
         if (request.getSceneTags() != null) {
             pointers.add("/sceneTags");
         }
-        if (request.getSixDimTags() != null) {
+        if (request.getProductTypeCode() != null) {
+            pointers.add("/productTypeCode");
+        }
+        if (request.getSixDimTags() != null || hasSixDimChanges(request)) {
             pointers.add("/sixDimTags");
         }
         if (request.getReferencePriceBand() != null) {
@@ -1452,68 +1523,36 @@ public class ProductQueryService {
         return pointers;
     }
 
-    /**
-     * 六维标签单维度修正（六维修正入口，替代整对象读-改-写 PUT）。
-     *
-     * <p>校验 dimKey 合法（A-F，与 {@link SixDimSchemaService} 维度定义一致）后，
-     * 读当前 six_dim_tags JSONB、只改目标 key、写回并记审计快照，其余维度原样保留。</p>
-     *
-     * <p>并发语义：仍是列级读-改-写（同一维度并发修正时后写覆盖先写），
-     * 但相比整表单 PUT，修正某一维度不再用旧快照覆盖其它维度与其它元数据字段，
-     * lost update 窗口收敛到单维度单事务内；前端对同一产品的多维修正应串行提交。</p>
-     *
-     * @param rspuId RSPU ID
-     * @param dimKey 维度键（A/B/C/D/E/F，大小写不敏感）
-     * @param value  维度值；null 或空白表示清除该维度
-     */
-    @Transactional
-    public void updateSixDimTag(String rspuId, String dimKey, String value) {
-        String key = dimKey == null ? "" : dimKey.trim().toUpperCase();
-        if (!SIX_DIM_KEYS.contains(key)) {
-            throw new BusinessException("非法的六维维度键: " + dimKey);
-        }
-        RspuMaster rspu = rspuMapper.selectById(rspuId);
-        if (rspu == null) {
-            throw new ResourceNotFoundException("产品不存在: " + rspuId);
-        }
-
-        dataScopeHelper.assertCanManageRspu(rspu);
-
-        RspuMaster oldSnapshot = snapshot(rspu);
-
-        Map<String, String> tags = readSixDimTags(rspu.getSixDimTags());
-        if (StringUtils.hasText(value)) {
-            tags.put(key, value.trim());
-        } else {
-            tags.remove(key);
-        }
-        rspu.setSixDimTags(writeJson(tags));
-        rspu.setUpdatedAt(LocalDateTime.now());
-        rspuMapper.updateById(rspu);
-
-        auditLogService.logUpdate("rspu_master", rspuId, oldSnapshot, rspu, SecurityOperatorContext.currentUsername());
+    private static boolean hasSixDimChanges(ProductUpdateRequest request) {
+        return request.getSixDimTagChanges() != null && !request.getSixDimTagChanges().isEmpty();
     }
 
     /**
-     * 解析 six_dim_tags JSONB 为可修改的 Map；解析失败按空标签处理（不阻断修正）。
+     * Replace one A–F dimension while holding the RSPU row lock. An empty input clears its values.
      */
-    private Map<String, String> readSixDimTags(String json) {
-        Map<String, String> tags = new LinkedHashMap<>();
-        if (!StringUtils.hasText(json)) {
-            return tags;
+    @Transactional
+    public void updateSixDimTag(String rspuId, String dimKey, List<String> values) {
+        String key = dimKey == null ? "" : dimKey.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!SIX_DIM_KEYS.contains(key)) {
+            throw new BusinessException("非法的六维维度键: " + dimKey);
         }
-        try {
-            Map<String, Object> raw = objectMapper.readValue(json, new TypeReference<>() {
-            });
-            raw.forEach((k, v) -> {
-                if (v != null) {
-                    tags.put(k, String.valueOf(v));
-                }
-            });
-        } catch (Exception e) {
-            log.warn("解析 six_dim_tags 失败，按空标签处理: {}", json, e);
+        RspuMaster rspu = rspuMapper.selectForUpdate(rspuId);
+        if (rspu == null) {
+            throw new ResourceNotFoundException("产品不存在: " + rspuId);
         }
-        return tags;
+        dataScopeHelper.assertCanManageRspu(rspu);
+        RspuMaster oldSnapshot = snapshot(rspu);
+        Map<String, List<String>> tags = new LinkedHashMap<>(SixDimTags.input(SixDimTags.parse(rspu.getSixDimTags())));
+        List<String> clean = SixDimTags.inputValues(values);
+        if (clean.isEmpty()) tags.remove(key);
+        else tags.put(key, clean);
+        rspu.setSixDimTags(writeJson(sixDimSelectionService.validate(rspu, tags, false)));
+        rspu.setManualOverrideFields(com.rsdp.util.ManualOverrideFields.markActive(
+            rspu.getManualOverrideFields(), "/sixDimTags", SecurityOperatorContext.currentUsername(),
+            com.rsdp.util.ManualOverrideFields.SOURCE_PRODUCT_UI));
+        rspu.setUpdatedAt(LocalDateTime.now());
+        rspuMapper.updateById(rspu);
+        auditLogService.logUpdate("rspu_master", rspuId, oldSnapshot, rspu, SecurityOperatorContext.currentUsername());
     }
 
     private void updatePrimaryStyle(String rspuId, String styleCode) {
@@ -1637,11 +1676,13 @@ public class ProductQueryService {
         RspuMaster copy = new RspuMaster();
         copy.setRspuId(source.getRspuId());
         copy.setCategoryCode(source.getCategoryCode());
+        copy.setProductTypeCode(source.getProductTypeCode());
         copy.setCategoryPath(source.getCategoryPath());
         copy.setPositioningLabel(source.getPositioningLabel());
         copy.setColorPrimaryName(source.getColorPrimaryName());
         copy.setColorPrimaryHsv(source.getColorPrimaryHsv());
         copy.setMaterialTags(source.getMaterialTags());
+        copy.setFabricTags(source.getFabricTags());
         copy.setSceneTags(source.getSceneTags());
         copy.setSixDimTags(source.getSixDimTags());
         copy.setStatus(source.getStatus());

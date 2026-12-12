@@ -7,6 +7,7 @@ import lombok.Data;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 工厂单条录入请求。
@@ -51,7 +52,8 @@ public class FactoryProductEntryRequest {
     /**
      * 六维标签 JSON 对象/数组。
      */
-    private Object sixDimTags;
+    private Map<String, Object> sixDimTags;
+    private String productTypeCode;
 
     @NotBlank(message = "产品等级不能为空")
     private String productLevel;

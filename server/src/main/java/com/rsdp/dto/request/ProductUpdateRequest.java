@@ -46,7 +46,23 @@ public class ProductUpdateRequest {
     private List<String> sceneTags;
 
     /** 六维标签。 */
-    private Map<String, String> sixDimTags;
+    private Map<String, java.util.List<String>> sixDimTags;
+
+    private Map<String, List<String>> sixDimTagChanges;
+
+    /** Sets only the submitted dimensions. Empty arrays clear their values. */
+    @com.fasterxml.jackson.annotation.JsonSetter("sixDimTagChanges")
+    public void setSixDimTagChanges(Map<String, ?> tags) {
+        this.sixDimTagChanges = com.rsdp.util.SixDimTags.input(tags);
+    }
+
+    private String productTypeCode;
+
+    /** Reads A–F arrays and accepts legacy scalar input. */
+    @com.fasterxml.jackson.annotation.JsonSetter("sixDimTags")
+    public void setSixDimTags(Map<String, ?> tags) {
+        this.sixDimTags = com.rsdp.util.SixDimTags.input(tags);
+    }
 
     /** 参考价格带。 */
     private String referencePriceBand;

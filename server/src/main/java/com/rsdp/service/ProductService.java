@@ -79,6 +79,8 @@ public class ProductService {
     private final AuditLogService auditLogService;
     private final RspuAssociationHelper associationHelper;
     private final DictService dictService;
+    private final SixDimSelectionService sixDimSelectionService;
+    private final KnowledgeProductTypeService knowledgeProductTypeService;
     private final ObjectMapper objectMapper;
     private final com.rsdp.mapper.SysUserMapper sysUserMapper;
     private final RspuVariantService rspuVariantService;
@@ -276,7 +278,7 @@ public class ProductService {
 
         RspuMaster rspu = insertRspuForEntry(
             request.getCategoryCode(), request.getPositioningLabel(), request.getColorPrimaryName(),
-            request.getMaterialTags(), request.getFabricTags(), request.getSceneTags(), request.getSixDimTags(),
+            request.getMaterialTags(), request.getFabricTags(), request.getSceneTags(), request.getSixDimTags(), request.getProductTypeCode(),
             request.getProductLevel(), request.getWarrantyYears(), request.getKeySpecs(),
             request.getProductName(), request.getExternalCode(), request.getFactoryCode(),
             request.getDescription(), "ROOMVIP_FACTORY", null);
@@ -334,7 +336,7 @@ public class ProductService {
 
         RspuMaster rspu = insertRspuForEntry(
             request.getCategoryCode(), request.getPositioningLabel(), request.getColorPrimaryName(),
-            request.getMaterialTags(), request.getFabricTags(), request.getSceneTags(), null,
+            request.getMaterialTags(), request.getFabricTags(), request.getSceneTags(), request.getSixDimTags(), request.getProductTypeCode(),
             request.getProductLevel(), request.getWarrantyYears(), null,
             request.getProductName(), null, null, null, "ROOMVIP_MANUAL", null);
         String rspuCode = assignRspuCode(rspu);
@@ -368,7 +370,7 @@ public class ProductService {
                 throw new BusinessException("请选择有效的产品等级");
             }
             RspuMaster created = insertRspuForEntry(product.categoryCode(), "TBD", null, null, null, null,
-                null, level, null, null, product.name(), product.factoryModel(), product.factoryCode(),
+                null, null, level, null, null, product.name(), product.factoryModel(), product.factoryCode(),
                 null, "OFFICE_REVIEW", officeEntry);
             assignRspuCode(created);
             rspuId = created.getRspuId();
@@ -487,7 +489,7 @@ public class ProductService {
      */
     private RspuMaster insertRspuForEntry(String categoryCode, String positioningLabel, String colorPrimaryName,
                                           List<String> materialTags, List<String> fabricTags, List<String> sceneTags,
-                                          Object sixDimTags,
+                                          Map<String, Object> sixDimTags, String productTypeCode,
                                           String productLevel, Integer warrantyYears, Object keySpecs,
                                           String productName, String externalCode, String entryFactoryCode,
                                           String description, String sourceChannel,
@@ -505,7 +507,10 @@ public class ProductService {
         rspu.setMaterialTags(toJson(materialTags));
         rspu.setFabricTags(toJson(fabricTags));
         rspu.setSceneTags(toJson(sceneTags));
-        rspu.setSixDimTags(toJson(sixDimTags));
+        if (StringUtils.hasText(productTypeCode)) {
+            rspu.setProductTypeCode(knowledgeProductTypeService.validateCode(rspu.getCategoryCode(), productTypeCode));
+        }
+        rspu.setSixDimTags(toJson(sixDimTags == null ? null : sixDimSelectionService.validate(rspu, sixDimTags, false)));
         rspu.setProductLevel(productLevel.trim().toUpperCase());
         rspu.setWarrantyYears(warrantyYears);
         rspu.setKeySpecs(toJson(keySpecs));
