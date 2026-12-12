@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS rspu_master (
     product_name VARCHAR(256),                     -- 商品名称（AI OCR/录入表单/Excel导入填充，可空）
     description TEXT,                                -- 长文本描述原文（Excel 导入材质解析/功能配置等，V18 并入）
     retail_price NUMERIC(14,2),                      -- 零售参考价（销售价/含税价，不加密，V18 并入）
-    six_dim_tags JSONB,                            -- 六维标签 JSON：{"A":"A字架形","B":"编织镂空",...}
+    six_dim_tags JSONB,                            -- 六维标签 JSON：{"A":["A字架形"],"B":["编织镂空"],...}
     color_primary_name VARCHAR(64),                -- AI识别主色名称
     color_primary_hsv JSONB,                       -- AI识别主色HSV值 [H,S,V]
     color_secondary VARCHAR(64),                   -- AI识别辅色名称

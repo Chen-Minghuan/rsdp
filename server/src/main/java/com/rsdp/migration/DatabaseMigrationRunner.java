@@ -18,6 +18,7 @@ public class DatabaseMigrationRunner implements ApplicationRunner, Ordered {
 
     private final PriceEncryptionMigration priceEncryptionMigration;
     private final PriceSummaryBackfillMigration priceSummaryBackfillMigration;
+    private final SixDimCatalogMigration sixDimCatalogMigration;
     private final SixDimNormalizationMigration sixDimNormalizationMigration;
     private final FactoryAdminImportPermissionMigration factoryAdminImportPermissionMigration;
     private final DesignerCollectionPermissionMigration designerCollectionPermissionMigration;
@@ -34,6 +35,7 @@ public class DatabaseMigrationRunner implements ApplicationRunner, Ordered {
         log.info("启动期数据修正任务开始（幂等，已处理自动跳过）");
         priceEncryptionMigration.execute();
         priceSummaryBackfillMigration.execute();
+        sixDimCatalogMigration.execute();
         sixDimNormalizationMigration.execute();
         factoryAdminImportPermissionMigration.execute();
         designerCollectionPermissionMigration.execute();

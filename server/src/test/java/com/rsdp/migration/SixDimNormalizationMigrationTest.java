@@ -72,10 +72,10 @@ class SixDimNormalizationMigrationTest {
         // 仅 RSPU-1 有变化：A 维自由文本归一为字典码，B 维已是字典码原样保留
         ArgumentCaptor<String> tagsCaptor = ArgumentCaptor.forClass(String.class);
         verify(jdbcTemplate).update(
-            eq("UPDATE rspu_master SET six_dim_tags = CAST(? AS jsonb) WHERE rspu_id = ?"),
+            eq("UPDATE rspu_master SET six_dim_tags = CAST(? AS jsonb) WHERE rspu_id = ? AND six_dim_tags = CAST(? AS jsonb)"),
             tagsCaptor.capture(),
-            eq("RSPU-1"));
-        assertThat(tagsCaptor.getValue()).isEqualTo("{\"A\":\"SF-一字型\",\"B\":\"SF-高靠背\"}");
+            eq("RSPU-1"), anyString());
+        assertThat(tagsCaptor.getValue()).isEqualTo("{\"A\":[\"SF-一字型\"],\"B\":\"SF-高靠背\"}");
 
         verify(jdbcTemplate, never()).update(anyString(), any(), eq("RSPU-2"));
     }

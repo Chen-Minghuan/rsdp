@@ -69,6 +69,7 @@ public class SixDimNormalizationMigration {
         while (true) {
             String pagedSql = "SELECT rspu_id, category_code, six_dim_tags FROM rspu_master "
                 + "WHERE six_dim_tags IS NOT NULL AND deleted_at IS NULL "
+                + "AND COALESCE(manual_override_fields #>> ARRAY['/sixDimTags','active'], 'false') <> 'true' "
                 + "ORDER BY rspu_id LIMIT " + batchSize + " OFFSET " + offset;
             List<Map<String, Object>> rows = jdbcTemplate.queryForList(pagedSql);
             if (rows.isEmpty()) {
@@ -98,20 +99,32 @@ public class SixDimNormalizationMigration {
                     if (rawValue == null) {
                         continue;
                     }
-                    String value = String.valueOf(rawValue).trim();
-                    if (value.isEmpty()) {
+                    List<String> values = com.rsdp.util.SixDimTags.values(rawValue);
+                    if (values.isEmpty() || (rawValue instanceof List<?> entries
+                            && entries.stream().anyMatch(entry -> !(entry instanceof String)))) {
                         continue;
                     }
-                    totalValues++;
-                    String resolved = dictResolverService.resolveSixDimCode(dimKey, categoryCode, value);
-                    if (resolved == null) {
-                        unmatchedLines.add(String.join("\t", rspuId, String.valueOf(categoryCode), dimKey, value));
-                    } else if (!resolved.equals(value)) {
-                        tags.put(dimKey, resolved);
+                    var normalized = new java.util.LinkedHashSet<String>();
+                    boolean dimChanged = false;
+                    for (String value : values) {
+                        totalValues++;
+                        String resolved = dictResolverService.resolveSixDimCode(dimKey, categoryCode, value);
+                        if (resolved == null) {
+                            unmatchedLines.add(String.join("\t", rspuId, String.valueOf(categoryCode), dimKey, value));
+                            normalized.add(value);
+                        } else {
+                            normalized.add(resolved);
+                            if (!resolved.equals(value)) {
+                                totalMigrated++;
+                                dimChanged = true;
+                            } else {
+                                totalAlreadyNormalized++;
+                            }
+                        }
+                    }
+                    if (dimChanged) {
+                        tags.put(dimKey, List.copyOf(normalized));
                         changed = true;
-                        totalMigrated++;
-                    } else {
-                        totalAlreadyNormalized++;
                     }
                 }
 
@@ -120,8 +133,8 @@ public class SixDimNormalizationMigration {
                 }
                 try {
                     jdbcTemplate.update(
-                        "UPDATE rspu_master SET six_dim_tags = CAST(? AS jsonb) WHERE rspu_id = ?",
-                        objectMapper.writeValueAsString(tags), rspuId);
+                        "UPDATE rspu_master SET six_dim_tags = CAST(? AS jsonb) WHERE rspu_id = ? AND six_dim_tags = CAST(? AS jsonb)",
+                        objectMapper.writeValueAsString(tags), rspuId, rawTags);
                 } catch (Exception e) {
                     totalFailed++;
                     log.error("RSPU {} 六维标签归一更新失败", rspuId, e);
