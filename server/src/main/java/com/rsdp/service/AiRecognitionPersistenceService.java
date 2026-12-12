@@ -42,6 +42,7 @@ public class AiRecognitionPersistenceService {
     private final RspuSceneMapper rspuSceneMapper;
     private final AuditLogService auditLogService;
     private final DictResolverService dictResolverService;
+    private final SixDimSelectionService sixDimSelectionService;
     private final RspuCodeService rspuCodeService;
     private final RskuCodeService rskuCodeService;
     private final ObjectMapper objectMapper;
@@ -88,7 +89,7 @@ public class AiRecognitionPersistenceService {
                               AiLabels labels, int processingTime, String operator) {
         // RSPU 不存在（含已软删，@TableLogic 查不到）时整笔跳过：
         // 关联表/识别记录均以 RSPU 为前提，RSPU 缺失时写入只会产生孤儿行
-        RspuMaster rspu = rspuMapper.selectById(rspuId);
+        RspuMaster rspu = rspuMapper.selectForUpdate(rspuId);
         if (rspu == null) {
             log.warn("保存识别结果时 RSPU 不存在，跳过全部写入，rspuId={}", rspuId);
             return null;
@@ -96,17 +97,20 @@ public class AiRecognitionPersistenceService {
         String styleCode = dictResolverService.resolveCodeByName("style", labels.getStyle());
         List<String> secondaryStyleCodes = dictResolverService.resolveCodesByNames("style", labels.getSecondaryStyles());
         List<String> sceneCodes = dictResolverService.resolveCodesByNames("scene", labels.getSceneTags());
-        // E 维（表面材质）与材质标签同源：E 值并入材质解析候选，统一走 material 字典归一
-        List<String> materialCandidates = new java.util.ArrayList<>(
-            labels.getMaterialTags() != null ? labels.getMaterialTags() : List.of());
-        String dimE = labels.getSixDimTags() != null ? labels.getSixDimTags().get("E") : null;
-        if (StringUtils.hasText(dimE)) {
-            materialCandidates.add(dimE.trim());
+        var protectedFields = com.rsdp.util.ManualOverrideFields.activePointers(rspu.getManualOverrideFields());
+        // Only accepted E predictions may also feed the material and fabric fields.
+        var predictions = labels.getSixDimTags() == null || !isEmptyJson(rspu.getSixDimTags(), "{}")
+            || protectedFields.contains("/sixDimTags") ? java.util.Map.<String,List<String>>of()
+            : sixDimSelectionService.suggestions(rspu, labels.getSixDimTags());
+        var materialCodes = new java.util.ArrayList<>(dictResolverService.resolveCodesByNames("material",
+            labels.getMaterialTags() == null ? List.of() : labels.getMaterialTags()));
+        var fabricCodes = new java.util.ArrayList<>(dictResolverService.resolveCodesByNames("fabric", labels.getFabricTags()));
+        for (String item : predictions.getOrDefault("E", List.of())) {
+            var codes = item.startsWith("fabric:") ? fabricCodes : materialCodes;
+            String code = item.substring(item.indexOf(':') + 1);
+            if (!codes.contains(code)) codes.add(code);
         }
-        List<String> materialCodes = dictResolverService.resolveCodesByNames("material", materialCandidates);
-        List<String> fabricCodes = dictResolverService.resolveCodesByNames("fabric", labels.getFabricTags());
-
-        String productName = updateRspu(rspu, labels, styleCode, materialCodes, fabricCodes, sceneCodes, modelName, operator);
+        String productName = updateRspu(rspu, labels, styleCode, materialCodes, fabricCodes, sceneCodes, predictions, modelName, operator);
         refreshStyleAssociations(rspuId, styleCode, secondaryStyleCodes, operator);
         refreshSceneAssociations(rspuId, sceneCodes, operator);
         markImageProcessed(imageId);
@@ -160,7 +164,7 @@ public class AiRecognitionPersistenceService {
     }
 
     private String updateRspu(RspuMaster rspu, AiLabels labels, String styleCode,
-                            List<String> materialCodes, List<String> fabricCodes, List<String> sceneCodes,
+                            List<String> materialCodes, List<String> fabricCodes, List<String> sceneCodes, java.util.Map<String,List<String>> predictions,
                             String modelName, String operator) {
         String rspuId = rspu.getRspuId();
         RspuMaster oldSnapshot = snapshot(rspu);
@@ -169,8 +173,8 @@ public class AiRecognitionPersistenceService {
         if (isBlankOrUnidentified(rspu.getPositioningLabel())) {
             rspu.setPositioningLabel(styleCode != null ? styleCode : labels.getStyle());
         }
-        if (isEmptyJson(rspu.getSixDimTags(), "{}")) {
-            rspu.setSixDimTags(toJson(normalizeSixDimTags(labels.getSixDimTags(), rspu.getCategoryCode(), materialCodes)));
+        if (!predictions.isEmpty()) {
+            rspu.setSixDimTags(toJson(predictions));
         }
         if (!StringUtils.hasText(rspu.getColorPrimaryName())) {
             rspu.setColorPrimaryName(labels.getColorPrimaryName());
@@ -191,13 +195,15 @@ public class AiRecognitionPersistenceService {
         if (isEmptyJson(rspu.getColorPrimaryHsv(), "[]")) {
             rspu.setColorPrimaryHsv(toJson(labels.getColorPrimaryHsv()));
         }
-        if (isEmptyJson(rspu.getMaterialTags(), "[]")) {
+        if (isEmptyJson(rspu.getMaterialTags(), "[]")
+                && !com.rsdp.util.ManualOverrideFields.isActive(rspu.getManualOverrideFields(), "/materialTags")) {
             rspu.setMaterialTags(toJson(materialCodes));
         }
         // 面料标签：与材质同模式，AI 只补空缺。
         // 面料由同一次 AI 调用综合图片文字与视觉输出（模型看图同时读字），
         // 无需像材质那样再做 OCR 文字覆盖
-        if (isEmptyJson(rspu.getFabricTags(), "[]")) {
+        if (isEmptyJson(rspu.getFabricTags(), "[]")
+                && !com.rsdp.util.ManualOverrideFields.isActive(rspu.getManualOverrideFields(), "/fabricTags")) {
             rspu.setFabricTags(toJson(fabricCodes));
         }
         if (isEmptyJson(rspu.getSceneTags(), "[]")) {
@@ -229,46 +235,6 @@ public class AiRecognitionPersistenceService {
         rspu.setStatus(persistedStatus);
         auditLogService.logUpdate("rspu_master", rspuId, oldSnapshot, rspu, resolveOperator(operator));
         return rspu.getProductName();
-    }
-
-    /**
-     * 六维标签归一（P1 枚举化）：AI 输出的枚举中文名/别名替换为带品类前缀的 dict_code
-     * （如 SF-宽厚扶手），筛选/精确匹配用码、展示用名；未命中保留原文并记日志
-     * （供字典运营补充枚举/别名）。
-     *
-     * <p>E 维度（表面材质）与材质标签同源（P3-⑤）：E 值已并入 material 字典解析候选，
-     * 此处 E 直接取第一个归一材质码的中文名（与 materialTags 展示同源，避免两处不一致）；
-     * 材质未归一时保留 AI 输出的 E 原文。</p>
-     *
-     * @param sixDimTags    AI 输出的六维标签（原始 map 不被修改，识别记录留档用原文）
-     * @param categoryCode  RSPU 品类码
-     * @param materialCodes 归一后的材质字典码列表（含 E 值并入的候选）
-     * @return 归一后的六维标签 map
-     */
-    private java.util.Map<String, String> normalizeSixDimTags(java.util.Map<String, String> sixDimTags, String categoryCode,
-                                                              List<String> materialCodes) {
-        if (sixDimTags == null || sixDimTags.isEmpty()) {
-            return sixDimTags;
-        }
-        java.util.Map<String, String> normalized = new java.util.LinkedHashMap<>(sixDimTags);
-        sixDimTags.forEach((dim, value) -> {
-            if ("E".equalsIgnoreCase(dim) || value == null || value.isBlank()) {
-                return;
-            }
-            String code = dictResolverService.resolveSixDimCode(dim, categoryCode, value);
-            if (code != null) {
-                normalized.put(dim, code);
-            } else {
-                log.info("六维标签未命中字典枚举，保留原文: dim={}, category={}, value={}", dim, categoryCode, value);
-            }
-        });
-        if (materialCodes != null && !materialCodes.isEmpty()) {
-            String materialName = dictResolverService.resolveNameByCode("material", materialCodes.get(0));
-            if (StringUtils.hasText(materialName)) {
-                normalized.put("E", materialName);
-            }
-        }
-        return normalized;
     }
 
     /**

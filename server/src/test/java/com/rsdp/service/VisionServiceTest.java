@@ -31,6 +31,7 @@ class VisionServiceTest {
     private VisionService visionService;
     private DictService dictService;
     private SixDimSchemaService sixDimSchemaService;
+    private KnowledgeProductTypeService productTypes;
 
     @BeforeEach
     void setUp() {
@@ -56,7 +57,8 @@ class VisionServiceTest {
             .thenReturn("本产品的六维标签定义如下（请严格按 A-F 输出，键名不变）：\n");
         when(sixDimSchemaService.getSchema(any())).thenReturn(schemaWithLabels());
 
-        visionService = new VisionService(restClient, new ObjectMapper(), dictService, sixDimSchemaService);
+        productTypes = mock(KnowledgeProductTypeService.class);
+        visionService = new VisionService(restClient, new ObjectMapper(), dictService, sixDimSchemaService, productTypes);
     }
 
     private com.rsdp.dto.response.SixDimSchemaResponse schemaWithLabels() {
@@ -167,7 +169,7 @@ class VisionServiceTest {
         assertThat(labels.getStyle()).isEqualTo("中古风");
         assertThat(labels.getColorPrimaryName()).isEqualTo("焦糖棕");
         assertThat(labels.getConfidence()).isEqualTo("high");
-        assertThat(labels.getSixDimTags()).containsEntry("A", "A字架形");
+        assertThat(labels.getSixDimTags()).containsEntry("A", List.of("A字架形"));
     }
 
     @Test
@@ -196,9 +198,9 @@ class VisionServiceTest {
 
         assertThat(labels.getStyle()).isEqualTo("侘寂");
         assertThat(labels.getSixDimTags())
-            .containsEntry("A", "一字型")
-            .containsEntry("E", "实木/布艺")
-            .containsEntry("F", "饱满蓬松软包");
+            .containsEntry("A", List.of("一字型"))
+            .containsEntry("E", List.of("实木", "布艺"))
+            .containsEntry("F", List.of("饱满蓬松软包"));
         assertThat(labels.getOcr().getProductName()).isEqualTo("扶摇沙发");
     }
 
@@ -689,6 +691,35 @@ class VisionServiceTest {
     }
 
     @Test
+    void typedRecognitionUsesBothApplicableProfilesAndOmitsLegacyOfficeCategories() throws Exception {
+        var entries = List.of("办公椅", "圆片座", "椭圆座", "矩形").stream().map(name -> {
+            CategoryDict d = new CategoryDict();
+            d.setDictCode("OF-" + name);
+            d.setDictName(name);
+            d.setParentCode("OF");
+            d.setRemark("俯视坐面长短轴分明，周边连续弯曲。斜拍需复核。");
+            return d;
+        }).toList();
+        when(dictService.listByType("six_dim_A")).thenReturn(entries);
+        when(productTypes.listProfiles("OF", "TASK_CHAIR")).thenReturn(List.of(
+            new KnowledgeProductTypeService.TypeProfile("TASK_CHAIR", "职员椅",
+                "{\"A\":{\"maxSelections\":1,\"optionCodes\":[\"OF-圆片座\"]}}", ""),
+            new KnowledgeProductTypeService.TypeProfile("DRAFTING_STOOL", "制图高椅",
+                "{\"A\":{\"optionCodes\":[\"OF-椭圆座\"]}}", "")));
+        stubFor(post(urlEqualTo("/chat/completions")).willReturn(aResponse().withStatus(200)
+            .withHeader("Content-Type", "application/json").withBody(buildChatCompletionResponseBody("{}"))));
+        visionService.recognizeTypedImage(new ByteArrayInputStream(new byte[]{1}), new byte[]{2}, "OF", "TASK_CHAIR");
+        verify(postRequestedFor(urlEqualTo("/chat/completions"))
+            .withRequestBody(containing("A 主轮廓最多一项"))
+            .withRequestBody(containing("圆片座（")).withRequestBody(containing("椭圆座（俯视坐面长短轴分明，周边连续弯曲）"))
+            .withRequestBody(notContaining("矩形（")).withRequestBody(notContaining("办公椅（")));
+        visionService.recognizeImage(new ByteArrayInputStream(new byte[]{1}), "OF");
+        verify(postRequestedFor(urlEqualTo("/chat/completions"))
+            .withRequestBody(containing("A 可选择多个"))
+            .withRequestBody(containing("矩形（")).withRequestBody(notContaining("办公椅（")));
+    }
+
+    @Test
     void recognizeImage_shouldInjectSixDimEnumsIntoPrompt() throws Exception {
         // P1 枚举化：按品类注入六维枚举（中文名+锚点），约束 AI 从枚举中选择
         CategoryDict arm = new CategoryDict();
@@ -723,7 +754,7 @@ class VisionServiceTest {
 
         // 注入本品类枚举名+锚点与选择约束；不注入其他品类条目
         verify(postRequestedFor(urlEqualTo("/chat/completions"))
-            .withRequestBody(containing("必须从下列对应枚举中精确选择一项"))
+            .withRequestBody(containing("A–F 的值均为字符串数组"))
             .withRequestBody(containing("宽厚扶手（扶手又宽又厚，顶面可置物/坐人）"))
             .withRequestBody(containing("异形/其他"))
             .withRequestBody(notMatching(".*TB-直边.*")));

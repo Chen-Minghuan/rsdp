@@ -310,14 +310,14 @@ public class RetrievalService {
         // 六维标签维度一致（配置开关默认关闭，灰度验证后开启；
         // 比较经品类字典归一，查询图枚举名与存库前缀码可互相命中）
         if (retrievalProperties.isSixDimRerankEnabled()) {
-            Map<String, String> querySixDim = queryLabels.getSixDimTags();
-            Map<String, String> rspuSixDim = parseJsonObject(rspu.getSixDimTags());
+            Map<String, List<String>> querySixDim = queryLabels.getSixDimTags();
+            Map<String, List<String>> rspuSixDim = com.rsdp.util.SixDimTags.read(rspu.getSixDimTags());
             if (querySixDim != null && !querySixDim.isEmpty() && !rspuSixDim.isEmpty()) {
                 int matched = 0;
-                for (Map.Entry<String, String> entry : querySixDim.entrySet()) {
-                    String rspuValue = rspuSixDim.get(entry.getKey());
-                    if (rspuValue != null
-                        && sixDimEquals(entry.getKey(), rspu.getCategoryCode(), entry.getValue(), rspuValue)) {
+                for (var entry : querySixDim.entrySet()) {
+                    List<String> stored = rspuSixDim.getOrDefault(entry.getKey(), List.of());
+                    if (entry.getValue().stream().anyMatch(query -> stored.stream().anyMatch(value ->
+                            sixDimEquals(entry.getKey(), rspu.getCategoryCode(), query, value)))) {
                         matched++;
                     }
                 }
@@ -331,32 +331,27 @@ public class RetrievalService {
         return Math.min(boost, 0.20);
     }
 
-    /**
-     * 六维同维度一致性判定（混合态兼容）：原值相等 → 品类字典归一码相等
-     * （枚举名/别名与前缀码互相命中）→ 去前缀精确相等兜底；E 维不走字典归一。
-     */
+    /** 兼容同品类历史裸名称和确认等义的旧码。跨品类码不能靠剥掉前缀获得加分。 */
     private boolean sixDimEquals(String dimKey, String categoryCode, String queryValue, String rspuValue) {
-        if (queryValue == null || rspuValue == null) {
-            return false;
-        }
-        if (queryValue.trim().equalsIgnoreCase(rspuValue.trim())) {
-            return true;
-        }
-        if (!"E".equalsIgnoreCase(dimKey) && categoryCode != null && !categoryCode.isBlank()) {
-            String queryCode = dictResolverService.resolveSixDimCode(dimKey, categoryCode, queryValue);
-            String rspuCode = dictResolverService.resolveSixDimCode(dimKey, categoryCode, rspuValue);
-            if (queryCode != null && queryCode.equals(rspuCode)) {
-                return true;
+        if (queryValue == null || rspuValue == null) return false;
+        String query = queryValue.trim(), stored = rspuValue.trim();
+        boolean material = "E".equalsIgnoreCase(dimKey);
+        if (!material) {
+            for (String value : List.of(query, stored)) {
+                if (value.matches("^[A-Z0-9]{2,8}-.+") && !value.startsWith(categoryCode + "-")) return false;
             }
+            query = SixDimSelectionService.EQUIVALENTS.getOrDefault(dimKey + ":" + query, query);
+            stored = SixDimSelectionService.EQUIVALENTS.getOrDefault(dimKey + ":" + stored, stored);
         }
-        return stripSixDimPrefix(queryValue).equalsIgnoreCase(stripSixDimPrefix(rspuValue));
-    }
-
-    /**
-     * 去掉六维值的品类前缀（如 SF-宽厚扶手 → 宽厚扶手），用于混合态精确比较。
-     */
-    private static String stripSixDimPrefix(String value) {
-        return value == null ? "" : value.trim().replaceAll("^[A-Z]{2}-", "");
+        if (query.equalsIgnoreCase(stored)) return true;
+        if (categoryCode == null || categoryCode.isBlank()) return false;
+        String queryCode = dictResolverService.resolveSixDimCode(dimKey, categoryCode, query);
+        String rspuCode = dictResolverService.resolveSixDimCode(dimKey, categoryCode, stored);
+        if (queryCode != null && rspuCode != null) return queryCode.equals(rspuCode);
+        if (material) return false;
+        String prefix = categoryCode + "-";
+        return (query.startsWith(prefix) ? query.substring(prefix.length()) : query)
+            .equalsIgnoreCase(stored.startsWith(prefix) ? stored.substring(prefix.length()) : stored);
     }
 
     /**
@@ -450,24 +445,6 @@ public class RetrievalService {
         } catch (Exception e) {
             log.warn("解析 JSON 数组失败：{}", json);
             return Collections.emptyList();
-        }
-    }
-
-    private Map<String, String> parseJsonObject(String json) {
-        if (json == null || json.isBlank()) {
-            return Collections.emptyMap();
-        }
-        try {
-            Map<String, Object> map = objectMapper.readValue(json, new TypeReference<Map<String, Object>>() {});
-            if (map == null) {
-                return Collections.emptyMap();
-            }
-            return map.entrySet().stream()
-                .filter(e -> e.getValue() != null)
-                .collect(Collectors.toMap(Map.Entry::getKey, e -> e.getValue().toString(), (a, b) -> a));
-        } catch (Exception e) {
-            log.warn("解析 JSON 对象失败：{}", json);
-            return Collections.emptyMap();
         }
     }
 

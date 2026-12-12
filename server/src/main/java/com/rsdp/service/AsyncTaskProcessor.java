@@ -203,7 +203,8 @@ public class AsyncTaskProcessor {
         if (isCategoryAutoDetectTask(inputRoot)) {
             try {
                 String detected = visionService.classifyCategory(new ByteArrayInputStream(originalImageBytes));
-                if (StringUtils.hasText(detected) && !detected.equalsIgnoreCase(categoryCode) && rspu != null) {
+                if (StringUtils.hasText(detected) && !detected.equalsIgnoreCase(categoryCode) && rspu != null
+                        && !StringUtils.hasText(rspu.getProductTypeCode())) {
                     String previous = categoryCode;
                     // 审计旧快照（P0-2）：品类纠正此前绕过审计日志
                     RspuMaster oldSnapshot = new RspuMaster();
@@ -229,9 +230,14 @@ public class AsyncTaskProcessor {
         boolean successSaved = false;
         try (InputStream imageStream = new ByteArrayInputStream(imageBytes)) {
             long aiStart = System.currentTimeMillis();
-            labels = subjectCropped
-                ? visionService.recognizeImage(imageStream, originalImageBytes, categoryCode)
-                : visionService.recognizeImage(imageStream, categoryCode);
+            if (rspu != null && StringUtils.hasText(rspu.getProductTypeCode())) {
+                labels = visionService.recognizeTypedImage(imageStream, subjectCropped ? originalImageBytes : null,
+                    categoryCode, rspu.getProductTypeCode());
+            } else {
+                labels = subjectCropped
+                    ? visionService.recognizeImage(imageStream, originalImageBytes, categoryCode)
+                    : visionService.recognizeImage(imageStream, categoryCode);
+            }
             processingTime = (int) (System.currentTimeMillis() - aiStart);
 
             // 文档导入时，页面级检测提取的产品旁说明文字合并进 OCR（裁剪图不含这些文字）
@@ -312,6 +318,13 @@ public class AsyncTaskProcessor {
                 // resultData 供录入中心展示：AI 原始标签 + 最终生效的产品名称（OCR 品名或品类回退名）
                 com.fasterxml.jackson.databind.node.ObjectNode resultNode = objectMapper.valueToTree(labels);
                 resultNode.put("productName", productName);
+                resultNode.put("categoryCode", categoryCode);
+                RspuMaster saved = rspuMapper.selectById(rspuId);
+                if (saved != null) {
+                    resultNode.put("productTypeCode", saved.getProductTypeCode());
+                    resultNode.set("sixDimTags", objectMapper.valueToTree(
+                        com.rsdp.util.SixDimTags.read(saved.getSixDimTags())));
+                }
                 // 分段耗时随任务结果落库（免改表），供批量导入性能分析按 taskId 回查
                 com.fasterxml.jackson.databind.node.ObjectNode timingNode = resultNode.putObject("stageTiming");
                 timingNode.put("queueWaitMs", queueWaitMs);

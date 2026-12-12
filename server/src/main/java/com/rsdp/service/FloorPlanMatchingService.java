@@ -375,8 +375,7 @@ public class FloorPlanMatchingService {
      * room_type 字典码 → 场景（scene）字典码映射（B4 户型图搭配回填 space_tag）。
      *
      * <p>两套字典码不同源（room_type：LIVING_ROOM/DINING_ROOM 等；scene：LIVING/BEDROOM 等），
-     * scene 字典暂无对应的空间类型（如 DINING_ROOM 餐厅、BAR、OUTDOOR）返回 {@code null}，
-     * 明细留空跟随产品场景推导，待 scene 字典补码后扩展映射。</p>
+     * 暂无对应场景码的空间类型返回 {@code null}，由产品场景推导。</p>
      *
      * @param roomType 户型图空间类型（room_type 字典码，可空）
      * @return 场景字典码；无对应时返回 {@code null}
@@ -387,6 +386,12 @@ public class FloorPlanMatchingService {
         }
         return switch (roomType) {
             case "LIVING_ROOM" -> "LIVING";
+            case "DINING_ROOM" -> "DINING";
+            case "ENTRYWAY", "KITCHEN", "BATHROOM", "BALCONY", "OUTDOOR", "BAR" -> roomType;
+            case "CHILDREN_ROOM" -> "CHILDREN";
+            case "OFFICE_TRAINING" -> "TRAINING";
+            case "OFFICE_RECEPTION" -> "RECEPTION";
+            case "OFFICE_PANTRY" -> "PANTRY";
             case "BEDROOM" -> "BEDROOM";
             case "STUDY_ROOM" -> "STUDY";
             case "CAFE" -> "CAFE";

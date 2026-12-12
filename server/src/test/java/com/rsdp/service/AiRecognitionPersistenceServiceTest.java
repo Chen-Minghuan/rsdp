@@ -64,6 +64,7 @@ class AiRecognitionPersistenceServiceTest {
     @BeforeEach
     void setUp() {
         injectField("objectMapper", objectMapper);
+        injectField("sixDimSelectionService", new SixDimSelectionService(dictResolverService, null, objectMapper));
         var user = User.withUsername("admin").password("").roles("ADMIN").build();
         var auth = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
         SecurityContextHolder.getContext().setAuthentication(auth);
@@ -106,7 +107,7 @@ class AiRecognitionPersistenceServiceTest {
         // AI 输出主风格「中古风」+ 备选「奶油风/北欧风」（含与主重复项，验证去重过滤）
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-TEST01");
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
 
         when(dictResolverService.resolveCodeByName("style", "中古风")).thenReturn("MC");
         when(dictResolverService.resolveCodesByNames("style", List.of("奶油风", "中古风", "北欧风")))
@@ -139,7 +140,7 @@ class AiRecognitionPersistenceServiceTest {
     void saveSuccess_shouldWritePrimaryOnlyWhenNoSecondaryStyles() {
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-TEST01");
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
 
         when(dictResolverService.resolveCodeByName("style", "中古风")).thenReturn("MC");
         when(dictResolverService.resolveCodesByNames("style", null)).thenReturn(List.of());
@@ -169,7 +170,7 @@ class AiRecognitionPersistenceServiceTest {
         rspu.setMaterialTags("[\"WO\"]");
         rspu.setSceneTags("[\"LIVING\"]");
         rspu.setColorPrimaryName("焦糖棕");
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
         when(rspuStyleMapper.selectCount(any())).thenReturn(1L);
         when(rspuSceneMapper.selectCount(any())).thenReturn(1L);
 
@@ -184,6 +185,8 @@ class AiRecognitionPersistenceServiceTest {
         labels.setColorPrimaryName("米白");
         labels.setSceneTags(List.of("卧室"));
         labels.setMaterialTags(List.of("金属"));
+        rspu.setCategoryCode("FS");
+        when(dictResolverService.resolveSixDimCode("A", "FS", "蛋形")).thenReturn("FS-蛋形/球形");
         labels.setSixDimTags(java.util.Map.of("A", "蛋形"));
         labels.setConfidence("high");
 
@@ -199,7 +202,7 @@ class AiRecognitionPersistenceServiceTest {
         verify(rspuSceneMapper, never()).insert(any(com.rsdp.entity.RspuScene.class));
 
         // 空缺字段（六维标签）由 AI 补充；AI 产物字段（置信度）始终更新
-        assertThat(rspu.getSixDimTags()).isEqualTo("{\"A\":\"蛋形\"}");
+        assertThat(rspu.getSixDimTags()).isEqualTo("{\"A\":[\"FS-蛋形/球形\"]}");
         assertThat(rspu.getAestheticsConfidence()).isEqualTo("high");
     }
 
@@ -208,7 +211,7 @@ class AiRecognitionPersistenceServiceTest {
         // RSPU 无产品名称时，AI OCR 提取的 productName 应补入
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-TEST01");
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
         when(rspuStyleMapper.selectCount(any())).thenReturn(1L);
         when(rspuSceneMapper.selectCount(any())).thenReturn(1L);
 
@@ -239,7 +242,7 @@ class AiRecognitionPersistenceServiceTest {
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-TEST01");
         rspu.setProductName("人工命名沙发");
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
         when(rspuStyleMapper.selectCount(any())).thenReturn(1L);
         when(rspuSceneMapper.selectCount(any())).thenReturn(1L);
 
@@ -266,7 +269,7 @@ class AiRecognitionPersistenceServiceTest {
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-TEST01");
         rspu.setCategoryCode("FS");
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
         when(rspuStyleMapper.selectCount(any())).thenReturn(1L);
         when(rspuSceneMapper.selectCount(any())).thenReturn(1L);
 
@@ -292,7 +295,7 @@ class AiRecognitionPersistenceServiceTest {
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-TEST01");
         rspu.setCategoryCode("FS");
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
         when(rspuStyleMapper.selectCount(any())).thenReturn(1L);
         when(rspuSceneMapper.selectCount(any())).thenReturn(1L);
 
@@ -320,7 +323,7 @@ class AiRecognitionPersistenceServiceTest {
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-TEST01");
         rspu.setPositioningLabel("待识别");
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
         when(rspuStyleMapper.selectCount(any())).thenReturn(0L);
         when(rspuSceneMapper.selectCount(any())).thenReturn(0L);
 
@@ -342,11 +345,11 @@ class AiRecognitionPersistenceServiceTest {
 
     @Test
     void saveSuccess_shouldNormalizeSixDimTagsToPrefixedDictCodes() throws Exception {
-        // P1 枚举化：命中的六维值替换为带品类前缀的 dict_code，未命中保留原文，E 维度不归一
+        // P1 枚举化：命中的六维值替换为带品类前缀的 dict_code，无法归一的原文只保留在识别结果
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-TEST01");
         rspu.setCategoryCode("SF");
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
         when(rspuStyleMapper.selectCount(any())).thenReturn(1L);
         when(rspuSceneMapper.selectCount(any())).thenReturn(1L);
 
@@ -357,6 +360,7 @@ class AiRecognitionPersistenceServiceTest {
         when(dictResolverService.resolveCodesByNames("fabric", null)).thenReturn(List.of());
         when(dictResolverService.resolveSixDimCode("C", "SF", "宽厚扶手")).thenReturn("SF-宽厚扶手");
         when(dictResolverService.resolveSixDimCode("F", "SF", "某种自由文本")).thenReturn(null);
+        when(dictResolverService.resolveSixDimCode("E", "SF", "皮革")).thenReturn(null);
 
         AiLabels labels = new AiLabels();
         labels.setStyle("中古风");
@@ -369,35 +373,59 @@ class AiRecognitionPersistenceServiceTest {
         persistenceService.saveSuccess("TASK-1", "RSPU-TEST01", "IMG-1", "REC-1",
             "qwen3-vl-plus", labels, 100);
 
-        // 命中 → 前缀码；未命中 → 原文；E 维度 → 原样不归一
-        java.util.Map<String, String> stored = objectMapper.readValue(rspu.getSixDimTags(),
-            objectMapper.getTypeFactory().constructMapType(java.util.Map.class, String.class, String.class));
+        // 未知词与未解析的材质不得写入商品
+        var stored = com.rsdp.util.SixDimTags.read(rspu.getSixDimTags());
         assertThat(stored)
-            .containsEntry("C", "SF-宽厚扶手")
-            .containsEntry("E", "皮革")
-            .containsEntry("F", "某种自由文本");
+            .containsEntry("C", List.of("SF-宽厚扶手"))
+            .doesNotContainKeys("E", "F");
         // AI 原始输出不被修改（识别记录留档用原文）
-        assertThat(labels.getSixDimTags()).containsEntry("C", "宽厚扶手");
+        assertThat(labels.getSixDimTags()).containsEntry("C", List.of("宽厚扶手"));
+    }
+
+    @Test
+    void declinedEAndManuallyClearedFabricMustNotReappear() {
+        var product = new RspuMaster();
+        product.setRspuId("RSPU-TEST01");
+        product.setCategoryCode("SF");
+        product.setSixDimTags("{}");
+        product.setFabricTags("[]");
+        product.setManualOverrideFields("{\"/sixDimTags\":{\"active\":true},\"/fabricTags\":{\"active\":true}}");
+        when(rspuMapper.selectForUpdate("RSPU-TEST01")).thenReturn(product);
+        when(rspuStyleMapper.selectCount(any())).thenReturn(1L);
+        when(rspuSceneMapper.selectCount(any())).thenReturn(1L);
+        when(dictResolverService.resolveCodesByNames("style", null)).thenReturn(List.of());
+        when(dictResolverService.resolveCodesByNames("scene", null)).thenReturn(List.of());
+        when(dictResolverService.resolveCodesByNames("material", List.of())).thenReturn(List.of());
+        when(dictResolverService.resolveCodesByNames("fabric", List.of("网布"))).thenReturn(List.of("WB"));
+        var labels = new AiLabels();
+        labels.setFabricTags(List.of("网布"));
+        labels.setSixDimTags(java.util.Map.of("E", "皮革"));
+        persistenceService.saveSuccess("TASK-1","RSPU-TEST01","IMG-1","REC-1","model",labels,100);
+        assertThat(product.getSixDimTags()).isEqualTo("{}");
+        assertThat(product.getFabricTags()).isEqualTo("[]");
+        assertThat(product.getMaterialTags()).isEqualTo("[]");
+        verify(dictResolverService, never()).resolveSixDimCode("E","SF","皮革");
     }
 
     @Test
     void saveSuccess_shouldSyncSixDimEFromMaterialTags() throws Exception {
-        // P3-⑤ E 维与材质标签同源：E 值并入 material 解析候选，落库 E 取归一材质码的中文名
+        // P3-⑤ E 维与材质标签同源：E 保留来源前缀，材质标签存裸编码
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-TEST01");
         rspu.setCategoryCode("SF");
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
         when(rspuStyleMapper.selectCount(any())).thenReturn(1L);
         when(rspuSceneMapper.selectCount(any())).thenReturn(1L);
 
         when(dictResolverService.resolveCodeByName("style", "中古风")).thenReturn("MC");
         when(dictResolverService.resolveCodesByNames("style", null)).thenReturn(List.of());
         when(dictResolverService.resolveCodesByNames("scene", null)).thenReturn(List.of());
-        // E 值「皮革」已并入材质解析候选
-        when(dictResolverService.resolveCodesByNames("material", List.of("头层牛皮", "皮革")))
+        // E 已通过共享字典解析，合并时按码去重
+        when(dictResolverService.resolveCodesByNames("material", List.of("头层牛皮")))
             .thenReturn(List.of("LE"));
         when(dictResolverService.resolveCodesByNames("fabric", null)).thenReturn(List.of());
-        when(dictResolverService.resolveNameByCode("material", "LE")).thenReturn("皮革");
+        when(dictResolverService.resolveSixDimCode("E", "SF", "皮革")).thenReturn("material:LE");
+        when(dictResolverService.resolveSixDimCode("A", "SF", "一字型")).thenReturn("SF-一字型");
 
         AiLabels labels = new AiLabels();
         labels.setStyle("中古风");
@@ -407,11 +435,10 @@ class AiRecognitionPersistenceServiceTest {
         persistenceService.saveSuccess("TASK-1", "RSPU-TEST01", "IMG-1", "REC-1",
             "qwen3-vl-plus", labels, 100);
 
-        // 材质标签归一为字典码；六维 E 与材质同源（取归一材质码的中文名）
+        // A 和 E 分别归一，与 Map 遍历顺序无关。
         assertThat(rspu.getMaterialTags()).isEqualTo("[\"LE\"]");
-        java.util.Map<String, String> stored = objectMapper.readValue(rspu.getSixDimTags(),
-            objectMapper.getTypeFactory().constructMapType(java.util.Map.class, String.class, String.class));
-        assertThat(stored).containsEntry("E", "皮革");
+        var stored = com.rsdp.util.SixDimTags.read(rspu.getSixDimTags());
+        assertThat(stored).containsEntry("E", List.of("material:LE")).containsEntry("A", List.of("SF-一字型"));
     }
 
     @Test
@@ -421,7 +448,7 @@ class AiRecognitionPersistenceServiceTest {
         rspu.setRspuId("RSPU-TEST01");
         rspu.setCategoryCode("FS");
         rspu.setPositioningLabel("待识别");
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
         when(rspuStyleMapper.selectCount(any())).thenReturn(1L);
         when(rspuSceneMapper.selectCount(any())).thenReturn(1L);
 
@@ -454,7 +481,7 @@ class AiRecognitionPersistenceServiceTest {
         rspu.setCategoryCode("FS");
         rspu.setPositioningLabel("待识别");
         rspu.setStatus("processing");
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
         when(rspuMapper.update(org.mockito.ArgumentMatchers.isNull(), any(com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper.class)))
             .thenReturn(1);
         when(rspuStyleMapper.selectCount(any())).thenReturn(1L);
@@ -490,7 +517,7 @@ class AiRecognitionPersistenceServiceTest {
         rspu.setRspuId("RSPU-TEST01");
         rspu.setCategoryCode("FS");
         rspu.setPositioningLabel("待识别");
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
         when(rspuStyleMapper.selectCount(any())).thenReturn(1L);
         when(rspuSceneMapper.selectCount(any())).thenReturn(1L);
 
@@ -516,7 +543,7 @@ class AiRecognitionPersistenceServiceTest {
         // P0-1：异步链路显式传入任务创建人，审计操作人不再是 SecurityContext 里的用户/anonymous
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-TEST01");
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
         when(rspuStyleMapper.selectCount(any())).thenReturn(1L);
         when(rspuSceneMapper.selectCount(any())).thenReturn(1L);
 
@@ -541,7 +568,7 @@ class AiRecognitionPersistenceServiceTest {
         // 旧签名（operator=null）：回落 SecurityOperatorContext.currentUsername()（测试上下文为 admin）
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-TEST01");
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
         when(rspuStyleMapper.selectCount(any())).thenReturn(1L);
         when(rspuSceneMapper.selectCount(any())).thenReturn(1L);
 
@@ -579,7 +606,7 @@ class AiRecognitionPersistenceServiceTest {
         // P2-5：AI 补建风格/场景关联时，每 RSPU 记一条汇总审计（detail 为码集合）
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-TEST01");
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
         when(rspuStyleMapper.selectCount(any())).thenReturn(0L);
         when(rspuSceneMapper.selectCount(any())).thenReturn(0L);
 
@@ -603,7 +630,7 @@ class AiRecognitionPersistenceServiceTest {
     @Test
     void saveSuccess_shouldSkipAllWritesWhenRspuNotFound() {
         // RSPU 不存在（含已软删，@TableLogic 查不到）：记 warn 直接返回，不做任何写入（防孤儿行）
-        when(rspuMapper.selectById(eq("RSPU-MISSING"))).thenReturn(null);
+        when(rspuMapper.selectForUpdate(eq("RSPU-MISSING"))).thenReturn(null);
 
         AiLabels labels = new AiLabels();
         labels.setStyle("中古风");
@@ -625,7 +652,7 @@ class AiRecognitionPersistenceServiceTest {
         // 主风格归一失败（字典未命中返回 null）：不阻断备选风格写入，备选集合照常入库（均为非主）
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-TEST01");
-        when(rspuMapper.selectById(eq("RSPU-TEST01"))).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate(eq("RSPU-TEST01"))).thenReturn(rspu);
 
         when(dictResolverService.resolveCodeByName("style", "小众混搭风")).thenReturn(null);
         when(dictResolverService.resolveCodesByNames("style", List.of("奶油风", "北欧风")))

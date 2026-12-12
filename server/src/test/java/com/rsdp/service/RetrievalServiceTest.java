@@ -329,6 +329,16 @@ class RetrievalServiceTest {
     }
 
     @Test
+    void rerankUnderstandsRetiredEquivalentsButRejectsForeignPrefixes() {
+        Boolean foreign = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+            retrievalService, "sixDimEquals", "C","FS","SF-无扶手","无扶手");
+        Boolean retired = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+            retrievalService, "sixDimEquals", "C","PD","PD-合页铰接","PD-片间铰链");
+        assertThat(foreign).isFalse();
+        assertThat(retired).isTrue();
+    }
+
+    @Test
     void searchSimilar_byImage_sixDimRerankEnabled_shouldBoostWithNormalizedCodes() {
         // Given：开启开关后，查询图枚举名「一字型」与存库前缀码「SF-一字型」经字典归一为同码，应命中
         retrievalProperties.setSixDimRerankEnabled(true);

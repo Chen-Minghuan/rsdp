@@ -425,10 +425,10 @@ class FloorPlanMatchingServiceTest {
         assertThat(createCaptor.getValue().getItems())
             .extracting(SchemeItemRequest::getRspuId)
             .containsExactly("RSPU-SF", "RSPU-DT");
-        // B4：逐空间回填 space_tag——客厅 LIVING_ROOM → LIVING；餐厅 DINING_ROOM 无 scene 对应留空
+        // B4：逐空间回填 space_tag——客厅 LIVING_ROOM → LIVING；餐厅 DINING_ROOM → DINING
         assertThat(createCaptor.getValue().getItems())
             .extracting(SchemeItemRequest::getSpaceTag)
-            .containsExactly("LIVING", null);
+            .containsExactly("LIVING", "DINING");
         verify(schemeMapper).updateById(org.mockito.ArgumentMatchers
             .argThat((Scheme s) -> "FPA-1".equals(s.getAnalysisId())));
     }

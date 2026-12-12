@@ -326,7 +326,7 @@ public class StyleMatchingService {
         }
 
         List<String> matched = new ArrayList<>();
-        ctx.sixDimTags.forEach((dimKey, dimValue) -> {
+        ctx.sixDimTags.forEach((dimKey, values) -> values.forEach(dimValue -> {
             String valueCode = "E".equalsIgnoreCase(dimKey) ? null
                 : dictResolver.resolveSixDimCode(dimKey, ctx.categoryCode, dimValue);
             for (String keyword : caseKeywords) {
@@ -335,12 +335,12 @@ public class StyleMatchingService {
                     break;
                 }
             }
-        });
+        }));
 
         boolean hasMatch = !matched.isEmpty();
         elementMatches.add(ElementMatchDetail.builder()
             .type("six_dim")
-            .value(String.join(",", ctx.sixDimTags.values()))
+            .value(ctx.sixDimTags.values().stream().flatMap(List::stream).collect(java.util.stream.Collectors.joining(",")))
             .role("compatible")
             .matched(hasMatch)
             .reason(hasMatch ? "六维标签与风格案例特征匹配" : "六维标签与风格案例特征不匹配")
@@ -500,7 +500,7 @@ public class StyleMatchingService {
         private final List<String> categories = new ArrayList<>();
         private final List<String> moods = new ArrayList<>();
         /** 六维标签（维度键 → 值），保留维度键以便按品类字典归一匹配。 */
-        private final Map<String, String> sixDimTags = new LinkedHashMap<>();
+        private final Map<String, List<String>> sixDimTags = new LinkedHashMap<>();
         /** 品类码，六维字典归一的上下文；可为 null。 */
         private final String categoryCode;
 
@@ -516,10 +516,8 @@ public class StyleMatchingService {
                 materials.add(labels.getOcr().getMaterialDescription());
             }
             if (labels.getSixDimTags() != null) {
-                labels.getSixDimTags().forEach((key, value) -> {
-                    if (StringUtils.hasText(value)) {
-                        sixDimTags.put(key, value);
-                    }
+                labels.getSixDimTags().forEach((key, values) -> {
+                    if (!values.isEmpty()) sixDimTags.put(key, values);
                 });
             }
         }

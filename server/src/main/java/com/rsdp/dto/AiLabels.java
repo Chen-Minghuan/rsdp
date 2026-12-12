@@ -12,7 +12,13 @@ public class AiLabels {
      * 备选风格（模型判断产品也可能适用的其他风格，不含主风格）。
      */
     private List<String> secondaryStyles;
-    private Map<String, String> sixDimTags;
+    private Map<String, java.util.List<String>> sixDimTags;
+
+    /** Reads A–F arrays and accepts legacy scalar input. */
+    @com.fasterxml.jackson.annotation.JsonSetter("sixDimTags")
+    public void setSixDimTags(Map<String, ?> tags) {
+        this.sixDimTags = com.rsdp.util.SixDimTags.normalize(tags);
+    }
     private String colorPrimaryName;
     private List<Double> colorPrimaryHsv;
     private List<String> materialTags;

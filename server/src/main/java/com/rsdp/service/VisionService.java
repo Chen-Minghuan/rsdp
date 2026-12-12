@@ -53,6 +53,7 @@ public class VisionService {
     private final ObjectMapper objectMapper;
     private final DictService dictService;
     private final SixDimSchemaService sixDimSchemaService;
+    private final KnowledgeProductTypeService productTypes;
 
     @Value("${rsdp.ai.model}")
     private String model;
@@ -102,12 +103,12 @@ public class VisionService {
           "style": "风格名称，必须从以下枚举中精确选择：%s。严禁使用枚举外的风格名称。",
           "secondaryStyles": ["若产品明显也适用于其他风格，从同一枚举中再选最多2个作为备选风格（不含主风格）；没有明显备选则输出空数组"],
           "sixDimTags": {
-            "A": "维度A",
-            "B": "维度B",
-            "C": "维度C",
-            "D": "维度D",
-            "E": "维度E",
-            "F": "维度F"
+            "A": ["维度A"],
+            "B": ["维度B"],
+            "C": ["维度C"],
+            "D": ["维度D"],
+            "E": ["维度E"],
+            "F": ["维度F"]
           },
           "colorPrimaryName": "主色名称，如：焦糖棕、米白、原木色",
           "colorPrimaryHsv": [H值0-360, S值0-1, V值0-1],
@@ -165,38 +166,7 @@ public class VisionService {
      * @return AI 识别标签
      */
     public AiLabels recognizeImage(InputStream imageStream, String categoryCode) {
-        try (imageStream) {
-            byte[] imageBytes = imageStream.readAllBytes();
-            if (imageBytes.length == 0) {
-                throw new ExternalServiceException("图片流为空");
-            }
-
-            if (mockEnabled) {
-                log.info("AI 识别 Mock 已启用，返回模拟识别结果");
-                return buildMockLabels();
-            }
-
-            String base64 = Base64.getEncoder().encodeToString(imageBytes);
-
-            String userPrompt = buildUserPrompt(categoryCode);
-            OpenAiChatRequest request = OpenAiChatRequest.builder()
-                .model(model)
-                .messages(List.of(
-                    OpenAiChatMessage.text("system", SYSTEM_PROMPT),
-                    OpenAiChatMessage.vision("user", userPrompt, base64)
-                ))
-                .temperature(0.3)
-                .maxTokens(4096)
-                .responseFormat(OpenAiChatRequest.ResponseFormat.builder().type("json_object").build())
-                .build();
-
-            String json = executeChat(request, "AI 识别");
-            return parseLabels(json);
-
-        } catch (IOException e) {
-            log.error("读取图片流失败", e);
-            throw new ExternalServiceException("读取图片流失败", e);
-        }
+        return recognizeTypedImage(imageStream, null, categoryCode, null);
     }
 
     /**
@@ -207,56 +177,10 @@ public class VisionService {
      */
     private AiLabels parseLabels(String json) {
         try {
-            return objectMapper.readValue(normalizeSixDimTagsJson(json), AiLabels.class);
+            return objectMapper.readValue(json, AiLabels.class);
         } catch (IOException e) {
             log.error("解析 AI 识别结果失败，json={}", json, e);
             throw new ExternalServiceException("解析 AI 识别结果失败", e);
-        }
-    }
-
-    /**
-     * 六维标签容错归一：AI 偶发把某维返回为数组（如 "E": ["实木","布艺"]），
-     * 而 AiLabels.sixDimTags 是 Map&lt;String,String&gt;，直接反序列化会抛
-     * MismatchedInputException 导致整个识别结果判失败。此处把数组值合并为
-     * "/" 分隔的字符串（空数组归一为 null），其余内容原样保留。
-     *
-     * @param json AI 原始返回
-     * @return 归一后的 JSON；解析失败时原样返回（由后续反序列化报错）
-     */
-    static String normalizeSixDimTagsJson(String json) {
-        try {
-            com.fasterxml.jackson.databind.JsonNode root = new ObjectMapper().readTree(json);
-            com.fasterxml.jackson.databind.JsonNode tags = root.path("sixDimTags");
-            if (!tags.isObject()) {
-                return json;
-            }
-            com.fasterxml.jackson.databind.node.ObjectNode tagObj =
-                (com.fasterxml.jackson.databind.node.ObjectNode) tags;
-            List<String> fieldNames = new ArrayList<>();
-            tagObj.fieldNames().forEachRemaining(fieldNames::add);
-            boolean changed = false;
-            for (String field : fieldNames) {
-                com.fasterxml.jackson.databind.JsonNode value = tagObj.get(field);
-                if (value == null || !value.isArray()) {
-                    continue;
-                }
-                List<String> parts = new ArrayList<>();
-                value.forEach(node -> {
-                    if (node.isTextual() && StringUtils.hasText(node.asText())) {
-                        parts.add(node.asText().trim());
-                    }
-                });
-                if (parts.isEmpty()) {
-                    tagObj.putNull(field);
-                } else {
-                    tagObj.put(field, String.join("/", parts));
-                }
-                changed = true;
-            }
-            return changed ? root.toString() : json;
-        } catch (Exception e) {
-            log.warn("六维标签 JSON 归一失败，按原文继续：{}", e.getMessage());
-            return json;
         }
     }
 
@@ -273,35 +197,40 @@ public class VisionService {
      * @return AI 识别标签
      */
     public AiLabels recognizeImage(InputStream croppedImageStream, byte[] originalImageBytes, String categoryCode) {
+        return recognizeTypedImage(croppedImageStream, originalImageBytes, categoryCode, null);
+    }
+
+    /** 使用已确认的二级品类限定识别候选，未配置专属词表时沿用品类词条。 */
+    public AiLabels recognizeTypedImage(InputStream croppedImageStream, byte[] originalImageBytes,
+                                        String categoryCode, String typeCode) {
         try (croppedImageStream) {
             byte[] croppedBytes = croppedImageStream.readAllBytes();
             if (croppedBytes.length == 0) {
                 throw new ExternalServiceException("图片流为空");
-            }
-            if (originalImageBytes == null || originalImageBytes.length == 0) {
-                return recognizeImage(new ByteArrayInputStream(croppedBytes), categoryCode);
             }
             if (mockEnabled) {
                 log.info("AI 识别 Mock 已启用，返回模拟识别结果");
                 return buildMockLabels();
             }
 
-            String userPrompt = DUAL_IMAGE_NOTE + buildUserPrompt(categoryCode);
+            boolean dual = originalImageBytes != null && originalImageBytes.length > 0;
+            String userPrompt = (dual ? DUAL_IMAGE_NOTE : "") + buildUserPrompt(categoryCode, typeCode);
+            String subject = Base64.getEncoder().encodeToString(croppedBytes);
+            OpenAiChatMessage user = dual
+                ? OpenAiChatMessage.multiVision("user", userPrompt, List.of(subject, Base64.getEncoder().encodeToString(originalImageBytes)))
+                : OpenAiChatMessage.vision("user", userPrompt, subject);
             OpenAiChatRequest request = OpenAiChatRequest.builder()
                 .model(model)
                 .messages(List.of(
                     OpenAiChatMessage.text("system", SYSTEM_PROMPT),
-                    OpenAiChatMessage.multiVision("user", userPrompt, List.of(
-                        Base64.getEncoder().encodeToString(croppedBytes),
-                        Base64.getEncoder().encodeToString(originalImageBytes)
-                    ))
+                    user
                 ))
                 .temperature(0.3)
                 .maxTokens(4096)
                 .responseFormat(OpenAiChatRequest.ResponseFormat.builder().type("json_object").build())
                 .build();
 
-            String json = executeChat(request, "AI 识别（双图）");
+            String json = executeChat(request, dual ? "AI 识别（双图）" : "AI 识别");
             return parseLabels(json);
         } catch (IOException e) {
             log.error("读取图片流失败", e);
@@ -382,13 +311,13 @@ public class VisionService {
      * @param categoryCode 产品品类码
      * @return 完整的用户提示词
      */
-    private String buildUserPrompt(String categoryCode) {
+    private String buildUserPrompt(String categoryCode, String typeCode) throws IOException {
         String styleEnum = buildEnumText("style");
         String sceneEnum = buildEnumText("scene");
         String materialEnum = buildEnumText("material");
         String fabricEnum = buildEnumText("fabric");
         String sixDimDescription = sixDimSchemaService.buildPromptDescription(categoryCode);
-        String sixDimEnum = buildSixDimEnumPrompt(categoryCode);
+        String sixDimEnum = buildSixDimEnumPrompt(categoryCode, typeCode);
         return USER_PROMPT_TEMPLATE.formatted(styleEnum, sixDimDescription + sixDimEnum,
             styleEnum, sceneEnum, materialEnum, fabricEnum);
     }
@@ -398,16 +327,30 @@ public class VisionService {
      *
      * <p>按品类从 category_dict 读取 six_dim_A~D/F 字典（parent_code = 品类码），
      * 每个枚举值只注入「中文名（一句话锚点）」控制 token 成本：锚点取自 remark（视觉判别要点），
-     * 超过 20 字时截到首个分句。完整判别要点与 aliases 留在字典，不进 prompt。
+     * 优先保留完整的首句判据。完整判别要点与 aliases 留在字典，不进 prompt。
      * E 维度（表面材质）不建独立枚举，提示 AI 从材质/面料枚举中选择。
      * 品类无六维字典（如 GENERIC）时返回空串，prompt 行为与枚举化前一致。</p>
      *
      * @param categoryCode 产品品类码
      * @return 枚举约束文本，无字典时返回空串
      */
-    private String buildSixDimEnumPrompt(String categoryCode) {
+    private String buildSixDimEnumPrompt(String categoryCode, String typeCode) throws IOException {
         if (categoryCode == null || categoryCode.isBlank()) {
             return "";
+        }
+        Map<String, Set<String>> scope = new HashMap<>();
+        boolean singleOutline = false;
+        if (StringUtils.hasText(typeCode)) {
+            for (var profile : productTypes.listProfiles(categoryCode, typeCode)) {
+                var axes = objectMapper.readTree(profile.dims());
+                singleOutline |= axes.path("A").path("maxSelections").asInt() == 1;
+                for (String dim : List.of("A", "B", "C", "D", "F")) {
+                    var codes = scope.computeIfAbsent(dim, key -> new LinkedHashSet<>());
+                    for (var value : axes.path(dim).path("optionCodes")) {
+                        codes.add(value.asText());
+                    }
+                }
+            }
         }
         var schema = sixDimSchemaService.getSchema(categoryCode);
         StringBuilder sb = new StringBuilder();
@@ -420,6 +363,8 @@ public class VisionService {
                 }
                 entries = all.stream()
                     .filter(d -> categoryCode.equalsIgnoreCase(d.getParentCode() == null ? "" : d.getParentCode()))
+                    .filter(d -> !"A".equals(dim) || d.getDictCode() == null || !SixDimSelectionService.LEGACY_OFFICE_CATEGORIES.contains(d.getDictCode()))
+                    .filter(d -> !scope.containsKey(dim) || scope.get(dim).contains(d.getDictCode()))
                     .sorted(java.util.Comparator.comparingInt(d -> d.getSortOrder() == null ? 0 : d.getSortOrder()))
                     .toList();
             } catch (Exception e) {
@@ -440,28 +385,18 @@ public class VisionService {
         }
         return """
             六维标签枚举约束（保证输出一致、可统计，务必遵守）：
-            A~D、F 每个维度必须从下列对应枚举中精确选择一项，只输出枚举中文名（不要带括号锚点）；确实无法归入任何一项时输出 "其他"。
-            E 维度请从上方的材质/面料枚举中选择。
-            """ + sb;
+            A–F 的值均为字符串数组。%sB、C、D、F 从对应枚举中选择所有能够独立确认且可同时存在的值。
+            同一部件的“无扶手、无靠背、无软包”等否定项不能与其正向特征并选。只输出枚举中文名，不附括号锚点。看不清或没有可确认项时输出 []。E 从上方的材质和面料枚举选择可见的各部件材料。
+            """.formatted(singleOutline ? "A 主轮廓最多一项。" : "A 可选择多个能同时确认的形态。") + sb;
     }
 
-    /**
-     * 从 remark（视觉判别要点）提取一句话锚点：不超过 20 字直接使用，
-     * 超过则截到首个分句（仍超长再硬截 20 字），控制 prompt token 成本。
-     */
+    /** 优先保留第一个完整判据，避免把“外缘连续成弧”等区分依据截掉。 */
     private String anchorOf(String remark) {
-        if (remark == null || remark.isBlank()) {
-            return "";
-        }
-        String anchor = remark.trim();
-        if (anchor.length() > 20) {
-            int cut = anchor.indexOf('，');
-            if (cut > 0) {
-                anchor = anchor.substring(0, cut);
-            }
-            if (anchor.length() > 20) {
-                anchor = anchor.substring(0, 20);
-            }
+        if (!StringUtils.hasText(remark)) return "";
+        String anchor = remark.trim().split("[。；\\n]", 2)[0];
+        if (anchor.length() > 36) {
+            int cut = anchor.lastIndexOf('，', 36);
+            anchor = anchor.substring(0, cut > 0 ? cut : 36);
         }
         return "（" + anchor + "）";
     }
