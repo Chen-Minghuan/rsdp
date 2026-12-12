@@ -1,5 +1,5 @@
 import { apiClient, type ApiResult } from './client'
-import type { DictItem, DictTypeSummary, SixDimSchemaData } from '@/types/dict'
+import type { DictItem, DictTypeSummary, SixDimSchemaData, ProductTypeOption, SixDimTypeProfile } from '@/types/dict'
 import type { ApiOptions } from './product'
 
 export interface DictCreatePayload {
@@ -7,6 +7,7 @@ export interface DictCreatePayload {
   dictCode: string
   dictName: string
   dictNameEn?: string
+  aliases?: string[]
   /** 父级编码（如 six_dim_* 类型的所属品类码），可选 */
   parentCode?: string
   /** 备注说明（六维字典为视觉判别要点），可选 */
@@ -50,9 +51,9 @@ export async function updateDict(
   options?: ApiOptions
 ): Promise<DictItem> {
   const { data: result } = await apiClient.put<ApiResult<DictItem>>(
-    `/v1/dicts/${dictType}/${dictCode}`,
+    `/v1/dicts/${dictType}/by-code`,
     payload,
-    { signal: options?.signal }
+    { params: { dictCode }, signal: options?.signal }
   )
   return result.data
 }
@@ -67,9 +68,9 @@ export async function updateDictStatus(
   options?: ApiOptions
 ): Promise<DictItem> {
   const { data: result } = await apiClient.patch<ApiResult<DictItem>>(
-    `/v1/dicts/${dictType}/${dictCode}/status`,
+    `/v1/dicts/${dictType}/by-code/status`,
     { status },
-    { signal: options?.signal }
+    { params: { dictCode }, signal: options?.signal }
   )
   return result.data
 }
@@ -129,4 +130,17 @@ export async function updateSixDimSchemaDim(
     { signal: options?.signal }
   )
   return result.data
+}
+
+export async function listProductTypes(categoryCode: string, options?: ApiOptions): Promise<ProductTypeOption[]> {
+  const { data } = await apiClient.get<ApiResult<ProductTypeOption[]>>('/v1/dicts/product-types', { params: { categoryCode }, signal: options?.signal })
+  return data.data ?? []
+}
+
+export async function listProductTypeProfiles(categoryCode: string, productTypeCode: string, options?: ApiOptions): Promise<SixDimTypeProfile[]> {
+  const { data } = await apiClient.get<ApiResult<SixDimTypeProfile[]>>('/v1/dicts/product-type-profiles', {
+    params: { categoryCode, productTypeCode },
+    signal: options?.signal
+  })
+  return data.data ?? []
 }

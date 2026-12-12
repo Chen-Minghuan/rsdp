@@ -7,9 +7,9 @@ export interface DictItem {
   dictNameEn?: string
   parentCode?: string
   sortOrder?: number
-  /** 状态（enabled/disabled），仅全量查询（all=true）返回 */
+  /** 状态（active/disabled），普通查询仅返回启用项 */
   status?: string
-  /** 别名列表（AI 识别同义词归一），仅全量查询（all=true）返回 */
+  /** 别名列表，用于常见叫法搜索和识别归一 */
   aliases?: string[]
   /** 备注说明；六维字典为视觉判别要点（AI prompt 锚点） */
   remark?: string
@@ -40,4 +40,17 @@ export interface SixDimSchemaData {
   categoryCode: string
   categoryName: string
   dims: Record<string, SixDimDimDef>
+}
+
+export interface ProductTypeOption {
+  aliases?: string[]
+  code: string
+  name: string
+}
+
+export interface SixDimTypeProfile {
+  code: string
+  name: string
+  dims: Record<string, { description: string; maxSelections?: number; optionCodes: string[] }>
+  layoutNote: string
 }

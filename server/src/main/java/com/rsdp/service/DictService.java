@@ -122,6 +122,14 @@ public class DictService {
         dict.setRemark(StringUtils.hasText(dict.getRemark()) ? dict.getRemark().trim() : null);
         dict.setSortOrder(resolveNextSortOrder(dictType));
         dict.setStatus(STATUS_ACTIVE);
+        if (dictType.startsWith("six_dim_")) {
+            String prefix = dictCode.substring(0, dictCode.indexOf('-'));
+            if (dict.getParentCode() != null && !prefix.equalsIgnoreCase(dict.getParentCode())) {
+                throw new BusinessException("六维编码前缀与所属品类不一致，请使用 " + dict.getParentCode() + "- 开头的编码");
+            }
+            dict.setParentCode(prefix);
+            checkSixDimNames(dict);
+        }
         categoryDictMapper.insert(dict);
         auditLogService.logCreate("category_dict", dictType + ":" + dictCode, dict,
             SecurityOperatorContext.currentUsername());
@@ -161,6 +169,8 @@ public class DictService {
             dict.setRemark(remark.trim().isEmpty() ? null : remark.trim());
         }
 
+        if (dictName != null || dictNameEn != null || aliases != null) checkSixDimNames(dict);
+
         // category_dict 为 (dict_type, dict_code) 复合主键，@TableId 仅标注 dict_type，
         // updateById 会误更新同类型全部行，必须按复合条件显式更新可编辑列
         categoryDictMapper.update(null, new UpdateWrapper<CategoryDict>()
@@ -193,6 +203,7 @@ public class DictService {
         CategoryDict oldSnapshot = snapshot(dict);
 
         dict.setStatus(status);
+        checkSixDimNames(dict);
         // 同 updateDict：复合主键下 updateById 会误更新同类型全部行，按复合条件只更新 status 列
         categoryDictMapper.update(null, new UpdateWrapper<CategoryDict>()
             .eq("dict_type", dict.getDictType())
@@ -257,7 +268,8 @@ public class DictService {
         return null;
     }
 
-    private String serializeAliases(List<String> aliases) {
+    /** 清除空别名和重复叫法，转为字典项存储的 JSON 数组。 */
+    public String serializeAliases(List<String> aliases) {
         List<String> cleaned = aliases.stream()
             .filter(StringUtils::hasText)
             .map(String::trim)
@@ -293,6 +305,29 @@ public class DictService {
             throw new BusinessException("不允许扩展该字典类型: " + dictType);
         }
         return normalized;
+    }
+
+    private void checkSixDimNames(CategoryDict dict) {
+        if (!dict.getDictType().startsWith("six_dim_") || !STATUS_ACTIVE.equals(dict.getStatus())) return;
+        var names = sixDimNames(dict);
+        for (var other : categoryDictMapper.selectByType(dict.getDictType())) {
+            if (!java.util.Objects.equals(dict.getParentCode(), other.getParentCode())
+                    || dict.getDictCode().equals(other.getDictCode())) continue;
+            for (String name : sixDimNames(other)) {
+                if (names.contains(name)) {
+                    throw new BusinessException("「" + name + "」已用于同品类同维度的「" + other.getDictName() + "」，请核对名称或别名");
+                }
+            }
+        }
+    }
+
+    private java.util.Set<String> sixDimNames(CategoryDict item) {
+        return java.util.stream.Stream.concat(
+                java.util.stream.Stream.of(item.getDictName(), item.getDictNameEn(), item.getDictCode()),
+                parseAliases(item.getAliases()).stream())
+            .filter(StringUtils::hasText)
+            .map(name -> name.replaceAll("(?U)\\s+", "").toLowerCase(java.util.Locale.ROOT))
+            .collect(java.util.stream.Collectors.toSet());
     }
 
     private String validateAndNormalizeCode(String dictType, String dictCode) {

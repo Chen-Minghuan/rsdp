@@ -135,15 +135,15 @@ export const DICT_TYPE_GROUPS: DictTypeGroup[] = [
   {
     key: 'six-dim',
     label: '六维标签',
-    description: '产品形态特征枚举（A~F 六维），驱动 AI 识别、同义词归一与形态筛选；按品类隔离维护',
+    description: '按一级品类和二级品类查看 A–F 词表',
     types: [
       { dictType: 'six_dim_schema', label: '维度定义', description: '各品类 A~F 维度的语义定义（标签+取值说明），直接进入 AI 识别 prompt 与前端展示；新增品类定义由数据脚本维护', usages: ['AI prompt', '前端展示'] },
-      { dictType: 'six_dim_A', label: '六维-A', description: 'A 维度枚举（多数品类为整体造型/轮廓，办公家具为二级品类细分）。编码规则：{品类码}-{中文名}，如 SF-宽厚扶手', usages: ['AI识别候选', '形态筛选'] },
-      { dictType: 'six_dim_B', label: '六维-B', description: 'B 维度枚举（坐具为靠背，桌几为台面，床为床头，灯具为灯罩/出光）。编码规则：{品类码}-{中文名}', usages: ['AI识别候选', '形态筛选'] },
-      { dictType: 'six_dim_C', label: '六维-C', description: 'C 维度枚举（坐具为扶手，桌几为边缘工艺，柜类为拉手，灯具为灯臂/连接）。编码规则：{品类码}-{中文名}', usages: ['AI识别候选', '形态筛选'] },
-      { dictType: 'six_dim_D', label: '六维-D', description: 'D 维度枚举（各品类统一为腿部/底座/安装方式）。编码规则：{品类码}-{中文名}', usages: ['AI识别候选', '形态筛选'] },
-      { dictType: 'six_dim_E', label: '六维-E', description: 'E 维度（表面材质）不设独立枚举，统一引用「材质 / 面料」字典，避免同源属性两处维护', usages: ['引用材质/面料'] },
-      { dictType: 'six_dim_F', label: '六维-F', description: 'F 维度枚举（坐具为软包工艺，桌/柜/床为功能件，灯具为装饰元素）。编码规则：{品类码}-{中文名}', usages: ['AI识别候选', '形态筛选'] }
+      { dictType: 'six_dim_A', label: 'A · 整体形态', description: '按商品使用状态判断主体轮廓，可按一级品类和二级品类查看', usages: ['AI识别候选', '形态筛选'] },
+      { dictType: 'six_dim_B', label: 'B · 主面结构', description: 'B 维度枚举（坐具为靠背，桌几为台面，床为床头，灯具为灯罩/出光）。编码规则：{品类码}-{中文名}', usages: ['AI识别候选', '形态筛选'] },
+      { dictType: 'six_dim_C', label: 'C · 侧部与连接', description: 'C 维度枚举（坐具为扶手，桌几为边缘工艺，柜类为拉手，灯具为灯臂/连接）。编码规则：{品类码}-{中文名}', usages: ['AI识别候选', '形态筛选'] },
+      { dictType: 'six_dim_D', label: 'D · 支撑与安装', description: 'D 维度枚举（各品类统一为腿部/底座/安装方式）。编码规则：{品类码}-{中文名}', usages: ['AI识别候选', '形态筛选'] },
+      { dictType: 'six_dim_E', label: 'E · 可见材质', description: 'E 维度（表面材质）不设独立枚举，统一引用「材质 / 面料」字典，避免同源属性两处维护', usages: ['引用材质/面料'] },
+      { dictType: 'six_dim_F', label: 'F · 功能与表现', description: 'F 维度枚举（坐具为软包工艺，桌/柜/床为功能件，灯具为装饰元素）。编码规则：{品类码}-{中文名}', usages: ['AI识别候选', '形态筛选'] }
     ]
   },
   {

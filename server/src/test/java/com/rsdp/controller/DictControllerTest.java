@@ -39,6 +39,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(GlobalExceptionHandler.class)
 class DictControllerTest {
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.rsdp.service.KnowledgeProductTypeService knowledgeProductTypeService;
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -53,6 +56,34 @@ class DictControllerTest {
 
     @MockBean
     private JwtAuthenticationFilter jwtAuthenticationFilter;
+
+    @Test
+    void productTypeOptionsIncludeAliases() throws Exception {
+        when(knowledgeProductTypeService.listOptions("OF")).thenReturn(List.of(
+            new com.rsdp.service.KnowledgeProductTypeService.TypeOption("TRAINING_CHAIR", "培训椅", List.of("教学椅"))));
+        mockMvc.perform(get("/api/v1/dicts/product-types").param("categoryCode", "OF"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data[0].code").value("TRAINING_CHAIR"))
+            .andExpect(jsonPath("$.data[0].aliases[0]").value("教学椅"));
+    }
+
+    @Test
+    void editAndDisableCodeContainingSlash() throws Exception {
+        String path = "/api/v1/dicts/six_dim_A/by-code";
+        String code = "FS-异形/其他";
+        var dict = new CategoryDict();
+        dict.setDictType("six_dim_A");
+        dict.setDictCode(code);
+        dict.setDictName("异形/其他");
+        when(dictService.updateDict("six_dim_A", code, null, null, null, null, "轮廓不规则")).thenReturn(dict);
+        when(dictService.updateDictStatus("six_dim_A", code, "disabled")).thenReturn(dict);
+        mockMvc.perform(put(path).param("dictCode", code).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"remark\":\"轮廓不规则\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.dictCode").value(code));
+        mockMvc.perform(patch(path + "/status").param("dictCode", code).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"disabled\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.dictCode").value(code));
+    }
 
     @Test
     void listByType_shouldReturnDicts() throws Exception {
@@ -72,6 +103,8 @@ class DictControllerTest {
 
     @Test
     void createDict_shouldReturnCreatedDict() throws Exception {
+        when(dictService.serializeAliases(List.of("绒面"))).thenReturn("[\"绒面\"]");
+        when(dictService.parseAliases("[\"绒面\"]")).thenReturn(List.of("绒面"));
         doAnswer(invocation -> {
             CategoryDict d = invocation.getArgument(0);
             d.setDictType("material");
@@ -86,6 +119,7 @@ class DictControllerTest {
         request.setDictType("material");
         request.setDictCode("velvet");
         request.setDictName("天鹅绒");
+        request.setAliases(List.of("绒面"));
 
         mockMvc.perform(post("/api/v1/dicts")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -93,6 +127,7 @@ class DictControllerTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(200))
             .andExpect(jsonPath("$.data.dictCode").value("VELVET"))
+            .andExpect(jsonPath("$.data.aliases[0]").value("绒面"))
             .andExpect(jsonPath("$.data.dictName").value("天鹅绒"));
     }
 
@@ -213,6 +248,20 @@ class DictControllerTest {
         dims.put("A", new SixDimSchemaResponse.DimDefinition("轮廓形态", "整体造型"));
         dims.put("C", new SixDimSchemaResponse.DimDefinition("扶手特征", "扶手形态"));
         return new SixDimSchemaResponse("SF", "沙发", dims);
+    }
+
+    @Test
+    void getProductTypeProfiles_shouldExposeStructuredAxesForTheRequestedType() throws Exception {
+        when(knowledgeProductTypeService.listProfiles("OF", "STAFF_DESK")).thenReturn(List.of(
+            new com.rsdp.service.KnowledgeProductTypeService.TypeProfile("STAFF_DESK", "职员桌",
+                """
+                {"A":{"description":"按工作面选轮廓","maxSelections":1,"optionCodes":["OF-直线","OF-L形"]}}
+                """, "记录侧柜外廓")));
+        mockMvc.perform(get("/api/v1/dicts/product-type-profiles")
+                .param("categoryCode", "OF").param("productTypeCode", "STAFF_DESK"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data[0].dims.A.optionCodes[1]").value("OF-L形"))
+            .andExpect(jsonPath("$.data[0].dims.A.maxSelections").value(1));
     }
 
     @Test

@@ -115,6 +115,7 @@ class DictResolverServiceTest {
     void resolveSixDimCode_shouldMatchAlias() {
         stubSixDimC();
         assertThat(dictResolverService.resolveSixDimCode("C", "SF", "面包扶手")).isEqualTo("SF-宽厚扶手");
+        assertThat(dictResolverService.resolveSixDimCode("C", "SF", "面包　扶手")).isEqualTo("SF-宽厚扶手");
     }
 
     @Test

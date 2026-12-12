@@ -10,6 +10,7 @@ import com.rsdp.dto.response.DictTypeSummaryResponse;
 import com.rsdp.dto.response.SixDimSchemaResponse;
 import com.rsdp.entity.CategoryDict;
 import com.rsdp.service.DictService;
+import com.rsdp.service.KnowledgeProductTypeService;
 import com.rsdp.service.SixDimSchemaService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -39,6 +40,22 @@ public class DictController {
 
     private final DictService dictService;
     private final SixDimSchemaService sixDimSchemaService;
+    private final KnowledgeProductTypeService knowledgeProductTypeService;
+
+    /** Lists enabled secondary product types under the given category. */
+    @GetMapping("/product-types")
+    public Result<List<KnowledgeProductTypeService.TypeOption>> listProductTypes(@RequestParam String categoryCode) {
+        return Result.ok(knowledgeProductTypeService.listOptions(categoryCode));
+    }
+
+    /** Reads the type-specific options and their evaluation notes. */
+    @GetMapping("/product-type-profiles")
+    public Result<List<KnowledgeProductTypeService.TypeProfile>> listProductTypeProfiles(
+            @RequestParam String categoryCode, @RequestParam String productTypeCode) {
+        return Result.ok(knowledgeProductTypeService.listProfiles(categoryCode, productTypeCode));
+    }
+
+
 
     /**
      * 六维标签维度定义查询（前端六维展示/筛选/编辑的运行时数据源）。
@@ -113,6 +130,7 @@ public class DictController {
         dict.setDictName(request.getDictName());
         dict.setDictNameEn(request.getDictNameEn());
         dict.setParentCode(request.getParentCode());
+        if (request.getAliases() != null) dict.setAliases(dictService.serializeAliases(request.getAliases()));
         dict.setRemark(request.getRemark());
         dictService.createDict(dict);
         return Result.ok(toResponse(dict));
@@ -151,6 +169,22 @@ public class DictController {
         @Valid @RequestBody DictStatusRequest request) {
         CategoryDict dict = dictService.updateDictStatus(dictType, dictCode, request.getStatus());
         return Result.ok(toResponse(dict));
+    }
+
+    /** 用查询参数传递完整编码，避免斜杠等保留字符被解释为路径。 */
+    @PutMapping(value = "/{dictType}/by-code", params = "dictCode")
+    public Result<DictItemResponse> updateDictByCode(
+        @PathVariable @NotBlank String dictType, @RequestParam @NotBlank String dictCode,
+        @Valid @RequestBody DictUpdateRequest request) {
+        return updateDict(dictType, dictCode, request);
+    }
+
+    /** 按完整编码启停用，沿用原字典维护权限。 */
+    @PatchMapping(value = "/{dictType}/by-code/status", params = "dictCode")
+    public Result<DictItemResponse> updateStatusByCode(
+        @PathVariable @NotBlank String dictType, @RequestParam @NotBlank String dictCode,
+        @Valid @RequestBody DictStatusRequest request) {
+        return updateDictStatus(dictType, dictCode, request);
     }
 
     private DictItemResponse toResponse(CategoryDict dict) {

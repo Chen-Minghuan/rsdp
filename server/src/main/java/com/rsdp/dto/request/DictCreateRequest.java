@@ -4,6 +4,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
+import java.util.List;
+
 /**
  * 字典项创建请求。
  *
@@ -31,6 +33,9 @@ public class DictCreateRequest {
 
     @Size(max = 64, message = "英文名称长度不能超过 64")
     private String dictNameEn;
+
+    /** 创建时一并保存常见叫法，清洗规则与编辑相同。 */
+    private List<String> aliases;
 
     /**
      * 父级编码（如 six_dim_* 类型的所属品类码），可选。

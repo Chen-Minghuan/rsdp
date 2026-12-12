@@ -45,6 +45,12 @@ class DictServiceTest {
     private DictService dictService;
 
     @Test
+    void cleanedAliasesRoundTrip() {
+        String saved = dictService.serializeAliases(List.of(" 鞍座 ", "鞍座", "  ", "鞍形座"));
+        assertThat(dictService.parseAliases(saved)).containsExactly("鞍座", "鞍形座");
+    }
+
+    @Test
     void listByType_shouldReturnDicts() {
         CategoryDict dict = new CategoryDict();
         dict.setDictType("material");
@@ -189,16 +195,16 @@ class DictServiceTest {
         dict.setDictType("six_dim_A");
         dict.setDictCode("SF-直脚");
         dict.setDictName("直脚");
-        dict.setParentCode(" CH ");
+        dict.setParentCode(" sf ");
 
         dictService.createDict(dict);
 
-        assertThat(dict.getParentCode()).isEqualTo("CH");
+        assertThat(dict.getParentCode()).isEqualTo("SF");
         verify(categoryDictMapper).insert(any(CategoryDict.class));
     }
 
     @Test
-    void createDict_blankParentCode_shouldNormalizeToNull() {
+    void createDict_blankSixDimParentCode_shouldUseCodePrefix() {
         when(categoryDictMapper.selectOne(any(QueryWrapper.class))).thenReturn(null);
 
         CategoryDict dict = new CategoryDict();
@@ -209,8 +215,28 @@ class DictServiceTest {
 
         dictService.createDict(dict);
 
-        assertThat(dict.getParentCode()).isNull();
+        assertThat(dict.getParentCode()).isEqualTo("SF");
         verify(categoryDictMapper).insert(any(CategoryDict.class));
+    }
+
+    @Test
+    void sixDimCannotCrossCategoryOrReuseAnActiveAlias() {
+        CategoryDict item = new CategoryDict();
+        item.setDictType("six_dim_A");
+        item.setDictCode("SF-弯曲");
+        item.setDictName("弯曲");
+        item.setParentCode("FS");
+        assertThatThrownBy(() -> dictService.createDict(item)).hasMessageContaining("所属品类");
+        item.setParentCode("SF");
+        item.setAliases("[\"圆 弧型\"]");
+        CategoryDict existing = new CategoryDict();
+        existing.setDictCode("SF-弧形");
+        existing.setDictName("弧形");
+        existing.setParentCode("SF");
+        existing.setAliases("[\"圆弧型\"]");
+        when(categoryDictMapper.selectByType("six_dim_A")).thenReturn(List.of(existing));
+        assertThatThrownBy(() -> dictService.createDict(item)).hasMessageContaining("弧形");
+        verify(categoryDictMapper, never()).insert(any(CategoryDict.class));
     }
 
     @Test

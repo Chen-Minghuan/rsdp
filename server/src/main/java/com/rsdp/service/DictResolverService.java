@@ -26,6 +26,8 @@ import java.util.stream.Stream;
 @RequiredArgsConstructor
 public class DictResolverService {
 
+    private static final java.util.regex.Pattern WHITESPACE = java.util.regex.Pattern.compile("(?U)\\s+");
+
     private final DictService dictService;
     private final ObjectMapper objectMapper;
 
@@ -128,7 +130,7 @@ public class DictResolverService {
      * <p>匹配优先级：已是带前缀的合法枚举码 → 枚举名/英文名精确匹配 → 别名匹配 →
      * "其他"系列兜底（字典名为"其他"或"异形/其他"的条目）。
      * 命中返回带品类前缀的 dict_code（如 {@code SF-宽厚扶手}），未命中或品类为空返回 null，
-     * 由调用方保留原文并记日志（供字典运营补充枚举/别名）。</p>
+     * 由调用方拒绝输入或仅在识别记录保留原文。</p>
      *
      * @param dimKey       维度键，如 A/B/C/D/F
      * @param categoryCode 品类码，如 SF/TB；为空时不做归一（避免跨品类同名歧义）
@@ -141,6 +143,9 @@ public class DictResolverService {
             return null;
         }
         String trimmed = value.trim();
+        if ("E".equalsIgnoreCase(dimKey)) {
+            return resolveVisibleMaterial(trimmed);
+        }
         List<CategoryDict> entries = dictService.listByType("six_dim_" + dimKey.toUpperCase()).stream()
             .filter(d -> categoryCode.equalsIgnoreCase(d.getParentCode() == null ? "" : d.getParentCode()))
             .toList();
@@ -153,29 +158,30 @@ public class DictResolverService {
                 return d.getDictCode();
             }
         }
-        // 枚举名/英文名精确匹配 → 别名匹配（别名不覆盖已有键，精确优先）
-        Map<String, String> nameToCode = new HashMap<>();
+        // 正式名称优先。同一层命中多个词条时不按字典顺序猜测。
+        var names = new java.util.LinkedHashSet<String>();
+        var aliases = new java.util.LinkedHashSet<String>();
+        var variants = new java.util.LinkedHashSet<String>();
+        String compact = WHITESPACE.matcher(trimmed).replaceAll("");
         for (CategoryDict d : entries) {
-            Stream.of(d.getDictName(), d.getDictNameEn())
-                .filter(Objects::nonNull)
-                .map(String::trim)
-                .filter(k -> !k.isEmpty())
-                .forEach(k -> nameToCode.putIfAbsent(k, d.getDictCode()));
-        }
-        for (CategoryDict d : entries) {
+            Stream.of(d.getDictName(), d.getDictNameEn()).filter(Objects::nonNull).map(String::trim)
+                .filter(k -> !k.isEmpty()).forEach(k -> {
+                    if (trimmed.equals(k)) names.add(d.getDictCode());
+                    if (compact.equals(WHITESPACE.matcher(k).replaceAll(""))) variants.add(d.getDictCode());
+                });
             for (String alias : parseAliases(d.getAliases())) {
-                nameToCode.putIfAbsent(alias, d.getDictCode());
+                if (trimmed.equals(alias)) aliases.add(d.getDictCode());
+                if (compact.equals(WHITESPACE.matcher(alias).replaceAll(""))) variants.add(d.getDictCode());
             }
         }
-        String code = nameToCode.get(trimmed);
-        if (code != null) {
-            return code;
+        for (var matches : List.of(names, aliases, variants)) {
+            if (!matches.isEmpty()) return matches.size() == 1 ? matches.getFirst() : null;
         }
         // "其他"兜底：各品类兜底条目名不统一（"其他"/"异形/其他"），宽松匹配
         if ("其他".equals(trimmed) || "异形".equals(trimmed) || "异形/其他".equals(trimmed)) {
             return entries.stream()
                 .filter(d -> d.getDictName() != null
-                    && ("其他".equals(d.getDictName()) || d.getDictName().startsWith("异形")))
+                    && ("其他".equals(d.getDictName()) || "异形/其他".equals(d.getDictName())))
                 .map(CategoryDict::getDictCode)
                 .findFirst()
                 .orElse(null);
@@ -183,14 +189,34 @@ public class DictResolverService {
         return null;
     }
 
-    /**
-     * 构建指定字典类型的"名称/英文名/别名 → 字典码"查找映射。
-     *
-     * <p>标准名称与英文名优先放入，别名后放且不覆盖已有键，保证精确匹配永远优先于别名。</p>
-     *
-     * @param dictType 字典类型
-     * @return 查找映射
-     */
+    // 同名材质和面料必须由录入方明确来源，不能按字典遍历顺序猜测。
+    private String resolveVisibleMaterial(String value) {
+        int separator = value.indexOf(':');
+        if (separator >= 0) {
+            String type = value.substring(0, separator);
+            String code = value.substring(separator + 1);
+            if (("material".equals(type) || "fabric".equals(type))
+                    && dictService.listByType(type).stream().anyMatch(item -> code.equals(item.getDictCode()))) {
+                return value;
+            }
+            return null;
+        }
+        var exact = new java.util.LinkedHashSet<String>();
+        var aliases = new java.util.LinkedHashSet<String>();
+        for (String type : List.of("material", "fabric")) {
+            for (var item : dictService.listByType(type)) {
+                String key = type + ":" + item.getDictCode();
+                if (value.equals(item.getDictName()) || value.equals(item.getDictNameEn()) || value.equals(item.getDictCode())) {
+                    exact.add(key);
+                } else if (parseAliases(item.getAliases()).contains(value)) {
+                    aliases.add(key);
+                }
+            }
+        }
+        var candidates = exact.isEmpty() ? aliases : exact;
+        return candidates.size() == 1 ? candidates.getFirst() : null;
+    }
+
     private Map<String, String> buildNameToCodeMap(String dictType) {
         // 一次字典查询喂两轮填充：第一轮标准名/英文名，第二轮别名（putIfAbsent 保证精确匹配优先）
         List<CategoryDict> dicts = dictService.listByType(dictType);

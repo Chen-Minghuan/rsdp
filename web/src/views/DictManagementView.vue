@@ -14,17 +14,19 @@
  */
 import { ref, reactive, computed, onMounted, h, watch } from 'vue'
 import {
-  NButton, NCard, NDataTable, NDynamicTags, NForm, NFormItem, NInput, NInputNumber,
-  NModal, NPopconfirm, NSpace, NSpin, NTag, NTooltip, useMessage,
+  NButton, NCard, NCheckbox, NDataTable, NDynamicTags, NForm, NFormItem, NInput, NInputNumber,
+  NModal, NPopconfirm, NSelect, NSpace, NSpin, NTag, NTooltip, useMessage,
   type DataTableColumns, type FormInst, type FormRules
 } from 'naive-ui'
 import PageContainer from '@/components/PageContainer.vue'
-import { createDict, listAllDicts, listDictTypeSummary, listSixDimSchemas, updateDict, updateDictStatus, updateSixDimSchemaDim } from '@/api/dict'
+import { createDict, listAllDicts, listDictTypeSummary, listProductTypeProfiles, listProductTypes, listSixDimSchemas, updateDict, updateDictStatus, updateSixDimSchemaDim } from '@/api/dict'
 import { refreshSixDimSchema } from '@/utils/sixDimLabels'
+import { invalidateSixDimCatalog } from '@/composables/useSixDimCatalog'
 import { buildSixDimCategoryNameMap, buildSixDimCategoryOptions } from '@/utils/sixDimCategories'
+import { filterSixDimItems, isLegacyOfficeCategoryTag, matchSixDimOption } from '@/utils/sixDimDictionary'
 import { useUserStore } from '@/stores/user'
 import { DICT_TYPE_GROUPS, PERMISSIONS, type DictTypeGroup, type DictTypeMeta } from '@/utils/constants'
-import type { DictItem, DictTypeSummary, SixDimSchemaData } from '@/types/dict'
+import type { DictItem, DictTypeSummary, ProductTypeOption, SixDimSchemaData, SixDimTypeProfile } from '@/types/dict'
 
 const message = useMessage()
 const userStore = useUserStore()
@@ -107,13 +109,96 @@ function dimDefOf(categoryCode: string, dimKey: string) {
 }
 
 /** 六维条目按品类筛选；'' 表示全部品类 */
-const sixDimCategory = ref('')
+const sixDimCategory = ref<string | null>(null)
 
 /** 当前品类下当前维度的语义定义（六维条目页标题使用） */
 const currentDimDef = computed(() => {
   if (!isSixDim.value || !sixDimCategory.value) return null
   return dimDefOf(sixDimCategory.value, currentDimKey.value)
 })
+
+const currentDimTitle = computed(() => {
+  const base = selectedMeta.value?.label ?? currentDimKey.value
+  return currentDimDef.value ? `${currentDimKey.value} · ${currentDimDef.value.label}` : base
+})
+
+const productTypeCode = ref('')
+const productTypes = ref<ProductTypeOption[]>([])
+const productTypesLoading = ref(false)
+const productTypesFailed = ref(false)
+const selectedProductType = computed(() => productTypes.value.find(type => type.code === productTypeCode.value))
+const profiles = ref<SixDimTypeProfile[]>([])
+const profilesLoading = ref(false)
+const profilesFailed = ref(false)
+const profileCode = ref('')
+const lookupRevision = ref(0)
+const showLegacy = ref(false)
+const includeDisabled = ref(false)
+const hasLegacyOfficeTags = computed(() => sixDimCategory.value === 'OF' && currentDimKey.value === 'A')
+const isHistoryView = computed(() => hasLegacyOfficeTags.value && showLegacy.value)
+
+const productTypeOptions = computed(() => [
+  { label: '全部二级品类', value: '' },
+  ...productTypes.value.map(type => ({ label: type.name, value: type.code, aliases: type.aliases }))
+])
+const profileOptions = computed(() => [
+  { label: '全部适用词表', value: '' },
+  ...profiles.value.map(profile => ({ label: profile.name, value: profile.code }))
+])
+const visibleProfiles = computed(() => profileCode.value
+  ? profiles.value.filter(profile => profile.code === profileCode.value)
+  : profiles.value
+)
+const scopedCodes = computed(() => {
+  if (isHistoryView.value || !productTypeCode.value || !profiles.value.length) return undefined
+  return new Set(visibleProfiles.value.flatMap(profile => profile.dims[currentDimKey.value]?.optionCodes ?? []))
+})
+
+watch(sixDimCategory, () => {
+  productTypeCode.value = ''
+})
+watch([sixDimCategory, currentDimKey], () => {
+  showLegacy.value = false
+  includeDisabled.value = false
+})
+watch([sixDimCategory, lookupRevision], async ([category], _previous, onCleanup) => {
+  productTypes.value = []
+  productTypesFailed.value = false
+  productTypesLoading.value = !!category
+  if (!category) return
+  const request = new AbortController()
+  onCleanup(() => request.abort())
+  try {
+    const options = await listProductTypes(category, { signal: request.signal })
+    if (!request.signal.aborted) productTypes.value = options
+  } catch {
+    if (!request.signal.aborted) productTypesFailed.value = true
+  } finally {
+    if (!request.signal.aborted) productTypesLoading.value = false
+  }
+})
+watch([sixDimCategory, productTypeCode, lookupRevision], async ([category, type], _previous, onCleanup) => {
+  profileCode.value = ''
+  profiles.value = []
+  profilesFailed.value = false
+  profilesLoading.value = !!category && !!type
+  if (!category || !type) return
+  const request = new AbortController()
+  onCleanup(() => request.abort())
+  try {
+    const result = await listProductTypeProfiles(category, type, { signal: request.signal })
+    if (!request.signal.aborted) profiles.value = result
+  } catch {
+    if (!request.signal.aborted) profilesFailed.value = true
+  } finally {
+    if (!request.signal.aborted) profilesLoading.value = false
+  }
+})
+
+function selectHistory(history: boolean) {
+  showLegacy.value = history
+  keyword.value = ''
+}
 
 async function loadAllSchemas() {
   try {
@@ -132,20 +217,23 @@ const keyword = ref('')
 /** 加载序号：快速切换类型时避免旧请求响应覆盖新数据 */
 let loadSeq = 0
 
+const legacyCount = computed(() => items.value.filter(item => isLegacyOfficeCategoryTag(item, currentDimKey.value)).length)
 const filteredItems = computed(() => {
   let list = items.value
-  if (isSixDim.value && sixDimCategory.value) {
-    list = list.filter((item) => item.parentCode === sixDimCategory.value)
+  if (isSixDim.value) {
+    if (!isHistoryView.value && (profilesLoading.value || profilesFailed.value)) return []
+    list = filterSixDimItems(list, sixDimCategory.value, currentDimKey.value, isHistoryView.value, scopedCodes.value, includeDisabled.value)
   }
-  const kw = keyword.value.trim().toLowerCase()
+  const searchText = (value: string) => isSixDim.value ? value.toLowerCase().replace(/\s+/g, '') : value.toLowerCase()
+  const kw = searchText(keyword.value.trim())
   if (!kw) return list
   return list.filter(
     (item) =>
-      item.dictCode.toLowerCase().includes(kw) ||
-      item.dictName.toLowerCase().includes(kw) ||
-      (item.dictNameEn ?? '').toLowerCase().includes(kw) ||
-      (item.remark ?? '').toLowerCase().includes(kw) ||
-      (item.aliases ?? []).some((alias) => alias.toLowerCase().includes(kw))
+      searchText(item.dictCode).includes(kw) ||
+      searchText(item.dictName).includes(kw) ||
+      searchText(item.dictNameEn ?? '').includes(kw) ||
+      searchText(item.remark ?? '').includes(kw) ||
+      (item.aliases ?? []).some((alias) => searchText(alias).includes(kw))
   )
 })
 
@@ -354,11 +442,13 @@ function resetForm() {
 function openCreate() {
   editingItem.value = null
   resetForm()
+  if (isSixDim.value && sixDimCategory.value) form.parentCode = sixDimCategory.value
   showEditModal.value = true
 }
 
 function openEdit(row: DictItem) {
   editingItem.value = row
+  form.parentCode = row.parentCode ?? null
   form.dictCode = row.dictCode
   form.dictName = row.dictName
   form.dictNameEn = row.dictNameEn ?? ''
@@ -370,6 +460,7 @@ function openEdit(row: DictItem) {
 
 /** 提交成功后刷新条目表格与左栏条目数 */
 async function refreshAfterSave() {
+  invalidateSixDimCatalog()
   await Promise.all([loadSummary(), loadItems(selectedType.value)])
 }
 
@@ -384,15 +475,16 @@ async function handleSave() {
     if (editingItem.value) {
       await updateDict(selectedType.value, editingItem.value.dictCode, {
         dictName: form.dictName.trim(),
-        dictNameEn: form.dictNameEn.trim() || undefined,
+        dictNameEn: form.dictNameEn.trim() === (editingItem.value.dictNameEn ?? '') ? undefined : form.dictNameEn.trim(),
         aliases: form.aliases,
         sortOrder: form.sortOrder ?? undefined,
-        remark: form.remark
+        remark: form.remark !== (editingItem.value.remark ?? '') ? form.remark.trim() : undefined
       })
       message.success('字典项已更新')
     } else {
       await createDict({
         dictType: selectedType.value,
+        aliases: form.aliases,
         dictCode: form.dictCode.trim(),
         dictName: form.dictName.trim(),
         dictNameEn: form.dictNameEn.trim() || undefined,
@@ -417,6 +509,7 @@ async function handleToggleStatus(row: DictItem) {
   const target = isDisabled(row) ? 'active' : 'disabled'
   try {
     await updateDictStatus(selectedType.value, row.dictCode, target)
+    invalidateSixDimCatalog()
     message.success(target === 'active' ? `「${row.dictName}」已启用` : `「${row.dictName}」已停用`)
     await loadItems(selectedType.value)
   } catch (e) {
@@ -479,10 +572,23 @@ const actionsColumn = computed<DataTableColumns<DictItem>[number]>(() => ({
 const columns = computed<DataTableColumns<DictItem>>(() => {
   const cols: DataTableColumns<DictItem> = isSixDim.value
     ? [
-        // 六维条目：按品类筛选展示，突出枚举名与判别要点（V24 remark）
-        { title: '枚举名', key: 'dictName', width: 150 },
-        { title: '编码', key: 'dictCode', width: 200 },
-        { title: '判别要点（AI prompt 锚点）', key: 'remark', minWidth: 220, render: (row) => row.remark || '-' }
+        {
+          title: '词条',
+          key: 'dictName',
+          minWidth: 170,
+          render: row => h('div', { class: 'dict-term' }, [
+            h('strong', row.dictName),
+            h('span', { class: 'dict-term-code' }, row.dictCode)
+          ])
+        },
+        {
+          title: '词条说明',
+          key: 'remark',
+          minWidth: 260,
+          render: row => row.remark?.trim()
+            ? h('div', { class: 'dict-detail-text' }, row.remark)
+            : '—'
+        }
       ]
     : [
         { title: '编码', key: 'dictCode', width: 160 },
@@ -493,7 +599,7 @@ const columns = computed<DataTableColumns<DictItem>>(() => {
     // 全部品类视图保留所属品类列
     cols.push({ title: '所属品类', key: 'parentCode', width: 110, render: (row) => categoryName(row.parentCode) })
   }
-  cols.push(aliasColumn)
+  cols.push(isSixDim.value ? { ...aliasColumn, title: '常见叫法', width: 158 } : aliasColumn)
   if (!isSixDim.value) {
     cols.push(
       { title: '备注', key: 'remark', minWidth: 140, render: (row) => row.remark || '-' },
@@ -538,24 +644,21 @@ function selectType(dictType: string) {
 
 watch(selectedType, async (dictType) => {
   keyword.value = ''
-  sixDimCategory.value = ''
   if (!dictType) return
   if (dictType === SIX_DIM_SCHEMA_TYPE) {
     loadSchemas()
     return
   }
   if (dictType === 'six_dim_E') {
-    // E 维度不设独立枚举，展示引用说明卡，无需加载条目
+    ++loadSeq
+    itemsLoading.value = false
     items.value = []
     return
   }
+  items.value = []
   await loadItems(dictType)
-  if (dictType.startsWith('six_dim_') && dictType === selectedType.value) {
-    // 默认选中第一个有该维度枚举的品类，减少空白表格困惑
-    const withItems = [...categoryNameMap.value.keys()].find((code) =>
-      items.value.some((i) => i.parentCode === code)
-    )
-    sixDimCategory.value = withItems ?? ''
+  if (dictType.startsWith('six_dim_') && dictType === selectedType.value && sixDimCategory.value === null) {
+    sixDimCategory.value = items.value.find(item => item.parentCode)?.parentCode ?? ''
   }
 })
 
@@ -581,7 +684,7 @@ function rowClassName(row: DictItem): string {
 </script>
 
 <template>
-  <PageContainer title="字典管理中心" subtitle="产品 / 工厂 / 业务字典的统一维护，别名将即时影响 AI 识别归一">
+  <PageContainer title="字典管理中心" subtitle="维护产品、工厂与业务字典">
     <div class="dict-layout">
       <n-card class="dict-side" size="small">
         <n-spin :show="summaryLoading">
@@ -589,11 +692,13 @@ function rowClassName(row: DictItem): string {
             <div v-for="group in displayGroups" :key="group.key" class="dict-group">
               <div class="dict-group-title">{{ group.label }}</div>
               <div v-if="group.description" class="dict-group-desc">{{ group.description }}</div>
-              <div
+              <button
                 v-for="meta in group.types"
+                type="button"
                 :key="meta.dictType"
                 class="dict-type-item"
                 :class="{ 'is-active': selectedType === meta.dictType }"
+                :aria-pressed="selectedType === meta.dictType"
                 @click="selectType(meta.dictType)"
               >
                 <span class="dict-type-label">{{ meta.label }}</span>
@@ -603,7 +708,7 @@ function rowClassName(row: DictItem): string {
                 <span v-if="meta.dictType !== 'six_dim_schema'" class="dict-type-count">
                   {{ summaryCountMap.get(meta.dictType) ?? 0 }}
                 </span>
-              </div>
+              </button>
             </div>
           </div>
         </n-spin>
@@ -611,7 +716,7 @@ function rowClassName(row: DictItem): string {
 
       <n-card class="dict-main" size="small">
         <!-- 类型说明区：用途 + 消费方标签，让每类字典"干什么用"一目了然 -->
-        <div v-if="selectedMeta" class="dict-type-intro">
+        <div v-if="selectedMeta && !isSixDim" class="dict-type-intro">
           <div class="dict-type-intro-head">
             <span class="dict-type-intro-name">{{ selectedMeta.label }}</span>
             <n-tag v-for="usage in selectedMeta.usages" :key="usage" size="small" :bordered="false" type="info">
@@ -628,78 +733,140 @@ function rowClassName(row: DictItem): string {
           </div>
         </div>
 
-        <!-- 六维条目：品类筛选 + 当前维度语义标题 -->
-        <div v-if="isSixDim && !isSixDimE" class="dict-dim-header">
-          <n-select
-            v-model:value="sixDimCategory"
-            :options="sixDimCategoryOptions"
-            size="small"
-            class="dict-category-filter"
-            placeholder="选择品类"
-            :virtual-scroll="false"
-          />
-          <template v-if="sixDimCategory && currentDimDef">
-            <span class="dict-dim-title">
-              {{ categoryName(sixDimCategory) }} · {{ currentDimKey }} 维「{{ currentDimDef.label }}」
-            </span>
-            <span v-if="currentDimDef.description" class="dict-dim-desc">{{ currentDimDef.description }}</span>
-          </template>
-          <span v-else class="dict-dim-desc">选择品类后展示该品类下的维度语义与枚举</span>
-        </div>
+        <section v-if="isSixDim" class="dict-catalog" aria-label="六维词表">
+          <h2 class="dict-catalog-heading">{{ currentDimTitle }}</h2>
+          <p v-if="hasLegacyOfficeTags" class="dict-catalog-explanation">
+            <strong>二级品类</strong>是家具的类型，例如「职员桌」。<strong>A 整体形态</strong>是商品的轮廓，例如「L 形」。
+          </p>
+          <div class="dict-scope-controls">
+            <div class="dict-scope-control">
+              <span>一级品类</span>
+              <n-select
+                v-model:value="sixDimCategory"
+                aria-label="一级品类"
+                :options="sixDimCategoryOptions"
+                size="small"
+                filterable
+                placeholder="选择品类"
+              />
+            </div>
+            <div class="dict-scope-control">
+              <span>二级品类</span>
+              <n-select
+                v-model:value="productTypeCode"
+                aria-label="二级品类"
+                :options="productTypeOptions"
+                :filter="matchSixDimOption"
+                :loading="productTypesLoading"
+                :disabled="!sixDimCategory || isHistoryView || productTypesFailed"
+                size="small"
+                filterable
+              />
+            </div>
+          </div>
+          <div v-if="!isHistoryView && profiles.length > 1" class="dict-profile-choices" role="group" aria-label="适用词表">
+            <span>适用词表</span>
+            <n-button
+              v-for="option in profileOptions"
+              :key="option.value"
+              size="tiny"
+              :type="profileCode === option.value ? 'primary' : 'default'"
+              :secondary="profileCode === option.value"
+              :aria-pressed="profileCode === option.value"
+              @click="profileCode = option.value"
+            >
+              {{ option.label }}
+            </n-button>
+          </div>
+          <div v-if="hasLegacyOfficeTags && legacyCount" class="dict-scope-tabs" role="group" aria-label="办公家具 A 维词条范围">
+            <button type="button" :class="{ 'is-active': !isHistoryView }" :aria-pressed="!isHistoryView" @click="selectHistory(false)">
+              整体形态
+            </button>
+            <button type="button" :class="{ 'is-active': isHistoryView }" :aria-pressed="isHistoryView" @click="selectHistory(true)">
+              历史分类词 <span>{{ legacyCount }}</span>
+            </button>
+          </div>
+          <p v-if="isHistoryView" class="dict-scope-notice">
+            已录入商品仍可通过这些旧标签查询。新录入通过二级品类选择家具类型。
+          </p>
+          <div v-else-if="productTypesFailed || profilesFailed" class="dict-scope-notice" role="alert">
+            {{ profilesFailed ? '适用词表加载失败' : '二级品类加载失败' }}
+            <n-button size="tiny" @click="lookupRevision++">重试</n-button>
+          </div>
+          <p v-else-if="selectedProductType && !profilesLoading && !profiles.length" class="dict-scope-notice">
+            {{ selectedProductType.name }}使用{{ categoryName(sixDimCategory ?? undefined) }}的通用词条。
+          </p>
+        </section>
 
-        <div class="dict-toolbar">
-          <template v-if="!isSixDimE">
-            <n-input
-              v-model:value="keyword"
-              clearable
-              :placeholder="isSixDimSchema ? '搜索品类 / 维度 / 标签 / 说明' : '搜索编码 / 中文名 / 英文名 / 别名 / 备注'"
-              class="dict-search"
-            />
-            <span class="dict-count">共 {{ isSixDimSchema ? filteredSchemaRows.length : filteredItems.length }} 条</span>
-          </template>
+        <div v-if="!isSixDimE" class="dict-toolbar">
+          <n-input
+            v-model:value="keyword"
+            clearable
+            :placeholder="isSixDimSchema ? '搜索品类、维度、标签或说明' : isSixDim ? '搜索词条、编码、说明或常见叫法' : '搜索编码、名称、别名或备注'"
+            aria-label="搜索字典词条"
+            size="small"
+            class="dict-search"
+          />
+          <span class="dict-count">共 {{ isSixDimSchema ? filteredSchemaRows.length : filteredItems.length }} 条</span>
+          <n-checkbox v-if="isSixDim && !isHistoryView && !productTypeCode" v-model:checked="includeDisabled" size="small">
+            含停用词
+          </n-checkbox>
           <!-- 弱提示：高饱和警告条降级为操作区旁的灰字提示，hover 查看完整说明 -->
-          <n-tooltip trigger="hover" placement="bottom-end">
+          <n-tooltip v-if="!isSixDim" trigger="hover" placement="bottom-end">
             <template #trigger>
               <span class="dict-risk-hint">⚠ 变更即时生效于 AI 识别</span>
             </template>
             字典变更会即时影响 AI 识别候选词与匹配归一，请谨慎维护
           </n-tooltip>
           <n-button
-            v-if="canMutateSelected && !isSixDimSchema && !isSixDimE"
+            v-if="canMutateSelected && !isSixDimSchema && !isSixDimE && !isHistoryView && (!isSixDim || !productTypeCode)"
             type="primary"
             size="small"
             @click="openCreate"
           >
-            + 新增条目
+            新增词条
           </n-button>
         </div>
 
-        <!-- E 维度引用说明卡 -->
-        <div v-if="isSixDimE" class="dict-e-redirect">
-          <p class="dict-e-text">
-            E 维度（表面材质）不设独立枚举，统一引用「材质 / 面料」字典，避免同一属性两处维护导致不一致。
-            六维 E 的取值即材质/面料字典中的启用条目。
-          </p>
-          <n-space>
-            <n-button size="small" @click="selectType('material')">前往材质字典</n-button>
-            <n-button size="small" @click="selectType('fabric')">前往面料字典</n-button>
-          </n-space>
-        </div>
-
-        <n-spin v-else :show="itemsLoading" class="dict-table-spin">
+        <n-spin :show="itemsLoading || (isSixDim && !isHistoryView && profilesLoading)" class="dict-table-spin">
           <!-- 单表渲染 + 容器滚动 + CSS sticky 表头：不做任何像素计算，表头再高也不会错位 -->
           <div class="dict-table-wrap">
+            <section
+              v-if="isSixDim && !isHistoryView && (currentDimDef?.description || visibleProfiles.length)"
+              id="dict-dim-guide"
+              class="dict-guide-inline"
+              aria-labelledby="dict-guide-title"
+            >
+              <h3 id="dict-guide-title">选词规则</h3>
+              <p v-if="currentDimDef?.description" class="dict-guide-intro">{{ currentDimDef.description }}</p>
+              <section v-for="profile in visibleProfiles" :key="profile.code" class="dict-guide-section">
+                <template v-if="profile.dims[currentDimKey]">
+                  <h4>{{ profile.name }}</h4>
+                  <p v-if="profile.dims[currentDimKey].description" class="dict-detail-text">{{ profile.dims[currentDimKey].description }}</p>
+                  <p v-if="profile.dims[currentDimKey].maxSelections">最多选 {{ profile.dims[currentDimKey].maxSelections }} 项。</p>
+                </template>
+              </section>
+            </section>
+            <div v-if="isSixDimE" class="dict-e-redirect">
+              <p class="dict-e-text">可见材质使用材质与面料字典中的启用词条。</p>
+              <n-space>
+                <n-button size="small" @click="selectType('material')">前往材质字典</n-button>
+                <n-button size="small" @click="selectType('fabric')">前往面料字典</n-button>
+              </n-space>
+            </div>
             <n-data-table
-              v-if="isSixDimSchema"
+              v-else-if="isSixDimSchema"
               :columns="schemaColumns"
               :data="filteredSchemaRows"
               :pagination="false"
               size="small"
             />
             <n-data-table
-              v-else
+              v-else-if="!isSixDim || !profilesFailed || isHistoryView"
               :columns="columns"
+              :class="{ 'dict-table-six-dim': isSixDim }"
               :data="filteredItems"
+              :row-key="(row: DictItem) => row.dictCode"
               :row-class-name="rowClassName"
               :pagination="false"
               size="small"
@@ -857,6 +1024,11 @@ function rowClassName(row: DictItem): string {
 
 .dict-type-item {
   display: flex;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
   align-items: center;
   gap: 6px;
   padding: 7px 8px;
@@ -968,39 +1140,167 @@ function rowClassName(row: DictItem): string {
   color: var(--rsdp-warning, #d97706);
 }
 
-/* 六维维度语义标题 */
-.dict-dim-header {
+.dict-catalog {
+  flex-shrink: 0;
+  margin-bottom: 14px;
+}
+
+.dict-catalog-heading {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 650;
+  color: var(--rsdp-text);
+}
+
+.dict-catalog-explanation,
+.dict-scope-notice {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--rsdp-text-secondary);
+}
+
+.dict-catalog-explanation strong {
+  color: var(--rsdp-text);
+}
+
+.dict-scope-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 12px;
+}
+
+.dict-scope-control {
+  display: grid;
+  gap: 4px;
+  flex: 0 1 210px;
+  min-width: 148px;
+  color: var(--rsdp-text-secondary);
+  font-size: 12px;
+}
+
+.dict-profile-choices {
   display: flex;
   align-items: center;
-  gap: 10px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
-}
-
-.dict-category-filter {
-  width: 200px;
-  flex-shrink: 0;
-}
-
-.dict-dim-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--rsdp-primary);
-}
-
-.dict-dim-desc {
+  gap: 6px;
+  margin-top: 8px;
   font-size: 12px;
   color: var(--rsdp-text-secondary);
 }
 
+.dict-profile-choices > span {
+  margin-right: 4px;
+}
+
+.dict-scope-tabs {
+  display: flex;
+  gap: 16px;
+  margin-top: 12px;
+  border-bottom: 1px solid var(--rsdp-border, #e0e0e6);
+}
+
+.dict-scope-tabs button {
+  padding: 5px 2px 7px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--rsdp-text-secondary);
+  cursor: pointer;
+  font: inherit;
+}
+
+.dict-scope-tabs button.is-active {
+  border-color: var(--rsdp-primary);
+  color: var(--rsdp-primary);
+  font-weight: 600;
+}
+
+.dict-scope-tabs span {
+  margin-left: 3px;
+  font-size: 12px;
+}
+
+.dict-table-wrap :deep(.dict-term) {
+  display: grid;
+  gap: 2px;
+  line-height: 1.4;
+}
+
+.dict-table-wrap :deep(.dict-term-code) {
+  font-size: 12px;
+  color: var(--rsdp-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.dict-table-six-dim :deep(.n-data-table-td) {
+  vertical-align: top;
+}
+
+.dict-table-wrap :deep(.dict-detail-text),
+.dict-detail-text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
+
+.dict-guide-inline {
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid var(--rsdp-border, #e0e0e6);
+  border-radius: var(--rsdp-radius);
+  background: var(--rsdp-serve-bg);
+}
+
+.dict-guide-inline > h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
+.dict-guide-intro {
+  margin: 0;
+}
+
+.dict-guide-section h4 {
+  margin: 12px 0 4px;
+  font-size: 13px;
+}
+
+.dict-guide-section p {
+  margin: 0 0 6px;
+}
+
+@media (max-width: 900px) {
+  .dict-layout {
+    flex-direction: column;
+    height: auto;
+  }
+
+  .dict-side {
+    width: 100%;
+    height: 150px;
+  }
+
+  .dict-main {
+    height: auto;
+  }
+
+  .dict-table-wrap {
+    max-height: 68vh;
+  }
+}
+
 .dict-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   margin-bottom: 12px;
 }
 
 .dict-search {
+  flex: 1 1 200px;
   max-width: 320px;
 }
 
@@ -1037,6 +1337,7 @@ function rowClassName(row: DictItem): string {
   color: var(--rsdp-text-secondary);
 }
 
+.dict-table-wrap :deep(.dict-alias-list),
 .dict-alias-list {
   display: flex;
   flex-wrap: wrap;
