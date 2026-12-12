@@ -38,6 +38,20 @@
 - 统一响应：`{ code, message, data }`
 - 分页响应：`{ total, page, rows }`
 
+
+### 商品六维字典与多值录入
+
+- 手工和工厂单条录入的 `request` 支持可空的 `productTypeCode` 和 `sixDimTags`。Excel 的 `sixDimTags` 标准字段使用同一 JSON 对象，例如 `{"A":["OF-直线"],"C":["OF-承重落地副柜","OF-端屏"],"E":["material:WO","fabric:WB"],"F":["OF-线盒","OF-吊抽"]}`。
+- A–F 的值统一按数组返回。兼容旧请求中的单个字符串，材料使用 `material:<code>` 或 `fabric:<code>`，历史原词仍可读取。已经选定专属词表的类型按词表约束主轮廓数量。
+- `PUT /api/v1/products/{rspuId}` 用 `sixDimTagChanges` 原子提交变更的维度。省略的维度保持原值，空数组清除该维。`sixDimTagChanges` 为空对象时不设置六维人工修正标记。旧字段 `sixDimTags` 保留全量替换语义。二级类型使用 `productTypeCode` 更新，空字符串清除类型。
+- `PATCH /api/v1/products/{rspuId}/six-dim-tags` 使用 `{ "dimKey": "F", "value": ["OF-线盒","OF-吊抽"] }`。必须显式提供 `value`，空数组或 `null` 清除该维，兼容旧字符串。省略 `value`、数组内含 `null` 或非字符串值时拒绝写入。保存时锁定商品行并记录审计和人工修正。
+- 列表的 `dimA` 至 `dimF` 可各传逗号分隔的字典码。`sixDimMatch=all` 为同一维全部匹配，`any` 为同一维任一匹配，维度之间同时满足。旧单值和字典同名旧值可筛选。带品类前缀的结构码仅在本品类匹配历史裸名称。可通过 `productTypeCode` 精确过滤二级类型。
+- `GET /api/v1/dicts/product-types?categoryCode=OF` 返回启用类型的 `{code,name,aliases}`，其中 `aliases` 为常见叫法字符串数组。`GET /api/v1/dicts/product-type-profiles?categoryCode=OF&productTypeCode=STAFF_DESK` 返回该类型的词表组、各维判断说明、适用字典码和俯视图匹配要点。无专属词表时继续使用通用品类字典。
+- 手工、工厂、编辑和 Excel 对新增标签按品类、维度、启用状态和当前类型候选范围归一。提交别名或中文名将转为编码，按归一结果去重、验证主轮廓上限及冲突项。原样保留的历史值在类型未变时可存续，指定新类型时重新核对 A、B、C、D、F。E 使用跨类型共享字典，保留已有裸名称，新增重名值仍需明确来源。AI 仅采信可归一且无冲突的标签，保留识别原文。被拦截的 E 维预测不会写入材质或面料。人工清空并标记的材质、面料、六维字段受保护。
+- Excel 新增可选商品级字段 `productTypeCode`（二级品类）。导入可使用本类启用编码、名称或唯一别名。平台更新已有商品只补空缺，既有类型不一致时记录行提示并保留原类型及六维。非平台补空不修改分类。手工 API 仍传二级类型编码。
+- E 维同名材质和面料必须明确来源。按 `material:MESH`、`fabric:WB` 分别查确定来源，`dimE=网布` 仅查裸名称旧值。停用的混合词可按旧码单独查，不推断具体选项。等义词和窗饰手拉的兼容规则见 [P1 修订表](../08-roadmap/六维字典P1修订与验收.md)。
+- 公开详情继续通过 `sixDimTags` 提供 A–F 数组。`sixDimTagLabels` 优先显示启用词条的当前名称，E 维按材质或面料来源解析，无法解析时保留原值。
+
 ## 认证
 
 ```
@@ -179,9 +193,8 @@ GET    /api/v1/products
        #        rspuCode: string (可选, SPU 业务编码 rspu_code 模糊),
        #        supplierCode: string (可选, 存在该工厂代码 RSKU 报价的产品, 模糊),
        #        createdFrom / createdTo: yyyy-MM-dd (可选, 创建时间范围, 含当日),
-       #        dimA / dimB / dimC / dimD / dimF: string (可选, 六维形态特征筛选,
-       #                 值为带品类前缀的字典码如 SF-一字型, 按 six_dim_tags JSONB
-       #                 包含查询, 命中 GIN 索引; E 维表面材质不枚举不参与筛选),
+       #        dimA ～ dimF: string，维度内可用逗号分隔多个字典码
+       #        sixDimMatch: all|any（默认 all）；productTypeCode: 二级类型编码
        #        statusTab: "onSale"|"warehouse"|"soldOut"|"recycled" (可选, 商城状态页签;
        #                 onSale=status=active, warehouse=status!=active,
        #                 soldOut=恒空, recycled=回收站即已软删除记录),
@@ -333,9 +346,8 @@ PUT    /api/v1/products/{rspuId}
 
 PATCH  /api/v1/products/{rspuId}/six-dim-tags
        # 六维标签单维度修正（权限 product:update，数据口径同 PUT；新增）
-       # Request: { dimKey: "A".."F", value: string | null }   # value=null/空白 = 清除该维度
-       # 说明：只改写 six_dim_tags JSONB 中的目标 key，其余维度原样保留（替代整对象读-改-写，
-       #       缩小并发修正不同维度的 lost update 窗口）；非法 dimKey 返回 400；写审计快照
+       # Request: { dimKey: "A".."F", value: string[] | null }，空数组或 null 清除，兼容旧单值
+       # 只更新目标维度，校验权限并写审计和人工修正标记
 
 DELETE /api/v1/products/{rspuId}
        # 软删除（已实现）
@@ -912,7 +924,8 @@ POST   /api/v1/dicts
        # category/color/size/wood_type/six_dim_*/factory_level/factory_source_type/
        # equipment_type/process_type/material_grade/packaging_type/logistics_method；
        # 业务状态枚举不允许界面维护）
-       # Request:  { dictType, dictCode, dictName, dictNameEn?, parentCode?, remark? }
+       # Request:  { dictType, dictCode, dictName, dictNameEn?, parentCode?, aliases?: string[], remark? }
+       # 新建与编辑使用相同的别名清洗规则，去首尾空格、去空项并按输入顺序去重。
        # Response: { dictCode, dictName, dictNameEn, parentCode, sortOrder, status, aliases, remark }
        # 注意：
        # 1. 普通类型 dictCode 仅支持字母和数字（≤32），服务端自动归一化为大写；
@@ -921,8 +934,13 @@ POST   /api/v1/dicts
        # 2. 同一类型下 dictCode 重复会返回 400 "字典项已存在"。
        # 3. 创建成功后自动清除 dicts 缓存，前端可立即看到新选项。
        # 4. parentCode 仅 six_dim_* 类型使用（所属品类码），可选，≤32 字符，
-       #    空白自动归一化为 null；创建后不可修改（编辑接口不含 parentCode）。
+       #    省略时从编码前缀补齐，提供时必须与前缀一致。创建后不可修改。
+       #    新增、改名、修改别名及重新启用时检查同品类同维度启用项的名称和别名冲突。
        # 5. remark 可选（≤255），六维字典存视觉判别要点（供 AI prompt 锚点与归一）。
+
+PUT    /api/v1/dicts/{dictType}/by-code?dictCode=...         # 权限 dict:update
+PATCH  /api/v1/dicts/{dictType}/by-code/status?dictCode=...  # 权限 dict:update
+       # 字典管理页使用查询参数传完整编码，例如 FS-异形/其他。请求体及响应与下列兼容接口相同。
 
 PUT    /api/v1/dicts/{dictType}/{dictCode}          # 权限 dict:update（V23 新增）
        # 编辑字典项：名称/英文名/别名/排序/备注（编码与类型不可改）
