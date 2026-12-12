@@ -93,6 +93,7 @@ const STANDARD_FIELDS = [
   { label: '产品等级 (productLevel)', value: 'productLevel' },
   { label: '保修年限 (warrantyYears)', value: 'warrantyYears' },
   { label: '参考价格带 (referencePriceBand)', value: 'referencePriceBand' },
+  { label: '二级品类 (productTypeCode)', value: 'productTypeCode' },
   { label: '六维标签 (sixDimTags)', value: 'sixDimTags' },
   { label: '关键规格 (keySpecs)', value: 'keySpecs' },
   { label: '主图URL (primaryImageUrl)', value: 'primaryImageUrl' },

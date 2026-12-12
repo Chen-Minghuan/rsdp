@@ -267,6 +267,7 @@ public class ExcelAiImportService {
         - productLevel（产品等级，如 S/A/B/C；对应：等级、产品等级、LEVEL、GRADE）
         - warrantyYears（保修年限，数字；对应：保修、保修年限、WARRANTY）
         - referencePriceBand（价格带 low/mid/high；对应：价格带、参考价格带、PRICE、价格）
+        - productTypeCode（二级品类编码或名称，只读取明确的二级品类列，不从商品名推断）
         - sixDimTags（六维标签 JSON；对应：六维标签、标签、TAGS）
         - keySpecs（关键规格 JSON；对应：规格、关键规格、SPEC、参数）
         - primaryImageUrl（主图 URL；对应：主图、图片、IMAGE、产品图样）
@@ -321,6 +322,8 @@ public class ExcelAiImportService {
     private final AsyncTaskProcessor asyncTaskProcessor;
     private final StorageService storageService;
     private final DictService dictService;
+    private final SixDimSelectionService sixDimSelectionService;
+    private final KnowledgeProductTypeService productTypes;
     private final AuditLogService auditLogService;
     private final RspuAssociationHelper associationHelper;
     private final VariantCodeMapper variantCodeMapper;
@@ -4854,6 +4857,7 @@ public class ExcelAiImportService {
         row.setProductLevel(getValue(standardValues, "productLevel"));
         row.setWarrantyYears(parseInt(getValue(standardValues, "warrantyYears")));
         row.setReferencePriceBand(getValue(standardValues, "referencePriceBand"));
+        row.setProductTypeCode(getValue(standardValues, "productTypeCode"));
         row.setSixDimTags(getValue(standardValues, "sixDimTags"));
         row.setKeySpecs(getValue(standardValues, "keySpecs"));
         row.setPrimaryImageUrl(getValue(standardValues, "primaryImageUrl"));
@@ -6737,7 +6741,10 @@ public class ExcelAiImportService {
         rspu.setColorPrimaryName(trim(row.getColorPrimaryName()));
         rspu.setMaterialTags(toJson(splitCsv(row.getMaterialTags())));
         rspu.setSceneTags(toJson(splitCsv(row.getSceneTags())));
-        rspu.setSixDimTags(trim(row.getSixDimTags()));
+        if (StringUtils.hasText(row.getProductTypeCode())) {
+            rspu.setProductTypeCode(productTypes.resolveImportCode(rspu.getCategoryCode(), row.getProductTypeCode()));
+        }
+        rspu.setSixDimTags(normalizeImportedSixDim(rspu, row.getSixDimTags(), false));
         rspu.setReferencePriceBand(StringUtils.hasText(row.getReferencePriceBand())
             ? row.getReferencePriceBand().trim().toLowerCase()
             : null);
@@ -7479,8 +7486,23 @@ public class ExcelAiImportService {
         if (StringUtils.hasText(row.getSceneTags()) && !preserved.contains("/sceneTags")) {
             rspu.setSceneTags(toJson(splitCsv(row.getSceneTags())));
         }
-        if (StringUtils.hasText(row.getSixDimTags()) && !preserved.contains("/sixDimTags")) {
-            rspu.setSixDimTags(trim(row.getSixDimTags()));
+        boolean importTags = StringUtils.hasText(row.getSixDimTags()) && !preserved.contains("/sixDimTags");
+        boolean assignedType = false;
+        if (StringUtils.hasText(row.getProductTypeCode()) && rowCategoryCode.equalsIgnoreCase(rspu.getCategoryCode())) {
+            String type = productTypes.resolveImportCode(rspu.getCategoryCode(), row.getProductTypeCode());
+            if (!StringUtils.hasText(rspu.getProductTypeCode()) && !preserved.contains("/productTypeCode")) {
+                rspu.setProductTypeCode(type);
+                assignedType = true;
+            } else if (!type.equals(rspu.getProductTypeCode())) {
+                rowIssues.add("二级品类与已有商品或人工标记不一致，保留原分类及六维标签");
+                importTags = false;
+            }
+        }
+        if (importTags && rowCategoryCode.equalsIgnoreCase(rspu.getCategoryCode())) {
+            rspu.setSixDimTags(normalizeImportedSixDim(rspu, row.getSixDimTags(), assignedType));
+        } else if (assignedType) {
+            // Validate the retained tags under the new scope without rewriting a protected field.
+            normalizeImportedSixDim(rspu, rspu.getSixDimTags(), true);
         }
         if (StringUtils.hasText(row.getReferencePriceBand()) && !preserved.contains("/referencePriceBand")) {
             rspu.setReferencePriceBand(row.getReferencePriceBand().trim().toLowerCase());
@@ -7536,8 +7558,13 @@ public class ExcelAiImportService {
         if (!StringUtils.hasText(rspu.getSceneTags()) && StringUtils.hasText(row.getSceneTags())) {
             rspu.setSceneTags(toJson(splitCsv(row.getSceneTags())));
         }
-        if (!StringUtils.hasText(rspu.getSixDimTags()) && StringUtils.hasText(row.getSixDimTags())) {
-            rspu.setSixDimTags(trim(row.getSixDimTags()));
+        if (!StringUtils.hasText(rspu.getSixDimTags()) && StringUtils.hasText(row.getSixDimTags())
+                && !com.rsdp.util.ManualOverrideFields.isActive(rspu.getManualOverrideFields(), "/sixDimTags")) {
+            if (StringUtils.hasText(row.getProductTypeCode())
+                    && !productTypes.resolveImportCode(rspu.getCategoryCode(), row.getProductTypeCode()).equals(rspu.getProductTypeCode())) {
+                throw new BusinessException("二级品类与已有商品不一致，请在商品管理中确认分类后再导入六维标签");
+            }
+            rspu.setSixDimTags(normalizeImportedSixDim(rspu, row.getSixDimTags(), false));
         }
         if (!StringUtils.hasText(rspu.getReferencePriceBand()) && StringUtils.hasText(row.getReferencePriceBand())) {
             rspu.setReferencePriceBand(row.getReferencePriceBand().trim().toLowerCase());
@@ -8088,6 +8115,16 @@ public class ExcelAiImportService {
         } catch (Exception e) {
             log.warn("JSON 序列化失败", e);
             return "[]";
+        }
+    }
+
+    private String normalizeImportedSixDim(RspuMaster rspu, String raw, boolean typeChanged) {
+        if (!StringUtils.hasText(raw)) return null;
+        try {
+            return objectMapper.writeValueAsString(sixDimSelectionService.validate(rspu,
+                com.rsdp.util.SixDimTags.parse(raw), typeChanged));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new BusinessException("无法保存六维标签");
         }
     }
 

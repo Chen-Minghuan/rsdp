@@ -111,4 +111,7 @@ public class ProductImportRow {
     /** 数量/件数（当 Excel 备注列等为纯数字时） */
     @ExcelProperty("数量")
     private Integer quantity;
+
+    @ExcelProperty("二级品类")
+    private String productTypeCode;
 }

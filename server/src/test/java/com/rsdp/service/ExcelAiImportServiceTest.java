@@ -176,6 +176,32 @@ class ExcelAiImportServiceTest {
     @Spy
     private ObjectMapper objectMapper = new ObjectMapper();
 
+    @Test
+    void excelTagsUseTheSameTypeScopeAndConflictRules() {
+        var types = org.mockito.Mockito.mock(KnowledgeProductTypeService.class);
+        var selection = new SixDimSelectionService(new DictResolverService(dictService, objectMapper), types, objectMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(excelAiImportService,"sixDimSelectionService",selection);
+        var product = new com.rsdp.entity.RspuMaster();
+        product.setCategoryCode("OF");
+        product.setProductTypeCode("MEETING_CHAIR");
+        when(types.listProfiles("OF","MEETING_CHAIR")).thenReturn(List.of(
+            new KnowledgeProductTypeService.TypeProfile("one","会议椅",
+                "{\"C\":{\"optionCodes\":[\"OF-固定扶手\",\"OF-无扶手\"]}}","")));
+        when(dictService.listByType("six_dim_C")).thenReturn(List.of("固定扶手","无扶手","侧柜").stream().map(name -> {
+            var item = new com.rsdp.entity.CategoryDict();
+            item.setParentCode("OF");
+            item.setDictName(name);
+            item.setDictCode("OF-" + name);
+            return item;
+        }).toList());
+        java.util.function.Function<String,String> parse = json -> org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+            excelAiImportService, "normalizeImportedSixDim", product, json, false);
+        org.assertj.core.api.Assertions.assertThat(parse.apply("{\"C\":\"固定扶手\"}")).isEqualTo("{\"C\":[\"OF-固定扶手\"]}");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> parse.apply("{\"C\":\"侧柜\"}")).hasMessageContaining("适用词表");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> parse.apply("{\"C\":[\"无扶手\",\"固定扶手\"]}"))
+            .hasMessageContaining("不能同时选择");
+    }
+
     @BeforeEach
     void setUp() {
         lenient().when(excelImportRowService.initRow(anyString(), anyInt(), anyString(), anyMap(), any()))
