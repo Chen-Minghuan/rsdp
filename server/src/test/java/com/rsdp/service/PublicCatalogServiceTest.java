@@ -300,7 +300,11 @@ class PublicCatalogServiceTest {
         rspu.setDescription("三人位布艺沙发，羽绒填充");
         rspu.setFabricTags("[\"LI\"]");
         rspu.setWarrantyYears(3);
-        rspu.setSixDimTags("{\"A\":\"宽厚扶手\"}");
+        rspu.setSixDimTags("{\"A\":\"SF-旧编码\",\"C\":\"宽厚扶手\"}");
+        CategoryDict renamed = new CategoryDict();
+        renamed.setDictCode("SF-旧编码");
+        renamed.setDictName("弧形");
+        when(dictService.listByType("six_dim_A")).thenReturn(List.of(renamed));
         rspu.setKeySpecs("{\"框架\":\"实木\"}");
         when(rspuMapper.selectById("RSPU-1")).thenReturn(rspu);
 
@@ -332,7 +336,8 @@ class PublicCatalogServiceTest {
         assertThat(result.getRspuCode()).isEqualTo("SF-WJ-002-L");
         assertThat(result.getDescription()).isEqualTo("三人位布艺沙发，羽绒填充");
         assertThat(result.getFabricTags()).containsExactly("LI");
-        assertThat(result.getSixDimTags()).containsEntry("A", "宽厚扶手");
+        assertThat(result.getSixDimTags()).containsEntry("A", List.of("SF-旧编码"));
+        assertThat(result.getSixDimTagLabels()).containsEntry("A", List.of("弧形")).containsEntry("C", List.of("宽厚扶手"));
         assertThat(result.getKeySpecs()).containsEntry("框架", "实木");
         assertThat(result.getRetailPrice()).isEqualByComparingTo("4680.00");
 

@@ -85,7 +85,8 @@ function sixDimText(code?: string): string {
   return idx > 0 ? code.slice(idx + 1) : code
 }
 const sixDimList = computed(() =>
-  Object.values(product.value?.sixDimTags ?? {})
+  Object.values(product.value?.sixDimTagLabels ?? product.value?.sixDimTags ?? {})
+    .flat()
     .map(sixDimText)
     .filter(Boolean)
 )

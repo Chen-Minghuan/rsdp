@@ -37,7 +37,8 @@ public class PublicProductDetailResponse {
     private String productLevel;
     private Integer warrantyYears;
     /** 六维标签（维度键 → 枚举码）。 */
-    private Map<String, String> sixDimTags;
+    private Map<String, java.util.List<String>> sixDimTags;
+    private Map<String, java.util.List<String>> sixDimTagLabels;
     /** 关键规格键值对。 */
     private Map<String, Object> keySpecs;
     private LocalDateTime createdAt;

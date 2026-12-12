@@ -314,7 +314,26 @@ public class PublicCatalogService {
         detail.setReferencePriceBand(rspu.getReferencePriceBand());
         detail.setProductLevel(rspu.getProductLevel());
         detail.setWarrantyYears(rspu.getWarrantyYears());
-        detail.setSixDimTags(parseStringMap(rspu.getSixDimTags()));
+        var sixDim = com.rsdp.util.SixDimTags.read(rspu.getSixDimTags());
+        detail.setSixDimTags(sixDim);
+        Map<String, List<String>> displayTags = new java.util.LinkedHashMap<>(sixDim);
+        if (sixDim.containsKey("E")) {
+            Map<String, String> materialNames = new java.util.HashMap<>();
+            for (String dict : List.of("material", "fabric")) {
+                dictService.listAllByType(dict).forEach(item ->
+                    materialNames.put(dict + ":" + item.getDictCode(), item.getDictName()));
+            }
+            displayTags.put("E", sixDim.get("E").stream().map(v -> materialNames.getOrDefault(v, v)).toList());
+        }
+        // A code can retain its original spelling after the display name has changed.
+        sixDim.forEach((dim, values) -> {
+            if ("E".equals(dim) || values.isEmpty()) return;
+            Map<String, String> names = new java.util.HashMap<>();
+            dictService.listByType("six_dim_" + dim).forEach(item ->
+                names.put(item.getDictCode(), item.getDictName()));
+            displayTags.put(dim, values.stream().map(value -> names.getOrDefault(value, value)).toList());
+        });
+        detail.setSixDimTagLabels(displayTags);
         detail.setKeySpecs(parseObjectMap(rspu.getKeySpecs()));
         detail.setCreatedAt(rspu.getCreatedAt());
         detail.setImages(listImageItems(rspuId));
@@ -368,17 +387,6 @@ public class PublicCatalogService {
             item.setRetailPrice(PricingService.catalogSalePrice(rspu, variant));
             return item;
         }).toList();
-    }
-
-    private Map<String, String> parseStringMap(String json) {
-        if (!StringUtils.hasText(json)) {
-            return Map.of();
-        }
-        try {
-            return objectMapper.readValue(json, new TypeReference<Map<String, String>>() {});
-        } catch (Exception e) {
-            return Map.of();
-        }
     }
 
     private Map<String, Object> parseObjectMap(String json) {

@@ -34,7 +34,8 @@ export interface PublicProductDetail {
   referencePriceBand?: string
   productLevel?: string
   warrantyYears?: number
-  sixDimTags: Record<string, string>
+  sixDimTags: Record<string, string[]>
+  sixDimTagLabels?: Record<string, string[]>
   keySpecs: Record<string, unknown>
   createdAt?: string
   images: Array<{
