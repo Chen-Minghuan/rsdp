@@ -461,6 +461,10 @@ POST   /api/v1/products/excel-ai-import/preview
 
 POST   /api/v1/products/excel-ai-import/import
        # Excel AI 辅助确认导入（已实现；阶段 3.2 起异步化：受理后立即返回，导入在后台批次执行）
+       # 2026-12-12 成品尺寸解析。包装、箱规、体积、尺寸图等列不能作为 dimensions 或 sizeCode。
+       # 优先取尺寸列，缺失时从说明兜底。Φ直径×高按等宽深处理。可调高度在规格文字中保留范围。
+       # 成品与包装以斜杠混写时按明确标签区分，如“产品尺寸：1800×800×750mm / 包装尺寸：1900×900×850mm”仅取前者。
+       # 多宽度共用深高并带价格时提示逐规格拆行，含 W1600/2000*800*730 等写法。两组宽深后共用 /420H 等含义不明确时提示核对成品尺寸。
        # Request: JSON Body
        #   {
        #     batchId: string,

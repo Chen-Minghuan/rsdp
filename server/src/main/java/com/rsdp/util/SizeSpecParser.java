@@ -61,7 +61,92 @@ public final class SizeSpecParser {
     private static final Pattern GRADE_CONTEXT_PATTERN = Pattern.compile("尺寸|规格|大小");
 
     /** 配件标注前缀（踏/脚踏/脚凳等）：其尺寸属于配套配件而非本品规格，解析时排除 */
-    private static final Pattern ACCESSORY_LABEL_PATTERN = Pattern.compile("^(脚踏|脚凳|踏|凳)\\s*[:：]");
+    private static final String ACCESSORY_LABEL = "(?:脚踏|脚凳|踏|凳)\\s*[:：]";
+    private static final Pattern ACCESSORY_LABEL_PATTERN = Pattern.compile("^" + ACCESSORY_LABEL);
+
+    private static final Pattern NON_PRODUCT = Pattern.compile(
+        "包装|外箱|纸箱|装箱|箱规|钢架|钢管|铁架|方管|圆管|管径|壁厚|板厚|管材|铝管|内空|座板|坐板|座面尺寸|坐面尺寸|座垫尺寸|坐垫尺寸|"
+            + "(?i:carton|packag(?:ing|e)|packing|dispimg)");
+    private static final String PRODUCT_LABEL = "(?:成品|产品|整件)(?:尺寸|规格)";
+    // 先按明确的标签拆开混写的成品与包装。数字间的斜杠仍属于原段，避免把内空或共用深高误拆。
+    private static final Pattern PART_SPLIT = Pattern.compile("[、，,；;\\r\\n]+|/\\s*(?="
+        + NON_PRODUCT.pattern() + "|" + ACCESSORY_LABEL + "|" + PRODUCT_LABEL + ")");
+    private static final Pattern SHARED_WIDTHS = Pattern.compile(
+        "^(?:" + PRODUCT_LABEL + "|尺寸|规格)?\\s*[：:]?\\s*[Ww]?\\s*((?:\\d+\\s*/\\s*[Ww]?\\s*)+\\d+)"
+            + "\\s*/?\\s*([*×xX]\\s*\\d+\\s*[*×xX]\\s*\\d+.*)$");
+    private static final Pattern COMPOSITE = Pattern.compile(
+        "\\d+\\s*[*×xX]\\s*\\d+\\s*/\\s*\\d+\\s*[*×xX]\\s*\\d+\\s*/\\s*\\d+\\s*[Hh]");
+    private static final Pattern SEAT_COUNTS = Pattern.compile("[（(]\\d+(?:/\\d+)+[）)]");
+
+    /** 多个宽度共用深高时，报价导入必须先确认各宽度对应的价格。 */
+    public static boolean hasSharedWidths(String text) {
+        return text != null && PART_SPLIT.splitAsStream(text)
+            .anyMatch(part -> SHARED_WIDTHS.matcher(part.trim()).matches());
+    }
+
+    /** 如 870*810/750*810/420H，无法确定两组宽深与高度的对应关系。 */
+    public static boolean hasAmbiguousHeight(String text) {
+        return text != null && COMPOSITE.matcher(text).find();
+    }
+
+    private static final Pattern HEIGHT_RANGE = Pattern.compile("^\\s*[-~～至]\\s*\\d+");
+
+    // 先排除局部规格，再拆斜杠。否则「座板内空500/460*430」会漏出伪变体。
+    private static List<String> productSegments(String text) {
+        List<String> result = new ArrayList<>();
+        boolean skipNext = false;
+        for (String part : PART_SPLIT.split(text)) {
+            String raw = part.trim();
+            if (raw.isEmpty()) continue;
+            if (NON_PRODUCT.matcher(raw).find() || ACCESSORY_LABEL_PATTERN.matcher(raw).find()) {
+                skipNext = !raw.matches(".*\\d.*");
+                continue;
+            }
+            if (skipNext) {
+                skipNext = false;
+                if (Character.isDigit(raw.charAt(0))) continue;
+            }
+            if (hasAmbiguousHeight(raw)) continue;
+            Matcher widths = SHARED_WIDTHS.matcher(raw);
+            if (widths.matches()) {
+                String suffix = SEAT_COUNTS.matcher(widths.group(2)).replaceAll("").trim();
+                for (String width : widths.group(1).split("/\\s*[Ww]?")) result.add(width.trim() + suffix);
+            } else {
+                for (String segment : SEGMENT_SPLIT.split(SEAT_COUNTS.matcher(raw).replaceAll(""))) {
+                    result.add(segment.trim());
+                }
+            }
+        }
+        return result;
+    }
+
+    static boolean excludedDimensionText(String text) {
+        return NON_PRODUCT.matcher(text).find() || hasAmbiguousHeight(text);
+    }
+
+    static List<SizeSpec> dimensionalSpecs(String text) {
+        List<SizeSpec> result = new ArrayList<>();
+        List<String> segments = productSegments(text);
+        String globalUnit = parseUnit(String.join(" ", segments));
+        for (String raw : segments) {
+            Matcher matcher = WHD_PATTERN.matcher(raw);
+            if (!matcher.find()) continue;
+            String prefix = raw.substring(0, matcher.start()).trim();
+            boolean round = prefix.matches(".*(?:[ΦφФфØø⌀]|直径)[:：]?");
+            if (round && matcher.group(3) != null) continue;
+            Dimensions dim = new Dimensions();
+            dim.setW(roundValue(matcher.group(1)));
+            dim.setD(round ? dim.getW() : roundValue(matcher.group(2)));
+            if (!HEIGHT_RANGE.matcher(raw.substring(matcher.end())).find()) {
+                dim.setH(roundValue(matcher.group(round ? 2 : 3)));
+            }
+            String seg = round ? "Φ" + raw.substring(matcher.start()) : stripLeadingNonDigit(raw);
+            String unit = parseUnit(seg);
+            dim.setUnit(unit != null ? unit : globalUnit);
+            result.add(new SizeSpec(seg, dim));
+        }
+        return result;
+    }
 
     private SizeSpecParser() {
         // 工具类禁止实例化
@@ -89,26 +174,7 @@ public final class SizeSpecParser {
         // 1. 多组三维/二维尺寸（保留原文片段做 sizeText，避免小数取整后重建文本撞名）
         List<SizeSpec> multi = new ArrayList<>();
         for (String text : candidates) {
-            String globalUnit = parseUnit(text);
-            for (String segment : SEGMENT_SPLIT.split(text)) {
-                String rawSeg = segment.trim();
-                // 配件标注段（如"踏：960*600*400"）不是本品规格，跳过
-                if (ACCESSORY_LABEL_PATTERN.matcher(rawSeg).find()) {
-                    continue;
-                }
-                String seg = stripLeadingNonDigit(rawSeg);
-                Matcher matcher = WHD_PATTERN.matcher(seg);
-                if (!matcher.find()) {
-                    continue;
-                }
-                Dimensions dim = new Dimensions();
-                dim.setW(roundValue(matcher.group(1)));
-                dim.setD(roundValue(matcher.group(2)));
-                dim.setH(roundValue(matcher.group(3)));
-                String unit = parseUnit(seg);
-                dim.setUnit(unit != null ? unit : globalUnit);
-                multi.add(new SizeSpec(seg, dim));
-            }
+            multi.addAll(dimensionalSpecs(text));
         }
         List<SizeSpec> distinctMulti = distinct(multi);
         if (distinctMulti.size() >= 2) {
@@ -118,7 +184,7 @@ public final class SizeSpecParser {
         // 2. 单值枚举列表（须每段都带单位，防止把"2380/2600"这类无单位数字串误拆）
         List<SizeSpec> singles = new ArrayList<>();
         for (String text : candidates) {
-            for (String segment : SEGMENT_SPLIT.split(text)) {
+            for (String segment : productSegments(text)) {
                 String seg = stripLeadingNonDigit(segment.trim());
                 Matcher matcher = SINGLE_SIZE_PATTERN.matcher(seg);
                 if (matcher.matches()) {
@@ -137,7 +203,7 @@ public final class SizeSpecParser {
             if (!GRADE_CONTEXT_PATTERN.matcher(text).find()) {
                 continue;
             }
-            for (String segment : SEGMENT_SPLIT.split(text)) {
+            for (String segment : productSegments(text)) {
                 String seg = stripLeadingContext(segment.trim());
                 if (GRADE_WORDS.contains(seg)) {
                     grades.add(new SizeSpec(seg, null));
@@ -169,25 +235,8 @@ public final class SizeSpecParser {
             if (!StringUtils.hasText(text)) {
                 continue;
             }
-            String globalUnit = parseUnit(text);
-            for (String segment : SEGMENT_SPLIT.split(text.trim())) {
-                String rawSeg = segment.trim();
-                if (ACCESSORY_LABEL_PATTERN.matcher(rawSeg).find()) {
-                    continue;
-                }
-                String seg = stripLeadingNonDigit(rawSeg);
-                Matcher matcher = WHD_PATTERN.matcher(seg);
-                if (!matcher.find()) {
-                    continue;
-                }
-                Dimensions dim = new Dimensions();
-                dim.setW(roundValue(matcher.group(1)));
-                dim.setD(roundValue(matcher.group(2)));
-                dim.setH(roundValue(matcher.group(3)));
-                String unit = parseUnit(seg);
-                dim.setUnit(unit != null ? unit : globalUnit);
-                return new SizeSpec(seg, dim);
-            }
+            List<SizeSpec> specs = dimensionalSpecs(text);
+            if (!specs.isEmpty()) return specs.getFirst();
         }
         return null;
     }

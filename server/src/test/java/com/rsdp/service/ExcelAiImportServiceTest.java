@@ -7036,4 +7036,42 @@ class ExcelAiImportServiceTest {
         }
     }
 
+
+    @Test
+    void stripsPackagingAndDrawingDimensionsFromExistingTemplates() {
+        Map<String, String> fields = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+            excelAiImportService, "sanitizeMapping", Map.of(
+                "包装尺寸\n长*宽*高(MM)", "dimensions,description",
+                "产品尺寸图", "dimensions", "总体积m³", "dimensions",
+                "Carton Size", "dimensions", "尺寸(W*D*H)", "dimensions"));
+        assertEquals(Map.of("包装尺寸\n长*宽*高(MM)", "description", "尺寸(W*D*H)", "dimensions"), fields);
+    }
+
+    @Test
+    void oldTemplatePreservesDescriptionButNeverUsesPackagingAsFallback() {
+        var mapping = Map.of("品类", "categoryCode", "包装尺寸", "description,dimensions",
+            "产品尺寸图", "dimensions", "尺寸", "dimensions");
+        for (String size : List.of("", "560*590*820")) {
+            com.rsdp.dto.excel.ProductImportRow row = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                excelAiImportService, "buildProductImportRow",
+                Map.of("品类", "OF", "包装尺寸", "650*340*660MM", "产品尺寸图", "=DISPIMG(ID,1)", "尺寸", size),
+                mapping, null, null, null, Map.of(), null);
+            assertEquals("650*340*660MM", row.getDescription());
+            assertEquals(size.isEmpty() ? null : size, row.getDimensionsText());
+            if (size.isEmpty()) assertNull(row.getKeySpecs());
+        }
+    }
+    @Test
+    void quotedSharedWidthsRequireSeparateRowsBeforeCreatingVariants() {
+        assertThrows(BusinessException.class, () -> ExcelAiImportService.validateSizePricing(
+            "包装尺寸：2100*900*800 / 产品尺寸：1600/2000*800*730", true));
+        ExcelAiImportService.validateSizePricing("1600/2000*800*730 (2/3)", false);
+        ExcelAiImportService.validateSizePricing("780*800*780/1800*800*780", true);
+        assertThrows(BusinessException.class,
+            () -> ExcelAiImportService.validateSizePricing("W1600/2000*800*730", true));
+        assertThrows(BusinessException.class,
+            () -> ExcelAiImportService.validateSizePricing("1600/2000*800*730 (2/3)", true));
+        assertThrows(BusinessException.class,
+            () -> ExcelAiImportService.validateSizePricing("870*810/750*810/420H", false));
+    }
 }

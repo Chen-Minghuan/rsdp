@@ -166,4 +166,65 @@ class SizeSpecParserTest {
         assertNotNull(spec);
         assertEquals("2380*840*910", spec.sizeText());
     }
+
+    @Test
+    void ignoresComponentsEvenWhenLabelAndSizeAreOnSeparateLines() {
+        for (String label : List.of("座板内空\n460*460*50", "座板内空500/460*430", "内空530*450",
+                "包装尺寸：630*545*600MM", "【铁架】Φ22*1.5钢架", "22*1.5钢架")) {
+            assertNull(SizeSpecParser.parseFirst(label));
+            String row = "530*540*760\n" + label;
+            assertTrue(SizeSpecParser.parse(row).isEmpty());
+            assertEquals("530*540*760", SizeSpecParser.parseFirst(row).sizeText());
+        }
+    }
+
+    @Test
+    void separatesLabelledProductAndPackagingWithoutSplittingComponentWidths() {
+        for (String source : List.of("产品尺寸：1800×800×750mm / 包装尺寸：1900×900×850mm",
+                "外箱1900×900×850mm/成品尺寸：1800×800×750mm",
+                "1800×800×750mm/座板内空500/460*430/脚踏：400*300*250",
+                "1800×800×750mm / Carton Size: 190×90×85cm")) {
+            assertTrue(SizeSpecParser.parse(source).isEmpty(), source);
+            assertEquals("1800×800×750mm", SizeSpecParser.parseFirst(source).sizeText());
+            var sizes = OcrPostProcessor.parseDimensions(source);
+            assertEquals(1, sizes.size(), source);
+            assertEquals(1800, sizes.getFirst().getW());
+            assertEquals(750, sizes.getFirst().getH());
+            assertEquals("mm", sizes.getFirst().getUnit());
+        }
+        assertNull(SizeSpecParser.parseFirst("包装尺寸：1900/2000*800*750/座板内空500/460*430"));
+        assertEquals(2, SizeSpecParser.parse("1600*800*730/1800*800*730/包装尺寸1900*900*850").size());
+    }
+
+    @Test
+    void roundDiameterIsBothFootprintAxes() {
+        var spec = SizeSpecParser.parseFirst("Φ400*440mm");
+        assertEquals("Φ400*440mm", spec.sizeText());
+        assertEquals(400, spec.dimensions().getW());
+        assertEquals(400, spec.dimensions().getD());
+        assertEquals(440, spec.dimensions().getH());
+    }
+
+    @Test
+    void handlesSharedWidthsWithoutSplittingSeatLabelsOrGuessingHeight() {
+        var specs = SizeSpecParser.parse("2200/1800/1640*820*780（3）");
+        assertEquals(List.of(2200, 1800, 1640), specs.stream().map(v -> v.dimensions().getW()).toList());
+        assertEquals("1800*800*780", SizeSpecParser.parseFirst("1800/2300/*800*780").sizeText());
+        assertEquals("1600*800*730", SizeSpecParser.parse("1600/2000*800*730 (2/3)").getFirst().sizeText());
+        assertTrue(SizeSpecParser.hasSharedWidths("1800/2300/*800*780"));
+        assertEquals(List.of("1600*800*730", "2000*800*730"),
+            SizeSpecParser.parse("规格：W1600 / w2000*800*730").stream().map(v -> v.sizeText()).toList());
+        assertTrue(SizeSpecParser.parse("870*810/750*810/420H").isEmpty());
+        assertNull(SizeSpecParser.parseFirst("870*810/750*810/420H"));
+    }
+
+    @Test
+    void ocrUsesSameProductRulesAndKeepsHeightRangesOutOfScalarHeight() {
+        assertTrue(OcrPostProcessor.parseDimensions("包装尺寸：650*340*660MM\nΦ22*1.5钢架").isEmpty());
+        var dims = OcrPostProcessor.parseDimensions("600*675*895-965mm\n内空 510*460");
+        assertEquals(1, dims.size());
+        assertEquals(675, dims.getFirst().getD());
+        assertNull(dims.getFirst().getH());
+        assertEquals("mm", OcrPostProcessor.parseDimensions("Φ410*450").getFirst().getUnit());
+    }
 }

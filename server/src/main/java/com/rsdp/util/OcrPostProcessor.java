@@ -7,8 +7,6 @@ import org.springframework.util.StringUtils;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -35,21 +33,6 @@ public class OcrPostProcessor {
         "每一刻", "让生活", "更美好", "追求", "因为专业", "所以卓越"
     );
 
-    /**
-     * 尺寸匹配正则：支持 2380*840*910、2380×840×910、2380 x 840 x 910 等写法。
-     */
-    private static final Pattern DIMENSION_PATTERN = Pattern.compile(
-        "(\\d+(?:\\.\\d+)?)\\s*[\\*×xX]\\s*(\\d+(?:\\.\\d+)?)(?:\\s*[\\*×xX]\\s*(\\d+(?:\\.\\d+)?))?"
-    );
-
-    /**
-     * 单位匹配正则。
-     */
-    private static final Pattern UNIT_PATTERN = Pattern.compile(
-        "(mm|cm|m|inch|英寸|厘米|米|毫米)",
-        Pattern.CASE_INSENSITIVE
-    );
-
     private OcrPostProcessor() {
         // 工具类禁止实例化
     }
@@ -62,6 +45,11 @@ public class OcrPostProcessor {
     public static void clean(OcrResult ocr) {
         if (ocr == null) {
             return;
+        }
+        // 模型有时同时返回零部件文字和误提取的结构化尺寸。保留原文，后续只采信可解析的整件值。
+        if (StringUtils.hasText(ocr.getDimensionText())
+                && SizeSpecParser.excludedDimensionText(ocr.getDimensionText())) {
+            ocr.setDimensions(null);
         }
         ocr.setModelNumber(cleanModelNumber(ocr.getModelNumber()));
         ocr.setMaterialDescription(cleanMaterialDescription(
@@ -136,94 +124,13 @@ public class OcrPostProcessor {
             return result;
         }
 
-        String globalUnit = parseUnit(dimensionText);
-
-        // 按行分割，再按 / 、 ; 分割
-        String[] lines = dimensionText.split("[\\r\\n]+");
-        for (String line : lines) {
-            // 去掉前缀说明，如"踏："、"尺寸："、"规格："等
-            String cleanedLine = line.replaceAll("^[^\\d]*(?=\\d)", "").trim();
-            if (!StringUtils.hasText(cleanedLine)) {
-                continue;
-            }
-
-            // 一行内可能包含多组规格，用 / 、 ; 分割
-            String[] segments = cleanedLine.split("[\\/、;；]");
-            for (String segment : segments) {
-                Dimensions dimensions = parseSingleDimension(segment, globalUnit);
-                if (dimensions != null && isValidDimension(dimensions)) {
-                    result.add(dimensions);
-                }
-            }
+        for (var spec : SizeSpecParser.dimensionalSpecs(dimensionText)) {
+            Dimensions dims = spec.dimensions();
+            if (dims.getW() == null || dims.getD() == null) continue;
+            if (dims.getUnit() == null) dims.setUnit("mm");
+            result.add(dims);
         }
-
         return result;
-    }
-
-    /**
-     * 解析单个尺寸段。
-     */
-    private static Dimensions parseSingleDimension(String segment, String defaultUnit) {
-        Matcher matcher = DIMENSION_PATTERN.matcher(segment);
-        if (!matcher.find()) {
-            return null;
-        }
-
-        Dimensions dimensions = new Dimensions();
-        dimensions.setW(parseIntValue(matcher.group(1)));
-        dimensions.setD(parseIntValue(matcher.group(2)));
-        dimensions.setH(parseIntValue(matcher.group(3)));
-
-        String unit = parseUnit(segment);
-        dimensions.setUnit(unit != null ? unit : defaultUnit);
-
-        return dimensions;
-    }
-
-    /**
-     * 判断尺寸是否有效：至少有一个数值且单位非空。
-     */
-    private static boolean isValidDimension(Dimensions dimensions) {
-        if (dimensions == null || !StringUtils.hasText(dimensions.getUnit())) {
-            return false;
-        }
-        return dimensions.getW() != null || dimensions.getD() != null || dimensions.getH() != null;
-    }
-
-    /**
-     * 从文本中解析单位。
-     */
-    private static String parseUnit(String text) {
-        if (!StringUtils.hasText(text)) {
-            return null;
-        }
-        Matcher matcher = UNIT_PATTERN.matcher(text);
-        if (matcher.find()) {
-            String unit = matcher.group(1).toLowerCase();
-            return switch (unit) {
-                case "厘米" -> "cm";
-                case "米" -> "m";
-                case "毫米" -> "mm";
-                case "英寸" -> "inch";
-                default -> unit;
-            };
-        }
-        return "mm"; // 默认 mm
-    }
-
-    /**
-     * 将浮点数字符串转为整数（四舍五入）。
-     */
-    private static Integer parseIntValue(String value) {
-        if (!StringUtils.hasText(value)) {
-            return null;
-        }
-        try {
-            double doubleValue = Double.parseDouble(value);
-            return (int) Math.round(doubleValue);
-        } catch (NumberFormatException e) {
-            return null;
-        }
     }
 
     /**

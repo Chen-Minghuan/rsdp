@@ -276,7 +276,7 @@ public class ExcelAiImportService {
         - sizeCode（尺寸码，仅限字典码 S/M/L/SINGLE/DOUBLE/TRIPLE；对应：尺寸码、尺码、SIZE CODE。注意：W*D*H 形式的尺寸数值不是尺寸码，必须映射为 dimensions）
         - colorCode（颜色码，仅限字典码；对应：颜色码、COLOR CODE。颜色名称请映射 colorPrimaryName）
         - materialCode（材质码，仅限字典码如 WO/PE/FA；对应：材质码、面料码、MATERIAL CODE。材质名称/说明请映射 materialTags）
-        - dimensions（尺寸文字，如 800*900*1000mm；对应：尺寸、产品尺寸、规格（数值尺寸）、SIZE CM、DIMENSIONS）
+        - dimensions（尺寸文字，如 800*900*1000mm；对应：尺寸、产品尺寸、规格（数值尺寸）、SIZE CM、DIMENSIONS）。包装、外箱、体积、产品尺寸图不得映射为 dimensions。
         - leadTimeDays（交期天数，数字，单位天；对应：交期、货期、生产周期、交货期、PRODUCTION CYCLE、LEAD TIME）
         - description（长文本描述/配置说明原文，原样保留不加工；对应：材质解析、材质说明、功能配置、配置说明、配置、说明、产品说明、DISPOSE）
         - quantity（数量/件数，仅限单元格为数字时；对应：数量、件数、qty、quantity。当「备注」列单元格为纯数字时映射为 quantity，文本备注仍映射为 description）
@@ -284,7 +284,7 @@ public class ExcelAiImportService {
         复合表头处理规则：
         - 「型号品名」这类同时包含型号和名称的列，请映射为 "externalCode,productName"（用英文逗号分隔）。
         - 「规格/模块」映射为 variantDisplayName。
-        - 「产品尺寸」及一切 W*D*H 数值尺寸列映射为 dimensions，严禁映射为 sizeCode。
+        - 「产品尺寸」及明确为成品外廓的 W*D*H 数值尺寸列映射为 dimensions，严禁映射为 sizeCode。
 
         价格列处理规则（非常重要）：
         - 工作簿由用户事先整理。只导入含税出厂金额，销售、零售或未税金额跳过。
@@ -2815,6 +2815,8 @@ public class ExcelAiImportService {
             if (!StringUtils.hasText(standardField)) {
                 continue;
             }
+            standardField = filterDimensionMapping(mergedHeader, standardField);
+            if (!StringUtils.hasText(standardField)) continue;
             boolean priceColumn = fallbackField != null && fallbackField.startsWith("__PRICE__:");
             if ((priceColumn || "retailPrice".equals(standardField)) && !standardField.startsWith("__PRICE__:")) {
                 standardField = priceColumn ? fallbackField : "__PRICE__:" + cleanHeader;
@@ -3257,6 +3259,8 @@ public class ExcelAiImportService {
             if (!StringUtils.hasText(mappedField)) {
                 continue;
             }
+            if (("dimensions".equals(standardField) || "sizeCode".equals(standardField))
+                    && nonProductDimensionHeader(entry.getKey())) continue;
             if (mappedField.contains(standardField)) {
                 String value = dataRow.get(entry.getKey());
                 if (StringUtils.hasText(value)) {
@@ -3539,6 +3543,21 @@ public class ExcelAiImportService {
         return String.join(delimiter, seen);
     }
 
+    private boolean nonProductDimensionHeader(String header) {
+        if (header == null) return false;
+        String h = header.toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", "");
+        return h.matches(".*(包装|外箱|装箱|纸箱|箱规|体积|尺寸图|尺寸示意|尺寸图片|座板|内空|钢架规格|"
+            + "carton|packing|packaging|packagesize|packagedimension|volume|dimensiondrawing).*");
+    }
+
+    // 兼容历史的复合映射，只移除误指向尺寸的部分。
+    private String filterDimensionMapping(String header, String fields) {
+        if (!nonProductDimensionHeader(header) || fields == null || fields.startsWith("__PRICE__:")) return fields;
+        return Arrays.stream(fields.split(",")).map(String::trim)
+            .filter(field -> !"dimensions".equals(field) && !"sizeCode".equals(field))
+            .collect(Collectors.joining(","));
+    }
+
     private Map<String, String> sanitizeMapping(Map<String, String> mapping) {
         if (mapping == null) {
             return Map.of();
@@ -3548,7 +3567,8 @@ public class ExcelAiImportService {
             if (isImageUrlField(entry.getValue()) && isEmbeddedImageHeader(entry.getKey())) {
                 continue;
             }
-            result.put(entry.getKey(), entry.getValue());
+            String fields = filterDimensionMapping(entry.getKey(), entry.getValue());
+            if (StringUtils.hasText(fields)) result.put(entry.getKey(), fields);
         }
         return result;
     }
@@ -3650,7 +3670,7 @@ public class ExcelAiImportService {
             return "variantDisplayName";
         }
         if (h.contains("尺寸") || h.contains("规格") || h.contains("size") || h.contains("dimension")) {
-            return "dimensions";
+            return nonProductDimensionHeader(h) ? null : "dimensions";
         }
         if (h.contains("交期") || h.contains("货期") || h.contains("生产周期") || h.contains("交货期")
             || h.contains("lead time") || h.contains("cycle")) {
@@ -4593,6 +4613,8 @@ public class ExcelAiImportService {
         // 不可解析值降级为「待识别」（置空由 createRspu 统一兜底），记行级问题。
         // 与 TBD 编码降级、三码容错同一哲学：工厂方言不应阻断建档，AI 看图识别后补风格
         normalizeRowStylesWithFallback(row, dictCache, rowIssues);
+        validateSizePricing(row.getDimensionsText(), (priceColumns != null && !priceColumns.isEmpty())
+            || StringUtils.hasText(getMappedCellValue(dataRow, mapping, "retailPrice")));
         String error = validateRow(row, dictCache);
         if (error != null) {
             throw new BusinessException(error);
@@ -4818,17 +4840,32 @@ public class ExcelAiImportService {
         return ref != null ? ref.getRefId() : null;
     }
 
+    static void validateSizePricing(String source, boolean hasPrice) {
+        if (SizeSpecParser.hasAmbiguousHeight(source)) {
+            throw new BusinessException("复合尺寸含义不明确，请区分成品宽深高与座高后再导入");
+        }
+        if (hasPrice && SizeSpecParser.hasSharedWidths(source)) {
+            throw new BusinessException("多宽度共用深高，请拆行确认各规格的价格后再导入");
+        }
+    }
+
     private ProductImportRow buildProductImportRow(Map<String, String> dataRow, Map<String, String> mapping,
                                                    String categoryHint, String categoryGuess, String sheetName,
                                                    Map<String, List<CategoryDict>> dictCache,
                                                    BatchImportCache importCache) {
         ProductImportRow row = new ProductImportRow();
         Map<String, String> standardValues = new LinkedHashMap<>();
+        String sizeFallback = null;
         for (Map.Entry<String, String> entry : dataRow.entrySet()) {
             String header = entry.getKey();
-            String standardField = mapping.get(header);
+            String standardField = filterDimensionMapping(header, mapping.get(header));
             if (!StringUtils.hasText(standardField)) {
                 continue;
+            }
+            // 原说明照常保存。仅允许非包装、非图纸列参与成品尺寸兜底。
+            if (mapsField(standardField, "description") && !nonProductDimensionHeader(header)
+                    && StringUtils.hasText(entry.getValue())) {
+                sizeFallback = entry.getValue();
             }
             // 支持复合映射：一个原始列映射到多个标准字段
             if (standardField.contains(",")) {
@@ -4884,7 +4921,10 @@ public class ExcelAiImportService {
         row.setCategoryCode(categoryCode);
 
         String dimensions = getValue(standardValues, "dimensions");
-        row.setDimensionsText(dimensions);
+        if (dimensions != null && dimensions.toUpperCase(java.util.Locale.ROOT).contains("DISPIMG(")) {
+            dimensions = null;
+        }
+        row.setDimensionsText(StringUtils.hasText(dimensions) ? dimensions : sizeFallback);
         if (StringUtils.hasText(dimensions) && !StringUtils.hasText(row.getKeySpecs())) {
             try {
                 row.setKeySpecs(objectMapper.writeValueAsString(Map.of("dimensions", dimensions)));
@@ -6997,12 +7037,13 @@ public class ExcelAiImportService {
         // 单规格同样消费解析结果（携带尺寸原文与结构化 dimensions）——
         // 此前单规格走 null 路径，解析出的尺寸被整体丢弃，变体 dimensions 为空；
         // 未识别出规格时 spec 为 null，逐行走原逻辑
-        List<SizeSpecParser.SizeSpec> parsedSpecs = SizeSpecParser.parse(
-            baseRow.getDimensionsText(), baseRow.getDescription());
+        // 明确填写的规格优先，不能把说明里的局部尺寸追加成另一件可售商品。
+        String source = baseRow.getDimensionsText();
+        List<SizeSpecParser.SizeSpec> parsedSpecs = SizeSpecParser.parse(source);
         boolean multiSize = parsedSpecs.size() >= 2;
         SizeSpecParser.SizeSpec singleSpec = multiSize
             ? null
-            : SizeSpecParser.parseFirst(baseRow.getDimensionsText(), baseRow.getDescription());
+            : SizeSpecParser.parseFirst(source);
         List<SizeSpecParser.SizeSpec> specLoop = multiSize
             ? parsedSpecs
             : Collections.singletonList(singleSpec);
