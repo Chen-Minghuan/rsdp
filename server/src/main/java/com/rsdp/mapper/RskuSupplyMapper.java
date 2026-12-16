@@ -56,7 +56,9 @@ public interface RskuSupplyMapper extends BaseMapper<RskuSupply> {
      * @param rspuId RSPU ID
      * @return 影响行数
      */
-    @Update("UPDATE rsku_supply SET deleted_at = NULL WHERE rspu_id = #{rspuId} AND deleted_at IS NOT NULL")
+    @Update("UPDATE rsku_supply SET deleted_at = NULL "
+        + "WHERE rspu_id = #{rspuId} AND deleted_at = "
+        + "(SELECT deleted_at FROM rspu_master WHERE rspu_id = #{rspuId})")
     int restoreByRspuId(String rspuId);
 
     /**

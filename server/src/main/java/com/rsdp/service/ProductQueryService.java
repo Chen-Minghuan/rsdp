@@ -1047,9 +1047,10 @@ public class ProductQueryService {
             throw new BusinessException("产品未被删除，无需恢复: " + rspuId);
         }
 
-        rspuMapper.restoreById(rspuId);
+        // PostgreSQL now() 在同一删除事务中一致。先用主档删除时刻筛选，避免复活更早单独隔离的记录。
         rspuVariantMapper.restoreByRspuId(rspuId);
         rskuSupplyMapper.restoreByRspuId(rspuId);
+        rspuMapper.restoreById(rspuId);
         // RSKU 级联还原后重算价格投影
         rspuPriceSummaryService.recalculate(rspuId);
         imageAssetsMapper.restoreByRspuId(rspuId);

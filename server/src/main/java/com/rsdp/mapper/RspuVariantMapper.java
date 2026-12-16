@@ -18,7 +18,9 @@ public interface RspuVariantMapper extends BaseMapper<RspuVariant> {
      * @param rspuId RSPU ID
      * @return 影响行数
      */
-    @Update("UPDATE rspu_variant SET deleted_at = NULL, updated_at = now() WHERE rspu_id = #{rspuId} AND deleted_at IS NOT NULL")
+    @Update("UPDATE rspu_variant SET deleted_at = NULL, updated_at = now() "
+        + "WHERE rspu_id = #{rspuId} AND deleted_at = "
+        + "(SELECT deleted_at FROM rspu_master WHERE rspu_id = #{rspuId})")
     int restoreByRspuId(String rspuId);
 
     /**

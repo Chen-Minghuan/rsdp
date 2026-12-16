@@ -931,9 +931,10 @@ class ProductQueryServiceTest {
 
         productQueryService.restoreProduct("RSPU-DEL01");
 
-        verify(rspuMapper).restoreById("RSPU-DEL01");
-        verify(rspuVariantMapper).restoreByRspuId("RSPU-DEL01");
-        verify(rskuSupplyMapper).restoreByRspuId("RSPU-DEL01");
+        var restore = org.mockito.Mockito.inOrder(rspuVariantMapper, rskuSupplyMapper, rspuMapper);
+        restore.verify(rspuVariantMapper).restoreByRspuId("RSPU-DEL01");
+        restore.verify(rskuSupplyMapper).restoreByRspuId("RSPU-DEL01");
+        restore.verify(rspuMapper).restoreById("RSPU-DEL01");
         verify(imageAssetsMapper).restoreByRspuId("RSPU-DEL01");
         verify(rspuRelationMapper).restoreByRspuId("RSPU-DEL01");
         verify(auditLogService).logUpdate(eq("rspu_master"), eq("RSPU-DEL01"), any(), any(), any());

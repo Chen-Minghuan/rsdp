@@ -359,6 +359,7 @@ POST   /api/v1/products/{rspuId}/restore
        # 回收站恢复（已实现，需 product:delete 权限）
        # Response: void
        # 说明：主表 + 变体/RSKU/图片/搭配关系级联恢复（清 deleted_at）；
+       #       变体与报价只恢复与主档同一删除事务的记录，保留更早的单独软删。
        #       风格/场景关联删除时已物理清除无法恢复，需重新识别或补充；未删除的产品返回 400
 
 DELETE /api/v1/products/{rspuId}/permanent
