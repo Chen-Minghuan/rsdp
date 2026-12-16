@@ -75,6 +75,10 @@ export function sixDimValues(value?: string | string[] | null): string[] {
   return Array.isArray(value) ? value : [value]
 }
 
+export function sameSixDimValues(a: string[], b: string[]) {
+  return a.length === b.length && a.every(value => b.includes(value))
+}
+
 export function formatSixDimValue(value?: string | string[] | null): string {
   return sixDimValues(value)
     .map(tag => tag.trim().replace(/^[A-Z]{2}-/, ''))

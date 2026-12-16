@@ -22,7 +22,7 @@ import {
   useMessage,
   type UploadFileInfo
 } from 'naive-ui'
-import { uploadProductImages, patchProductSixDimTag, detectProductRegions, entryByRegions } from '@/api/product'
+import { uploadProductImages, detectProductRegions, entryByRegions } from '@/api/product'
 import StatusPill from '@/components/StatusPill.vue'
 import type { RegionProduct, RegionSelection } from '@/api/product'
 import { listDicts } from '@/api/dict'
@@ -31,9 +31,10 @@ import { useUserStore } from '@/stores/user'
 import type { TaskItem } from '@/types/task'
 import type { DictItem } from '@/types/dict'
 import type { OcrResult } from '@/types/product'
-import SixDimFields from '@/components/product/SixDimFields.vue'
-import { getSixDimSchema } from '@/utils/sixDimLabels'
+import ProductEntryReview from '@/components/product/ProductEntryReview.vue'
 import ProductSubjectPicker from '@/components/product/ProductSubjectPicker.vue'
+import { PERMISSIONS } from '@/utils/constants'
+import { reviewCertainty, reviewTags } from '@/utils/entryReview'
 
 const router = useRouter()
 const message = useMessage()
@@ -63,30 +64,16 @@ watch(() => fileList.value.length, count => {
 })
 const categoryOptions = ref<DictItem[]>([])
 
-const sixDimSaving = ref<Record<string, boolean>>({})
+const reviewTask = ref<TaskItem>()
 
-function taskCategory(task: TaskItem): string | null {
-  return typeof task.result.categoryCode === 'string' ? task.result.categoryCode : (task.categoryCode ?? categoryCode.value)
-}
-
-function taskTags(task: TaskItem): Record<string, string | string[]> {
-  return (task.result.sixDimTags as Record<string, string | string[]> | undefined) ?? {}
-}
-
-async function handleSixDimChange(task: TaskItem, dimKey: string, values: string[]) {
-  if (sixDimSaving.value[task.taskId]) return
-  sixDimSaving.value[task.taskId] = true
-  try {
-    await patchProductSixDimTag(task.rspuId, dimKey, values)
-    task.result.sixDimTags = { ...taskTags(task), [dimKey]: values }
-    saveTasks()
-    const label = getSixDimSchema(taskCategory(task) ?? undefined).dims[dimKey]?.label ?? dimKey
-    message.success('已修正「' + label + '」')
-  } catch (e) {
-    message.error(e instanceof Error ? e.message : '六维标签修正失败')
-  } finally {
-    sixDimSaving.value[task.taskId] = false
-  }
+function tagSummary(task: TaskItem) {
+  const dims = Object.values(reviewTags(task.result?.sixDimTags)).filter(values => values.length)
+  const levels = Object.values(reviewCertainty(task.result))
+  const summary = `任务记录包含 ${dims.length}/6 个维度，共 ${dims.flat().length} 项`
+  if (!levels.length) return summary
+  const inferred = levels.filter(level => level === 'inferred').length
+  const unknown = levels.filter(level => level === 'unknown').length
+  return `${summary} · AI 推测 ${inferred} 维，无法判断 ${unknown} 维`
 }
 
 const selectedFiles = computed(() =>
@@ -579,7 +566,15 @@ function formatPrice(ocr?: OcrResult): string {
                   </n-button>
                 </span>
               </n-space>
-              <StatusPill :value="task.status" :label="statusText(task.status)" />
+              <n-space align="center">
+                <StatusPill :value="task.status" :label="statusText(task.status)" />
+                <n-button
+                  v-if="(task.status === 'done' || task.status === 'partial_success') && userStore.hasPermission(PERMISSIONS.PRODUCT_READ)"
+                  type="primary" size="small" @click="reviewTask = task"
+                >
+                  核对商品
+                </n-button>
+              </n-space>
             </n-space>
 
             <n-progress
@@ -618,7 +613,7 @@ function formatPrice(ocr?: OcrResult): string {
 
             <n-card
               v-if="(task.status === 'done' || task.status === 'partial_success') && task.result"
-              title="AI 识别结果"
+              title="AI 识别记录"
               size="small"
             >
               <n-descriptions bordered :column="2" size="small">
@@ -647,19 +642,13 @@ function formatPrice(ocr?: OcrResult): string {
                   {{ Array.isArray(task.result.sceneTags) ? task.result.sceneTags.join('、') : '-' }}
                 </n-descriptions-item>
                 <n-descriptions-item label="六维标签">
-                  <SixDimFields
-                    :category-code="taskCategory(task)"
-                    :product-type-code="typeof task.result.productTypeCode === 'string' ? task.result.productTypeCode : undefined"
-                    :model-value="taskTags(task)"
-                    :disabled="!!sixDimSaving[task.taskId]"
-                    @change="(key, values) => handleSixDimChange(task, key, values)"
-                  />
+                  {{ tagSummary(task) }}
                 </n-descriptions-item>
               </n-descriptions>
             </n-card>
 
             <n-card
-              v-if="task.status === 'done' && getOcr(task)"
+              v-if="(task.status === 'done' || task.status === 'partial_success') && getOcr(task)"
               title="OCR 识别结果"
               size="small"
             >
@@ -763,6 +752,7 @@ function formatPrice(ocr?: OcrResult): string {
         </n-space>
       </template>
     </n-modal>
+    <ProductEntryReview v-if="reviewTask" :task="reviewTask" :categories="categoryOptions" @close="reviewTask = undefined" />
   </n-space>
 </template>
 

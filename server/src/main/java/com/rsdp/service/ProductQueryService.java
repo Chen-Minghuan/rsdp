@@ -1183,6 +1183,9 @@ public class ProductQueryService {
         // INTEG-001：元数据/上下架谁录入谁负责（owner 归属判定），取代原 RSKU 报价归属口径
         dataScopeHelper.assertCanManageRspu(rspu);
 
+        if (request.getExpectedUpdatedAt() != null && !Objects.equals(request.getExpectedUpdatedAt(), rspu.getUpdatedAt())) {
+            throw new BusinessException("商品已被修改，请重新加载最新资料后再保存");
+        }
         RspuMaster oldSnapshot = snapshot(rspu);
         String oldPositioningLabel = rspu.getPositioningLabel();
         String oldSceneTagsJson = rspu.getSceneTags();
@@ -1676,6 +1679,7 @@ public class ProductQueryService {
     private RspuMaster snapshot(RspuMaster source) {
         RspuMaster copy = new RspuMaster();
         copy.setRspuId(source.getRspuId());
+        copy.setProductName(source.getProductName());
         copy.setCategoryCode(source.getCategoryCode());
         copy.setProductTypeCode(source.getProductTypeCode());
         copy.setCategoryPath(source.getCategoryPath());

@@ -1,5 +1,6 @@
 package com.rsdp.util;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -11,7 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ManualOverrideFieldsTest {
 
     @Test
-    void markActive_shouldCreateMarkWithMetadata() {
+    void markActive_shouldCreateMarkWithMetadata() throws Exception {
         String json = ManualOverrideFields.markActive(null, "/factoryPrice", "USER-001",
             ManualOverrideFields.SOURCE_PRODUCT_UI);
         assertThat(ManualOverrideFields.isActive(json, "/factoryPrice")).isTrue();
@@ -19,8 +20,11 @@ class ManualOverrideFieldsTest {
         assertThat(mark.correctedBy()).isEqualTo("USER-001");
         assertThat(mark.source()).isEqualTo("product_ui");
         assertThat(mark.correctedAt()).isNotBlank();
-        // 治理元数据不复制敏感业务值
-        assertThat(json).doesNotContain("1500");
+        // 仅允许治理元数据，不能用价格数字做全文匹配（时间戳小数部分也可能含该数字）。
+        var root = new ObjectMapper().readTree(json);
+        assertThat(root.size()).isOne();
+        assertThat(root.required("/factoryPrice").fieldNames()).toIterable()
+            .containsExactlyInAnyOrder("active", "correctedBy", "correctedAt", "source");
     }
 
     @Test

@@ -351,6 +351,7 @@ export interface ProductBatchSalePriceRow {
 }
 
 export interface ProductUpdateRequest {
+  expectedUpdatedAt?: string
   positioningLabel?: string
   /** 商品名称 */
   productName?: string

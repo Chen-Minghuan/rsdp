@@ -16,6 +16,9 @@ import java.util.Map;
 @Data
 public class ProductUpdateRequest {
 
+    /** 可选。核对时回传详情的原始 updatedAt，避免覆盖打开表单后的并发修改。 */
+    private java.time.LocalDateTime expectedUpdatedAt;
+
     /** 定位标签/风格字典码，如 MC。 */
     private String positioningLabel;
 

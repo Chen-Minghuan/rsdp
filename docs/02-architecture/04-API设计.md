@@ -362,8 +362,12 @@ POST   /api/v1/products/{rspuId}/variants/merge
 PUT    /api/v1/products/{rspuId}
        # 更新产品元数据（产品名称、定位标签、颜色、材质、场景、六维标签、价格带、零售参考价retailPrice、保修年限等，已实现）
        # Request: JSON Body（只传要更新的字段；定位标签/风格、场景会同步更新 rspu_style / rspu_scene 关联表）
+       #        expectedUpdatedAt: 可选。原样回传详情 rspu.updatedAt（含小数秒），在归属校验及主档行锁下比对。
+       #        已被修改时拒绝整次保存，返回业务错误“商品已被修改，请重新加载最新资料后再保存”。省略时兼容旧行为。
+       #        新品录入核对只发送上述版本值及变更过的 productName、productTypeCode、sixDimTagChanges。
+       #        未改动时不请求。核对不新增审批状态，不改一级品类、规格、业务编码或上下架状态。
        #        status: "active"|"inactive"（可选，销售状态上下架，非法值返回 400）
-       # 说明：工厂管理员/业务员只能更新本厂已录入 RSKU 的 RSPU；非本厂产品返回 403
+       # 说明：需 product:update，服务端按主档录入归属检查维护权限，工厂须为已核验归属方。
        # 2026-07-22：新增 productName 字段（≤256，空串视为清空）；产品列表摘要响应同步返回 productName
 
 PATCH  /api/v1/products/{rspuId}/six-dim-tags

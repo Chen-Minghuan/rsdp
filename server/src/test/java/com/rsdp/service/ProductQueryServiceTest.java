@@ -689,6 +689,20 @@ class ProductQueryServiceTest {
     }
 
     @Test
+    void updateProduct_rejectsStaleEntryReviewBeforeWriting() {
+        var product = new RspuMaster();
+        var now = java.time.LocalDateTime.now();
+        product.setUpdatedAt(now);
+        when(rspuMapper.selectForUpdate("RSPU-TEST01")).thenReturn(product);
+        var request = new ProductUpdateRequest();
+        request.setExpectedUpdatedAt(now.minusSeconds(1));
+        request.setProductName("旧名称");
+        assertThatThrownBy(() -> productQueryService.updateProduct("RSPU-TEST01", request))
+            .hasMessageContaining("商品已被修改");
+        verify(rspuMapper, never()).updateById(any(RspuMaster.class));
+    }
+
+    @Test
     void updateProduct_shouldUpdateFieldsAndRelations() {
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-TEST01");
