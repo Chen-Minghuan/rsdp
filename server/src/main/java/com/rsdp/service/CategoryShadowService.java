@@ -61,6 +61,13 @@ public class CategoryShadowService {
     @Async("taskExecutor")
     public void evaluateAndStore(String recognitionId, String rspuId, String imageId,
                                  String legacyCategory, byte[] originalImage) {
+        evaluateAndStore(recognitionId, rspuId, imageId, legacyCategory, originalImage, ProductVisionContext.EMPTY);
+    }
+
+    /** 复用正式识别的脱敏说明与尺寸，仅记录旁路预测。 */
+    @Async("taskExecutor")
+    public void evaluateAndStore(String recognitionId, String rspuId, String imageId,
+                                 String legacyCategory, byte[] originalImage, ProductVisionContext context) {
         if (!isEnabled() || originalImage == null || originalImage.length == 0) {
             return;
         }
@@ -78,16 +85,20 @@ public class CategoryShadowService {
                 .forEach(allowedCodes::add);
 
             List<KnowledgeProductType> productTypes = productTypeService.listActive();
-            CategoryShadowPrediction prediction = visionService.classifyCategoryShadow(
-                new ByteArrayInputStream(originalImage), allowedCodes, productTypes);
+            var input = new ByteArrayInputStream(originalImage);
+            CategoryShadowPrediction prediction = context.available()
+                ? visionService.classifyCategoryShadow(input, allowedCodes, productTypes, context)
+                : visionService.classifyCategoryShadow(input, allowedCodes, productTypes);
             if (prediction == null) {
                 return;
             }
 
             String sixDimJson = null;
             if (properties.isExtendedCode(prediction.categoryCode())) {
-                AiLabels labels = visionService.recognizeImage(
-                    new ByteArrayInputStream(originalImage), prediction.categoryCode());
+                var image = new ByteArrayInputStream(originalImage);
+                AiLabels labels = context.available()
+                    ? visionService.recognizeTypedImage(image, null, prediction.categoryCode(), null, context)
+                    : visionService.recognizeImage(image, prediction.categoryCode());
                 sixDimJson = objectMapper.writeValueAsString(labels.getSixDimTags());
             }
 

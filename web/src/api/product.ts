@@ -67,9 +67,11 @@ export interface RegionSelection {
  * @param categoryCode 品类码，如 FS/DT/CB
  * @param signal 可选的 AbortSignal，用于取消请求
  * @param force 跳过图片内容查重（用户确认"仍然导入"时传 true）
+ * @param details 这组图片对应的商品说明、成品尺寸和首图确认的主体
  * @returns 任务信息
  */
-export async function uploadProductImages(files: File[], categoryCode?: string, signal?: AbortSignal, force?: boolean): Promise<ProductEntryResult> {
+export async function uploadProductImages(files: File[], categoryCode?: string, signal?: AbortSignal, force?: boolean,
+  details?: { description?: string; dimensions?: string; subjectImage?: File | null }): Promise<ProductEntryResult> {
   const formData = new FormData()
   files.forEach(file => formData.append('images', file))
   if (categoryCode) {
@@ -78,6 +80,9 @@ export async function uploadProductImages(files: File[], categoryCode?: string, 
   if (force) {
     formData.append('force', 'true')
   }
+  if (details?.description?.trim()) formData.append('description', details.description.trim())
+  if (details?.dimensions?.trim()) formData.append('dimensions', details.dimensions.trim())
+  if (details?.subjectImage) formData.append('subjectImage', details.subjectImage)
 
   const { data: result } = await uploadClient.post<ApiResult<ProductEntryResult>>(
     '/v1/products/entry',

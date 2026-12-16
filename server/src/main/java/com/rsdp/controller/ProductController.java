@@ -76,15 +76,22 @@ public class ProductController {
      * @param images       产品图片列表，第一张为主图
      * @param categoryCode 品类码，如 FS/DT/CB；为空时默认 FS
      * @param force        强制导入：跳过图片内容查重（用户确认"仍然导入"时传 true）
+     * @param description  本款商品的可选说明
+     * @param dimensions   单一成品规格（毫米）
+     * @param subjectImage 从首图手动框选并确认的主体图（可选）
      * @return 任务信息
      * @throws IOException 文件保存失败
      */
     @PostMapping("/entry")
     public Result<Map<String, Object>> entry(@RequestParam("images") List<MultipartFile> images,
                                              @RequestParam(value = "categoryCode", required = false) String categoryCode,
-                                             @RequestParam(value = "force", defaultValue = "false") boolean force) throws IOException {
+                                             @RequestParam(value = "force", defaultValue = "false") boolean force,
+                                             @RequestParam(required = false) @Size(max = 2000) String description,
+                                             @RequestParam(required = false) @Size(max = 64) String dimensions,
+                                             @RequestParam(required = false) MultipartFile subjectImage) throws IOException {
         validateImages(images);
-        Map<String, Object> result = productService.createEntry(images, categoryCode, force);
+        if (subjectImage != null) imageUploadValidator.validate(subjectImage, MAX_IMAGE_SIZE_BYTES);
+        Map<String, Object> result = productService.createEntry(images, categoryCode, force, description, dimensions, subjectImage);
         return Result.ok(result);
     }
 

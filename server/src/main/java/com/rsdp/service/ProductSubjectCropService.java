@@ -37,6 +37,11 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class ProductSubjectCropService {
 
+    // 与自动裁图的 -cropped.jpg 区分。对象键由服务端生成，重试和重新识别也能复用人工选择。
+    static String confirmedSubjectKey(String imageId) {
+        return "images/" + imageId + "-subject.jpg";
+    }
+
     private final VisionService visionService;
     private final StorageService storageService;
     private final ImageAssetsMapper imageAssetsMapper;

@@ -166,6 +166,7 @@ public class AsyncTaskProcessor {
         // 由重建任务重新编码）；行不存在或版本为空按 1 处理
         long currentRevision = 1L;
         LocalDateTime imageDeletedAt = null;
+        String imageVariantId = null;
         try {
             ImageAssets imageAsset = imageAssetsMapper.selectById(imageId);
             if (imageAsset != null) {
@@ -173,6 +174,7 @@ public class AsyncTaskProcessor {
                     currentRevision = imageAsset.getContentRevision();
                 }
                 imageDeletedAt = imageAsset.getDeletedAt();
+                if (rspuId.equals(imageAsset.getRspuId())) imageVariantId = imageAsset.getVariantId();
             }
         } catch (Exception e) {
             log.warn("读取图片内容版本失败，按 1 处理，imageId={}", imageId, e);
@@ -188,7 +190,9 @@ public class AsyncTaskProcessor {
         // Excel 导入的图片为表格内嵌/链接直接提取的成品图，直接使用原图，不做 AI 裁剪。
         byte[] originalImageBytes = imageBytes;
         boolean subjectCropped = false;
-        if (!isDocumentImportTask(inputRoot) && !isExcelImportTask(inputRoot)) {
+        // 人工确认的主图已是目标商品。分类、OCR、六维、旁路分类和向量均只读这张图。
+        boolean confirmedSubject = ProductSubjectCropService.confirmedSubjectKey(imageId).equals(objectKey);
+        if (!confirmedSubject && !isDocumentImportTask(inputRoot) && !isExcelImportTask(inputRoot)) {
             Optional<byte[]> croppedImage = subjectCropService.cropAndReplacePrimary(
                 imageBytes, rspuId, null, imageId, objectKey);
             if (croppedImage.isPresent()) {
@@ -197,12 +201,15 @@ public class AsyncTaskProcessor {
             }
         }
 
+        ProductVisionContext context = productContext(rspu, imageVariantId);
         // 品类自动判定：录入时用户未选品类（系统兜底 FS）时，用原图（含品名/规格文字版面）
         // 轻量判定品类并纠正——后续六维 schema、风格匹配、业务编码都按正确品类执行。
         // 判定失败不影响主流程，沿用兜底品类。
         if (isCategoryAutoDetectTask(inputRoot)) {
             try {
-                String detected = visionService.classifyCategory(new ByteArrayInputStream(originalImageBytes));
+                var original = new ByteArrayInputStream(originalImageBytes);
+                String detected = context.available() ? visionService.classifyCategory(original, context)
+                    : visionService.classifyCategory(original);
                 if (StringUtils.hasText(detected) && !detected.equalsIgnoreCase(categoryCode) && rspu != null
                         && !StringUtils.hasText(rspu.getProductTypeCode())) {
                     String previous = categoryCode;
@@ -230,7 +237,10 @@ public class AsyncTaskProcessor {
         boolean successSaved = false;
         try (InputStream imageStream = new ByteArrayInputStream(imageBytes)) {
             long aiStart = System.currentTimeMillis();
-            if (rspu != null && StringUtils.hasText(rspu.getProductTypeCode())) {
+            if (context.available()) {
+                labels = visionService.recognizeTypedImage(imageStream, subjectCropped ? originalImageBytes : null,
+                    categoryCode, rspu.getProductTypeCode(), context);
+            } else if (rspu != null && StringUtils.hasText(rspu.getProductTypeCode())) {
                 labels = visionService.recognizeTypedImage(imageStream, subjectCropped ? originalImageBytes : null,
                     categoryCode, rspu.getProductTypeCode());
             } else {
@@ -271,7 +281,7 @@ public class AsyncTaskProcessor {
             try {
                 if (categoryShadowService.isEnabled()) {
                     categoryShadowService.evaluateAndStore(
-                        recognitionId, rspuId, imageId, categoryCode, originalImageBytes);
+                        recognitionId, rspuId, imageId, categoryCode, originalImageBytes, context);
                 }
             } catch (Exception e) {
                 log.warn("提交扩展品类 Shadow 任务失败，忽略旁路，recognitionId={}", recognitionId, e);
@@ -704,6 +714,22 @@ public class AsyncTaskProcessor {
     private boolean isCategoryAutoDetectTask(com.fasterxml.jackson.databind.JsonNode inputRoot) {
         com.fasterxml.jackson.databind.JsonNode flag = inputRoot != null ? inputRoot.get("categoryAutoDetect") : null;
         return flag != null && flag.asBoolean(false);
+    }
+
+    private ProductVisionContext productContext(RspuMaster product, String imageVariantId) {
+        if (product == null) return ProductVisionContext.EMPTY;
+        try {
+            var main = ProductVisionContext.from(objectMapper, product.getDescription(), product.getKeySpecs());
+            if (!StringUtils.hasText(imageVariantId) && !main.dimensions().isEmpty()) return main;
+            String size = rspuVariantService.visionSize(product.getRspuId(), imageVariantId);
+            if (StringUtils.hasText(size) || StringUtils.hasText(imageVariantId)) {
+                return new ProductVisionContext(main.features(), size == null ? "" : size);
+            }
+            return main;
+        } catch (RuntimeException e) {
+            log.warn("成品规格读取失败，回退纯图片识别，rspuId={}", product.getRspuId(), e);
+            return ProductVisionContext.EMPTY;
+        }
     }
 
     private OcrResult extractPageOcr(com.fasterxml.jackson.databind.JsonNode inputRoot) {

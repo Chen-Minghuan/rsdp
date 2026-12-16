@@ -98,7 +98,7 @@ public class VisionService {
      * 六维标签维度定义会根据产品类别动态选择。
      */
     private static final String USER_PROMPT_TEMPLATE = """
-        请分析这张家具产品图，输出以下 JSON 字段：
+        请分析图中的主体商品，只返回一个 JSON 对象。多件陈列时不要混入旁边商品的特征。输出以下 JSON 字段：
         {
           "style": "风格名称，必须从以下枚举中精确选择：%s。严禁使用枚举外的风格名称。",
           "secondaryStyles": ["若产品明显也适用于其他风格，从同一枚举中再选最多2个作为备选风格（不含主风格）；没有明显备选则输出空数组"],
@@ -203,6 +203,11 @@ public class VisionService {
     /** 使用已确认的二级品类限定识别候选，未配置专属词表时沿用品类词条。 */
     public AiLabels recognizeTypedImage(InputStream croppedImageStream, byte[] originalImageBytes,
                                         String categoryCode, String typeCode) {
+        return recognizeTypedImage(croppedImageStream, originalImageBytes, categoryCode, typeCode, ProductVisionContext.EMPTY);
+    }
+
+    AiLabels recognizeTypedImage(InputStream croppedImageStream, byte[] originalImageBytes,
+                                 String categoryCode, String typeCode, ProductVisionContext context) {
         try (croppedImageStream) {
             byte[] croppedBytes = croppedImageStream.readAllBytes();
             if (croppedBytes.length == 0) {
@@ -214,7 +219,7 @@ public class VisionService {
             }
 
             boolean dual = originalImageBytes != null && originalImageBytes.length > 0;
-            String userPrompt = (dual ? DUAL_IMAGE_NOTE : "") + buildUserPrompt(categoryCode, typeCode);
+            String userPrompt = (dual ? DUAL_IMAGE_NOTE : "") + buildUserPrompt(categoryCode, typeCode) + context.prompt();
             String subject = Base64.getEncoder().encodeToString(croppedBytes);
             OpenAiChatMessage user = dual
                 ? OpenAiChatMessage.multiVision("user", userPrompt, List.of(subject, Base64.getEncoder().encodeToString(originalImageBytes)))
@@ -581,7 +586,9 @@ public class VisionService {
     private static final String CATEGORY_CLASSIFY_SYSTEM_PROMPT = """
         你是家具品类分类专家。根据图片判断产品所属品类；图片中可能带有产品名称、型号、
         规格等文字版面，文字信息（如品名明确写了品类名）优先于外观猜测。
-        只输出 JSON，不要任何其他文字说明。
+        只判断主体商品。座椅先区分吧台高座、办公用途和家居用途，再判断具体造型。
+        办公椅也可以无轮。结合张拉网背、办公扶手、腰托、弓形架、培训写字板等组合证据，不因有扶手就归入家居扶手椅。
+        只输出一个 JSON 对象，不要数组或其他文字说明。
         """;
 
     private static final String CATEGORY_CLASSIFY_USER_PROMPT = """
@@ -602,6 +609,8 @@ public class VisionService {
         二级产品类型只能从以下枚举中选择；无法可靠细分时 productType 输出 null：
         %s
 
+        二级类型必须属于所选一级品类。完全无靠背的吧台高凳优先选择明确的无靠背高凳，低靠背吧凳与之区分。
+        坐具用途不明确时不能仅凭有无轮脚推断为会议椅或培训椅。画面有多件家具时也只返回一个对象。
         输出格式：
         {"categoryCode":"DK","productType":"WRITING_DESK","confidence":"high|mid|low","reason":"一句话视觉依据"}
         只输出 JSON，不要任何其他文字说明。
@@ -617,6 +626,10 @@ public class VisionService {
      * @return 品类码（如 FC）；无法判定时返回 null
      */
     public String classifyCategory(InputStream imageStream) {
+        return classifyCategory(imageStream, ProductVisionContext.EMPTY);
+    }
+
+    String classifyCategory(InputStream imageStream, ProductVisionContext context) {
         try (imageStream) {
             byte[] imageBytes = imageStream.readAllBytes();
             if (imageBytes.length == 0) {
@@ -636,7 +649,7 @@ public class VisionService {
                 .model(model)
                 .messages(List.of(
                     OpenAiChatMessage.text("system", CATEGORY_CLASSIFY_SYSTEM_PROMPT),
-                    OpenAiChatMessage.vision("user", CATEGORY_CLASSIFY_USER_PROMPT.formatted(enumText), base64)
+                    OpenAiChatMessage.vision("user", CATEGORY_CLASSIFY_USER_PROMPT.formatted(enumText) + context.prompt(), base64)
                 ))
                 .temperature(0.1)
                 .maxTokens(128)
@@ -664,6 +677,11 @@ public class VisionService {
         Set<String> allowedCategoryCodes,
         List<KnowledgeProductType> productTypes
     ) {
+        return classifyCategoryShadow(imageStream, allowedCategoryCodes, productTypes, ProductVisionContext.EMPTY);
+    }
+
+    CategoryShadowPrediction classifyCategoryShadow(InputStream imageStream, Set<String> allowedCategoryCodes,
+            List<KnowledgeProductType> productTypes, ProductVisionContext context) {
         try (imageStream) {
             byte[] imageBytes = imageStream.readAllBytes();
             if (imageBytes.length == 0 || mockEnabled || allowedCategoryCodes == null || allowedCategoryCodes.isEmpty()) {
@@ -700,7 +718,7 @@ public class VisionService {
                 .model(model)
                 .messages(List.of(
                     OpenAiChatMessage.text("system", CATEGORY_CLASSIFY_SYSTEM_PROMPT),
-                    OpenAiChatMessage.vision("user", CATEGORY_SHADOW_USER_PROMPT.formatted(categoryEnum, typeEnum),
+                    OpenAiChatMessage.vision("user", CATEGORY_SHADOW_USER_PROMPT.formatted(categoryEnum, typeEnum) + context.prompt(),
                         Base64.getEncoder().encodeToString(imageBytes))
                 ))
                 .temperature(0.1)
@@ -708,7 +726,7 @@ public class VisionService {
                 .responseFormat(OpenAiChatRequest.ResponseFormat.builder().type("json_object").build())
                 .build();
 
-            Map<?, ?> result = objectMapper.readValue(executeChat(request, "扩展品类 Shadow 判定"), Map.class);
+            Map<?, ?> result = categoryObject(executeChat(request, "扩展品类 Shadow 判定"));
             String categoryCode = normalizeText(result.get("categoryCode"));
             if (categoryCode == null || !allowed.contains(categoryCode)) {
                 return null;
@@ -750,13 +768,20 @@ public class VisionService {
         return text.trim().toUpperCase();
     }
 
+    // 多商品图偶尔返回数组。仅单对象包装可以无歧义地展开。
+    private Map<?, ?> categoryObject(String json) throws IOException {
+        Object value = objectMapper.readValue(json, Object.class);
+        if (value instanceof List<?> items && items.size() == 1) value = items.getFirst();
+        return value instanceof Map<?, ?> result ? result : Map.of();
+    }
+
     /** 解析品类判定结果；码不在字典中时返回 null（防 AI 编造枚举外的码）。 */
     private String parseCategoryCode(String json) {
         if (json == null || json.isBlank()) {
             return null;
         }
         try {
-            Map<?, ?> map = objectMapper.readValue(json, Map.class);
+            Map<?, ?> map = categoryObject(json);
             Object code = map.get("categoryCode");
             if (!(code instanceof String text) || text.isBlank()) {
                 return null;

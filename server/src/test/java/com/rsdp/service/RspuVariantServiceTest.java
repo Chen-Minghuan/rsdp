@@ -73,6 +73,16 @@ class RspuVariantServiceTest {
     @InjectMocks
     private RspuVariantService variantService;
 
+    @Test
+    void visionSize_usesOnlySingleApplicableVariant() {
+        var variant = new RspuVariant();
+        variant.setDimensions("{\"w\":600,\"d\":675,\"h\":940,\"unit\":\"mm\"}");
+        when(variantMapper.selectList(any())).thenReturn(List.of(variant, new RspuVariant()))
+            .thenReturn(List.of(variant));
+        assertEquals("", variantService.visionSize("P1", null));
+        assertEquals("600×675×940mm", variantService.visionSize("P1", "V1"));
+    }
+
     private List<CategoryDict> materialDicts(String... codes) {
         return java.util.Arrays.stream(codes)
             .map(c -> {

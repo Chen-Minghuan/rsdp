@@ -225,6 +225,21 @@ class AsyncTaskProcessorTest {
     }
 
     @Test
+    void confirmedSubjectIsNotRecroppedOnReRecognition() throws Exception {
+        var task = new AsyncTask();
+        task.setInputData("{\"source\":\"re_recognize\"}");
+        when(asyncTaskMapper.selectById(taskId)).thenReturn(task);
+        String key = ProductSubjectCropService.confirmedSubjectKey(imageId);
+        when(storageService.get(key)).thenReturn(new ByteArrayInputStream("crop".getBytes()));
+        when(visionService.recognizeImage(any(), eq("FS"))).thenReturn(new AiLabels());
+        when(embeddingService.embedImageWithHash(any())).thenReturn(new ImageEmbedding(new float[]{0.1f}, "hash"));
+        asyncTaskProcessor.processProductEntry(taskId, rspuId, imageId, key);
+        verify(subjectCropService, times(0)).cropAndReplacePrimary(any(), any(), any(), any(), any());
+        verify(visionService).recognizeImage(any(), eq("FS"));
+        verify(embeddingService).embedImageWithHash(any());
+    }
+
+    @Test
     void processProductEntry_shouldSkipSubjectCropForExcelImportTask() throws Exception {
         // Given：Excel 导入任务（inputData.source=excel_import，图片为直接提取的成品图）
         AsyncTask task = new AsyncTask();
@@ -572,6 +587,31 @@ class AsyncTaskProcessorTest {
         verify(persistenceService).saveSuccess(eq(taskId), eq(rspuId), eq(imageId),
             anyString(), eq("qwen3-vl-plus"), any(AiLabels.class),
             org.mockito.ArgumentMatchers.anyInt(), eq("system"));
+    }
+
+    @Test
+    void productContextUsesImageVariantBeforeMasterAndKeepsConfirmedType() throws Exception {
+        var product = new RspuMaster();
+        product.setRspuId(rspuId);
+        product.setCategoryCode("OF");
+        product.setProductTypeCode("TASK_CHAIR");
+        product.setDescription("办公椅，固定扶手");
+        product.setKeySpecs("{\"dimensions\":\"900*900*900\"}");
+        when(rspuMapper.selectById(rspuId)).thenReturn(product);
+        var image = new ImageAssets();
+        image.setRspuId(rspuId);
+        image.setVariantId("V2");
+        when(imageAssetsMapper.selectById(imageId)).thenReturn(image);
+        when(rspuVariantService.visionSize(rspuId, "V2")).thenReturn("600×500×800mm");
+        when(storageService.get(objectKey)).thenReturn(new ByteArrayInputStream(new byte[]{1}));
+        var context = new ProductVisionContext("办公固定扶手", "600×500×800mm");
+        when(visionService.recognizeTypedImage(any(), eq(null), eq("OF"), eq("TASK_CHAIR"), eq(context)))
+            .thenReturn(new AiLabels());
+        when(embeddingService.embedImageWithHash(any())).thenReturn(new ImageEmbedding(new float[]{0.1f}, "hash"));
+        asyncTaskProcessor.processProductEntry(taskId, rspuId, imageId, objectKey);
+        verify(visionService).recognizeTypedImage(any(), eq(null), eq("OF"), eq("TASK_CHAIR"), eq(context));
+        verify(persistenceService).saveSuccess(eq(taskId), eq(rspuId), eq(imageId), anyString(), anyString(),
+            any(), org.mockito.ArgumentMatchers.anyInt(), any());
     }
 
     @Test

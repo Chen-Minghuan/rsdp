@@ -348,6 +348,96 @@ class ProductServiceTest {
     }
 
     @Test
+    void confirmedSubjectKeepsOriginalAndDetailsButDispatchesOnlyCrop() throws Exception {
+        var source = new MockMultipartFile("images", "room.png", "image/png", new byte[]{1});
+        var detail = new MockMultipartFile("images", "leg.png", "image/png", new byte[]{2});
+        var jpeg = com.rsdp.util.ImageCropper.encodeJpeg(new java.awt.image.BufferedImage(
+            160, 80, java.awt.image.BufferedImage.TYPE_INT_RGB), 0.9f);
+        var crop = new MockMultipartFile("subjectImage", "subject.jpg", "image/jpeg", jpeg);
+        when(dictService.listByType("category")).thenReturn(categoryDicts());
+        when(storageService.store(any(), anyString())).thenAnswer(call -> call.getArgument(1));
+        var result = productService.createEntry(List.of(source, detail), null, false, "单人位", null, crop);
+        ArgumentCaptor<List<ImageAssets>> images = ArgumentCaptor.forClass(List.class);
+        verify(imageAssetsMapper).insertBatch(images.capture());
+        var assets = images.getValue();
+        assertThat(assets).extracting(ImageAssets::getImageType).containsExactly("white_bg", "original", "detail");
+        assertThat(assets).extracting(ImageAssets::getContentHash).doesNotHaveDuplicates();
+        assertThat(assets).extracting(ImageAssets::getRspuId).containsOnly((String) result.get("rspuId"));
+        var primary = assets.getFirst();
+        assertThat(primary.getWidth()).isEqualTo(160);
+        assertThat(primary.getStoragePath()).isEqualTo(ProductSubjectCropService.confirmedSubjectKey(primary.getImageId()));
+        verify(asyncTaskProcessor).processProductEntry((String) result.get("taskId"), primary.getRspuId(),
+            primary.getImageId(), primary.getStoragePath());
+        verify(imageAssetsMapper, times(3)).selectByContentHash(anyString());
+    }
+
+    @Test
+    void corruptSubjectNeverFallsBackToScene() {
+        var source = new MockMultipartFile("images", "room.png", "image/png", new byte[]{1});
+        var crop = new MockMultipartFile("subjectImage", "subject.jpg", "image/jpeg", new byte[]{2});
+        assertThatThrownBy(() -> productService.createEntry(List.of(source), null, true, null, null, crop))
+            .hasMessageContaining("主体图无效");
+        verify(rspuMapper, never()).insert(any(RspuMaster.class));
+    }
+
+    @Test
+    void createEntry_persistsSuppliedSizeBeforeRecognitionAndLinksImage() throws Exception {
+        var image = new MockMultipartFile("images", "chair.jpg", "image/jpeg", "test".getBytes());
+        when(dictService.listByType("category")).thenReturn(categoryDicts());
+        when(storageService.store(any(), anyString())).thenReturn("images/test.jpg");
+        var variant = new RspuVariantResponse();
+        variant.setVariantId("V-01");
+        when(rspuVariantService.createVariantForEntry(anyString(), any())).thenReturn(variant);
+        productService.createEntry(List.of(image), "FS", false, " 软包坐面 ", "600 * 675 * 895-965 mm");
+        var saved = ArgumentCaptor.forClass(RspuMaster.class);
+        verify(rspuMapper).insert(saved.capture());
+        assertThat(saved.getValue().getDescription()).isEqualTo("软包坐面");
+        assertThat(saved.getValue().getKeySpecs()).contains("600×675×895-965mm");
+        var req = ArgumentCaptor.forClass(com.rsdp.dto.request.RspuVariantCreateRequest.class);
+        verify(rspuVariantService).createVariantForEntry(eq(saved.getValue().getRspuId()), req.capture());
+        var size = objectMapper.readTree(req.getValue().getDimensions());
+        assertThat(size.path("w").asInt()).isEqualTo(600);
+        assertThat(size.path("d").asInt()).isEqualTo(675);
+        assertThat(size.hasNonNull("h")).isFalse();
+        ArgumentCaptor<List<ImageAssets>> images = ArgumentCaptor.forClass(List.class);
+        verify(imageAssetsMapper).insertBatch(images.capture());
+        assertThat(images.getValue().getFirst().getVariantId()).isEqualTo("V-01");
+    }
+
+    @Test
+    void createEntry_rejectsInvalidDimensionsBeforeWriting() {
+        var image = new MockMultipartFile("images", "chair.jpg", "image/jpeg", "test".getBytes());
+        for (String text : List.of("包装：600×700×900", "1600/2000*800*730", "500×500×900-800", "500×500-700")) {
+            assertThatThrownBy(() -> productService.createEntry(List.of(image), "FS", false, null, text))
+                .isInstanceOf(BusinessException.class);
+        }
+        verifyNoInteractions(rspuMapper, storageService);
+    }
+
+    @Test
+    void createEntry_keepsDimensionsWhenStorageMovesTemporaryUpload() throws Exception {
+        var bytes = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(32, 24,
+            java.awt.image.BufferedImage.TYPE_INT_RGB), "png", bytes);
+        var image = spy(new MockMultipartFile("images", "chair.png", "image/png", bytes.toByteArray()));
+        when(dictService.listByType("category")).thenReturn(categoryDicts());
+        when(storageService.store(eq(image), anyString())).thenAnswer(invocation -> {
+            lenient().doThrow(new java.io.FileNotFoundException("moved")).when(image).getBytes();
+            return "images/chair.png";
+        });
+
+        productService.createEntry(List.of(image), "FS");
+
+        verify(storageService).store(eq(image), anyString());
+        ArgumentCaptor<List<ImageAssets>> saved = ArgumentCaptor.forClass(List.class);
+        verify(imageAssetsMapper).insertBatch(saved.capture());
+        ImageAssets asset = saved.getValue().getFirst();
+        assertThat(asset.getWidth()).isEqualTo(32);
+        assertThat(asset.getHeight()).isEqualTo(24);
+        assertThat(asset.getFileSize()).isEqualTo((long) bytes.size());
+    }
+
+    @Test
     void createEntry_withMultipleImages_shouldCreateOneRspuAndMultipleImages() throws Exception {
         MockMultipartFile primary = new MockMultipartFile(
             "image", "chair.jpg", "image/jpeg", "fake-image".getBytes()

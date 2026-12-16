@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import axios from 'axios'
 import { useRouter } from 'vue-router'
 import {
@@ -33,6 +33,7 @@ import type { DictItem } from '@/types/dict'
 import type { OcrResult } from '@/types/product'
 import SixDimFields from '@/components/product/SixDimFields.vue'
 import { getSixDimSchema } from '@/utils/sixDimLabels'
+import ProductSubjectPicker from '@/components/product/ProductSubjectPicker.vue'
 
 const router = useRouter()
 const message = useMessage()
@@ -52,6 +53,14 @@ const taskList = ref<TaskItem[]>([])
 const uploading = ref(false)
 const errorMessage = ref('')
 const categoryCode = ref<string | null>(null)
+const description = ref('')
+const dimensions = ref('')
+watch(() => fileList.value.length, count => {
+  if (!count) {
+    description.value = ''
+    dimensions.value = ''
+  }
+})
 const categoryOptions = ref<DictItem[]>([])
 
 const sixDimSaving = ref<Record<string, boolean>>({})
@@ -83,6 +92,11 @@ async function handleSixDimChange(task: TaskItem, dimKey: string, values: string
 const selectedFiles = computed(() =>
   fileList.value.map(item => item.file).filter((f): f is File => f !== null)
 )
+const subjectImage = ref<File | null>(null)
+watch(() => selectedFiles.value[0], () => {
+  subjectImage.value = null
+  errorMessage.value = ''
+})
 
 // ---------- 一图多产品拆分导入 ----------
 /** 拆分确认弹窗可见性。 */
@@ -347,7 +361,8 @@ async function doUpload(force: boolean) {
     files,
     categoryCode.value ?? undefined,
     uploadAbortController?.signal,
-    force
+    force,
+    { description: description.value, dimensions: dimensions.value, subjectImage: subjectImage.value }
   )
 
   const newTask: TaskItem = {
@@ -470,6 +485,7 @@ function formatPrice(ocr?: OcrResult): string {
         <n-upload
           :default-upload="false"
           v-model:file-list="fileList"
+          :disabled="uploading || splitDetecting"
           accept="image/*"
           :max="8"
           multiple
@@ -477,6 +493,25 @@ function formatPrice(ocr?: OcrResult): string {
           <n-button>选择产品图片</n-button>
         </n-upload>
 
+        <n-space v-if="hasSelectedFiles" vertical>
+          <ProductSubjectPicker
+            v-model="subjectImage" :source="selectedFiles[0]" :disabled="uploading || splitDetecting"
+          />
+          <label for="entry-description">商品说明（选填）</label>
+          <n-input
+            v-model:value="description" type="textarea" :input-props="{ id: 'entry-description' }"
+            :autosize="{ minRows: 2, maxRows: 5 }" :maxlength="2000" show-count :disabled="uploading"
+            placeholder="例如：会议椅，张拉网背、固定扶手、弓形钢架。请勿填写联系方式或报价。"
+          />
+          <label for="entry-dimensions">单一成品尺寸（毫米，选填）</label>
+          <n-input
+            v-model:value="dimensions" :input-props="{ id: 'entry-dimensions' }" :maxlength="64"
+            :disabled="uploading" placeholder="宽×深×高，例如 600×675×895-965，圆形可填 Φ800×740"
+          />
+          <span style="color: var(--n-text-color-3); font-size: 13px">
+            “开始识别”会保存说明和尺寸，并将提取的属性词和尺寸用于 AI 识别。填写尺寸后按该规格建一个变体。拆分多产品时不使用这些资料。
+          </span>
+        </n-space>
         <n-space v-if="hasSelectedFiles" align="center">
           <span>已选择 {{ selectedFiles.length }} 张图片</span>
           <n-select
@@ -489,13 +524,13 @@ function formatPrice(ocr?: OcrResult): string {
           <n-button
             type="primary"
             :loading="uploading"
-            :disabled="uploading"
+            :disabled="uploading || splitDetecting"
             @click="handleStartUpload"
           >
             开始识别
           </n-button>
           <n-button
-            v-if="selectedFiles.length === 1"
+            v-if="selectedFiles.length === 1 && !subjectImage"
             :loading="splitDetecting"
             :disabled="uploading"
             @click="handleDetectRegions"
@@ -518,7 +553,7 @@ function formatPrice(ocr?: OcrResult): string {
         </n-alert>
 
         <n-space v-if="hasTasks" justify="end">
-          <n-button size="small" @click="clearAll">清空记录</n-button>
+          <n-button size="small" :disabled="uploading || splitDetecting" @click="clearAll">清空记录</n-button>
         </n-space>
 
         <n-card

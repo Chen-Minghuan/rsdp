@@ -104,10 +104,23 @@ PUT    /api/v1/auth/me/preferences
 POST   /api/v1/products/entry
        # 新品录入（同步完成图片保存与任务创建，AI 识别在后台异步执行）
        # Request:  multipart/form-data
-       #   images: File[] (必填, 第一张为主图, 其余为非主图/detail, 单张 ≤20MB)
+       #   images: File[] (必填, 默认第一张为主图, 其余为非主图/detail, 单张 ≤20MB)
+       #   subjectImage: File (可选，首图中经用户确认的单商品 JPEG 裁图，与原图一起提交)
+       #     提供时只建一款，imageIds 按主体主图、首张原图(original)、其余细节图排列。
+       #     主体图和原图分别按实际内容查重。裁图无法解码时拒绝建档。浏览器按预览生成 JPEG。
+       #     首次及重新识别使用同一主体主图时跳过自动裁剪，分类、OCR、六维、向量只读该主图。
+       #     框外文字不参与识别，说明和尺寸仍可手填。此参数不适用于一图拆分接口。
        #   categoryCode: string (可选, 如 FS/DT/CB, 默认 FS)
+       #   description: string (可选，最多 2000 字符，原文保存至商品说明)
+       #   dimensions: string (可选，最多 64 字符，单一成品规格，正整数毫米)
+       #     可填 600×675、600*675*940、600×675×895-965mm 或 Φ800×740。拒绝包装、共价多宽或多组规格。
+       #     有值时同步创建并绑定一个变体，主档 keySpecs.dimensions 和变体 sizeText 保留规格文字。
+       #     可调高度的结构化 h 为空。已有变体不再按 OCR 重建。留空时沿用原有异步默认变体逻辑。
        #   force: boolean (可选, 默认 false；true 跳过图片内容查重——用户确认"仍然导入"时使用)
        # Response: { taskId, rspuId, imageIds: string[], message }
+       # 图文识别使用商品说明和部分关键规格中可辨的属性词、成品尺寸作为辅助资料。
+       # 不把整段说明、价格、供应商字段、原六维标签拼入提示词。图片中可见的文字仍按原 OCR 流程处理。
+       # 未提供可用辅助资料时走原图片流程。一图拆分接口不接收以上两个新字段。
        # 说明：AI 识别完成后会自动写入 rspu_style / rspu_scene 关联表，
        #      positioning_label 保存风格码（如 MC），material_tags 保存材质码（如 WO）
        # 查重：图片 SHA-256 命中已有图片时返回 400 并注明对应产品（2026-08-06）；
@@ -273,6 +286,8 @@ DELETE /api/v1/products/{rspuId}/relations/{relationId}
        #       疑似同款→落 rspu_duplicate_suspect 配对（合并工具处置），不再翻转产品状态
 
 POST   /api/v1/products/{rspuId}/re-recognize
+       # 复用图文识别。若图片绑定变体，仅从本款该有效变体取尺寸；否则用主档的一组明确成品规格，
+       # 缺失时尝试唯一有效变体。未绑定且有多个变体时不任选一个。保留人工保护和已确认的二级品类。
        # 重新触发产品 AI 识别（已实现，2026-09-10；需 product:update 权限，URL 规则 + @PreAuthorize 双保险）
        # Response: { taskId, message }
        # 说明：识别中（processing）产品的手动重试入口（识别任务失败/被收割器标记失败后的重识别）。

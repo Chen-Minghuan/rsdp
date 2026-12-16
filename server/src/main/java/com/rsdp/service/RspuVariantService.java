@@ -244,6 +244,24 @@ public class RspuVariantService {
         return variants.stream().map(this::toResponse).collect(Collectors.toList());
     }
 
+    // 只读本款有效变体的成品尺寸。图片未绑定时，多个变体不能任取第一条。
+    String visionSize(String rspuId, String imageVariantId) {
+        var rows = variantMapper.selectList(new QueryWrapper<RspuVariant>()
+            .select("dimensions", "size_text")
+            .eq("rspu_id", rspuId).eq("status", "active")
+            .eq(StringUtils.hasText(imageVariantId), "variant_id", imageVariantId)
+            .last("LIMIT 2"));
+        if (rows.size() != 1) return "";
+        var variant = rows.getFirst();
+        String text = ProductVisionContext.cleanSize(variant.getSizeText());
+        if (!text.isEmpty() || !StringUtils.hasText(variant.getDimensions())) return text;
+        try {
+            return ProductVisionContext.cleanSizeNode(objectMapper.readTree(variant.getDimensions()));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ignored) {
+            return "";
+        }
+    }
+
     /**
      * 为 RSPU 初始化默认变体（供 AI 识别异步任务调用）。
      *

@@ -267,6 +267,21 @@ class VisionServiceTest {
     }
 
     @Test
+    void category_shouldAcceptSingleWrappedObjectButNeverPickAmongMultipleProducts() throws Exception {
+        stubCategoryDict("FS", "SF");
+        when(dictService.listAllByType("category")).thenReturn(List.of(category("FS", "座椅"), category("SF", "沙发")));
+        for (String payload : List.of("[{\"categoryCode\":\"FS\"}]",
+                "[{\"categoryCode\":\"FS\"},{\"categoryCode\":\"SF\"}]")) {
+            stubFor(post(urlEqualTo("/chat/completions")).willReturn(okJson(buildChatCompletionResponseBody(payload))));
+            String expected = payload.contains("SF") ? null : "FS";
+            assertThat(visionService.classifyCategory(new ByteArrayInputStream(new byte[]{1}))).isEqualTo(expected);
+            var shadow = visionService.classifyCategoryShadow(new ByteArrayInputStream(new byte[]{1}),
+                Set.of("FS","SF"), List.of());
+            assertThat(shadow == null ? null : shadow.categoryCode()).isEqualTo(expected);
+        }
+    }
+
+    @Test
     void classifyCategoryShadow_shouldClearCrossCategoryProductType() throws Exception {
         when(dictService.listAllByType("category")).thenReturn(List.of(category("DK", "书桌/写字台")));
         KnowledgeProductType wrongType = productType("DINING_CHAIR", "餐椅", "FS");
@@ -717,6 +732,25 @@ class VisionServiceTest {
         verify(postRequestedFor(urlEqualTo("/chat/completions"))
             .withRequestBody(containing("A 可选择多个"))
             .withRequestBody(containing("矩形（")).withRequestBody(notContaining("办公椅（")));
+    }
+
+    @Test
+    void jointInputUsesSameWhitelistedEvidenceInClassificationAndRecognition() throws Exception {
+        var context = ProductVisionContext.from(new ObjectMapper(), "培训椅，固定扶手；电话13812345678",
+            "{\"dimensions\":\"600*500*800mm\",\"price\":5980}");
+        stubCategoryDict("OF");
+        when(dictService.listAllByType("category")).thenReturn(List.of(category("OF", "办公家具")));
+        stubFor(post(urlEqualTo("/chat/completions")).willReturn(okJson(
+            buildChatCompletionResponseBody("{\"categoryCode\":\"OF\"}"))));
+        assertThat(visionService.classifyCategory(new ByteArrayInputStream(new byte[]{1}), context)).isEqualTo("OF");
+        var shadow = visionService.classifyCategoryShadow(new ByteArrayInputStream(new byte[]{1}),
+            Set.of("OF"), List.of(), context);
+        assertThat(shadow.categoryCode()).isEqualTo("OF");
+        stubFor(post(urlEqualTo("/chat/completions")).willReturn(okJson(buildChatCompletionResponseBody("{}"))));
+        visionService.recognizeTypedImage(new ByteArrayInputStream(new byte[]{1}), null, "OF", null, context);
+        verify(3, postRequestedFor(urlEqualTo("/chat/completions"))
+            .withRequestBody(containing("培训椅固定扶手")).withRequestBody(containing("600*500*800mm"))
+            .withRequestBody(notContaining("13812345678")).withRequestBody(notContaining("5980")));
     }
 
     @Test

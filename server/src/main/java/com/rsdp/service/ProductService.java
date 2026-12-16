@@ -127,10 +127,30 @@ public class ProductService {
      */
     @Transactional
     public Map<String, Object> createEntry(List<MultipartFile> images, String categoryCode, boolean force) throws IOException {
+        return createEntry(images, categoryCode, force, null, null);
+    }
+
+    /** 新品图文录入。说明写入主档，明确提供的单一成品规格先建变体，避免异步 OCR 覆盖。 */
+    @Transactional(rollbackFor = IOException.class)
+    public Map<String, Object> createEntry(List<MultipartFile> images, String categoryCode, boolean force,
+                                           String description, String dimensions) throws IOException {
+        return createEntry(images, categoryCode, force, description, dimensions, null);
+    }
+
+    /** 创建单款图文录入任务。传入人工框选图时，以框选图为主图，首张源图另存为 original。 */
+    @Transactional(rollbackFor = IOException.class)
+    public Map<String, Object> createEntry(List<MultipartFile> images, String categoryCode, boolean force,
+                                           String description, String dimensions, MultipartFile subjectImage) throws IOException {
         long start = System.currentTimeMillis();
 
         if (images == null || images.isEmpty()) {
             throw new BusinessException("请至少上传一张图片");
+        }
+        String sizeText = normalizeEntrySize(dimensions);
+        boolean confirmed = subjectImage != null;
+        if (confirmed) {
+            images = new ArrayList<>(images);
+            images.addFirst(subjectImage);
         }
 
         long maxSize = parseMaxFileSize(maxFileSize);
@@ -138,10 +158,18 @@ public class ProductService {
             imageUploadValidator.validate(image, maxSize);
         }
 
-        // 图片内容哈希：录入查重 + 落库（V31）
-        List<String> contentHashes = new ArrayList<>();
+        // 本地存储的 transferTo 可能移走上传临时文件。查重时一并提取元数据，存储后不再读文件。
+        record UploadMetadata(String hash, long size, int[] dimensions) {}
+        List<UploadMetadata> metadata = new ArrayList<>();
         for (MultipartFile image : images) {
-            contentHashes.add(ContentHashes.sha256Hex(image.getBytes()));
+            byte[] bytes = image.getBytes();
+            int[] pixels = ImageDimensions.read(bytes);
+            if (image == subjectImage && (pixels == null || bytes.length < 3 || bytes[0] != (byte) 0xff
+                    || bytes[1] != (byte) 0xd8 || bytes[2] != (byte) 0xff
+                    || !"image/jpeg".equalsIgnoreCase(image.getContentType()))) {
+                throw new BusinessException("主体图无效，请重新框选并确认");
+            }
+            metadata.add(new UploadMetadata(ContentHashes.sha256Hex(bytes), bytes.length, pixels));
         }
 
         String rspuId = IdGenerator.rspuId();
@@ -153,7 +181,7 @@ public class ProductService {
         // 图片内容查重：同一文件已入库时拒绝（force 跳过），防重复导入产生重复产品
         if (!force) {
             for (int i = 0; i < images.size(); i++) {
-                String hash = contentHashes.get(i);
+                String hash = metadata.get(i).hash();
                 if (hash == null) {
                     continue;
                 }
@@ -176,11 +204,24 @@ public class ProductService {
         rspu.setUpdatedAt(LocalDateTime.now());
         dataScopeHelper.applyOwnershipOnCreate(rspu, null);
         recordEntry(rspu, "ROOMVIP_IMAGE");
+        if (StringUtils.hasText(description)) rspu.setDescription(description.strip());
+        if (sizeText != null) rspu.setKeySpecs(objectMapper.writeValueAsString(Map.of("dimensions", sizeText)));
         rspuMapper.insert(rspu);
         auditLogService.logCreate("rspu_master", rspuId, rspu, SecurityOperatorContext.currentUsername());
 
+        String variantId = null;
+        if (sizeText != null) {
+            var size = com.rsdp.util.SizeSpecParser.parseFirst(sizeText);
+            var request = new RspuVariantCreateRequest();
+            request.setDisplayName(sizeText);
+            request.setSizeText(sizeText);
+            request.setDimensions(objectMapper.writeValueAsString(size.dimensions()));
+            variantId = rspuVariantService.createVariantForEntry(rspuId, request).getVariantId();
+        }
+
         List<String> imageIds = new ArrayList<>();
         List<String> storedObjectKeys = new ArrayList<>();
+        registerStorageRollbackCleanup(storedObjectKeys);
         List<ImageAssets> imageAssets = new ArrayList<>();
         String primaryImageId = null;
         String primaryObjectKey = null;
@@ -188,22 +229,26 @@ public class ProductService {
         for (int i = 0; i < images.size(); i++) {
             MultipartFile image = images.get(i);
             String imageId = IdGenerator.imageId();
-            String objectKey = "images/" + imageId + "." + getExtension(image.getOriginalFilename());
+            boolean isPrimary = i == 0;
+            String format = confirmed && isPrimary ? "jpg" : getExtension(image.getOriginalFilename());
+            String objectKey = confirmed && isPrimary ? ProductSubjectCropService.confirmedSubjectKey(imageId)
+                : "images/" + imageId + "." + format;
             String storagePath = storageService.store(image, objectKey);
             storedObjectKeys.add(storagePath);
 
-            boolean isPrimary = i == 0;
             ImageAssets imageAsset = new ImageAssets();
             imageAsset.setImageId(imageId);
             imageAsset.setRspuId(rspuId);
-            imageAsset.setImageType(isPrimary ? "white_bg" : "detail");
+            imageAsset.setVariantId(variantId);
+            imageAsset.setImageType(isPrimary ? "white_bg" : (confirmed && i == 1 ? "original" : "detail"));
             imageAsset.setStoragePath(storagePath);
             imageAsset.setPrimary(isPrimary);
             imageAsset.setAiProcessed(false);
-            imageAsset.setFileSize(image.getSize());
-            imageAsset.setFormat(getExtension(image.getOriginalFilename()));
-            imageAsset.setContentHash(contentHashes.get(i));
-            int[] dims = ImageDimensions.read(image.getBytes());
+            UploadMetadata upload = metadata.get(i);
+            imageAsset.setFileSize(upload.size());
+            imageAsset.setFormat(format);
+            imageAsset.setContentHash(upload.hash());
+            int[] dims = upload.dimensions();
             if (dims != null) {
                 imageAsset.setWidth(dims[0]);
                 imageAsset.setHeight(dims[1]);
@@ -224,8 +269,6 @@ public class ProductService {
             imageAssetsMapper.insertBatch(imageAssets);
         }
 
-        registerStorageRollbackCleanup(storedObjectKeys);
-
         // 创建异步任务（仅针对主图做 AI 识别）；用户未选品类时打标记，异步阶段先 AI 判定品类再识别
         boolean categoryAutoDetect = (categoryCode == null || categoryCode.isBlank());
         AsyncTask task = new AsyncTask();
@@ -233,7 +276,7 @@ public class ProductService {
         task.setTaskType("product_entry");
         task.setStatus("pending");
         task.setProgress(0);
-        MultipartFile primaryImage = images.get(0);
+        MultipartFile primaryImage = images.get(confirmed ? 1 : 0);
         task.setInputData(objectMapper.writeValueAsString(Map.of(
             "rspuId", rspuId,
             "imageId", primaryImageId,
@@ -1090,6 +1133,23 @@ public class ProductService {
         if (!userFactories.contains(factoryCode)) {
             throw new BusinessException("无权为该工厂录入产品: " + factoryCode);
         }
+    }
+
+    private static String normalizeEntrySize(String dimensions) {
+        if (!StringUtils.hasText(dimensions)) return null;
+        String text = dimensions.strip().replaceAll("(?i)(mm|毫米)$", "").strip()
+            .replaceAll("\\s*[*×xX]\\s*", "×").replaceAll("\\s*[-~～至]\\s*", "-");
+        if (!text.matches("(?:[1-9]\\d{0,4}×[1-9]\\d{0,4}(?:×[1-9]\\d{0,4})?|[ΦφØ][1-9]\\d{0,4}×[1-9]\\d{0,4})(?:-[1-9]\\d{0,4})?")) {
+            throw new BusinessException("请填写一组成品尺寸（毫米），例如 600×675×940 或 Φ800×740");
+        }
+        if (text.contains("-")) {
+            int dash = text.indexOf('-');
+            if ((!text.startsWith("Φ") && !text.startsWith("φ") && !text.startsWith("Ø") && text.indexOf('×') == text.lastIndexOf('×'))
+                || Integer.parseInt(text.substring(text.lastIndexOf('×') + 1, dash)) >= Integer.parseInt(text.substring(dash + 1))) {
+                throw new BusinessException("高度区间须在宽×深×高或直径×高之后，且上限大于下限");
+            }
+        }
+        return text + "mm";
     }
 
     private String toJson(Object value) {
