@@ -1,6 +1,7 @@
 package com.rsdp.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rsdp.dto.AiLabels;
 import com.rsdp.entity.CategoryDict;
 import com.rsdp.entity.RspuMaster;
 import com.rsdp.exception.BusinessException;
@@ -133,7 +134,7 @@ class SixDimSelectionServiceTest {
         assertThatThrownBy(() -> service.validate(product,Map.of("F",List.of("无功能件","脚踏")),false))
             .hasMessageContaining("不能同时选择");
         assertThat(service.suggestions(product,tags)).containsExactlyInAnyOrderEntriesOf(
-            Map.of("C",List.of("OF-摆入式写字板"),"F",List.of("OF-头枕")));
+            Map.of("A",List.of("OF-圆片座"),"C",List.of("OF-无扶手","OF-摆入式写字板"),"F",List.of("OF-头枕")));
     }
 
     @Test
@@ -164,7 +165,60 @@ class SixDimSelectionServiceTest {
         when(dictionary.listByType("six_dim_F")).thenReturn(List.of(item("FS-椅背升降","椅背升降"),item("FS-移动","移动")));
         var tags = Map.of("B",List.of("无靠背"),"F",List.of("椅背升降","移动"));
         assertThatThrownBy(() -> service.validate(product,tags,false)).hasMessageContaining("B 维").hasMessageContaining("F 维");
-        assertThat(service.suggestions(product,tags)).isEqualTo(Map.of("F",List.of("FS-移动")));
+        assertThat(service.suggestions(product,tags)).isEqualTo(Map.of("B",List.of("FS-无靠背"),"F",List.of("FS-移动")));
+        var labels = new AiLabels();
+        labels.setSixDimTags(tags);
+        labels.setSixDimCertainty(Map.of("B","inferred","F","clear"));
+        labels.setSixDimAlternatives(Map.of("B",List.of("无靠背")));
+        var prediction = service.predict(product, labels);
+        assertThat(prediction.tags()).containsOnlyKeys("F").containsEntry("F",List.of("FS-椅背升降","FS-移动"));
+        assertThat(prediction.certainty()).containsEntry("B","unknown").containsEntry("F","clear");
+    }
+
+    @Test
+    void fallbackRespectsScopeAndUnknownWhileCompatiblePrimaryValuesSurvive() throws Exception {
+        chair();
+        AiLabels labels = mapper.readValue("""
+            {"sixDimTags":{"A":["办公椅"],"C":["固定扶手","无扶手","侧摆写字板"],"F":["腰托","脚踏"]},
+             "sixDimCertainty":{"a":"CLEAR","C":"clear","F":"inferred"},
+             "sixDimAlternatives":{"A":["旧词","方座","圆片座"],"C":["无扶手"],"F":["头枕"]}}
+            """, AiLabels.class);
+        var result = service.predict(product, labels);
+        assertThat(result.tags()).containsEntry("A", List.of("OF-方座"))
+            .containsEntry("C", List.of("OF-固定扶手","OF-摆入式写字板"))
+            .containsEntry("F", List.of("OF-腰靠","OF-脚踏"));
+        assertThat(result.certainty()).hasSize(6).containsEntry("A","inferred").containsEntry("C","inferred")
+            .containsEntry("B","unknown").containsEntry("F","inferred");
+        assertThat(labels.getSixDimAlternatives().get("A")).containsExactly("旧词","方座");
+        labels.setSixDimCertainty(Map.of("F","unknown","A","unknown"));
+        assertThat(service.predict(product, labels).tags()).doesNotContainKeys("F","A");
+    }
+
+    @Test
+    void acceptsExactDisplayedMaterialPairsButRejectsWrongNameCodeAndSource() throws Exception {
+        product.setCategoryCode("SF");
+        when(dictionary.listByType("material")).thenReturn(List.of(item("WO","实木"),item("FABRIC","布艺"),item("MESH","网布")));
+        when(dictionary.listByType("fabric")).thenReturn(List.of(item("WB","网布")));
+        var labels = new AiLabels();
+        labels.setSixDimTags(Map.of("E", List.of("实木=material:WO","布艺=material:FABRIC","网布=fabric:WB")));
+        labels.setSixDimCertainty(Map.of("E","clear"));
+        var result = service.predict(product, labels);
+        assertThat(result.tags()).containsEntry("E",List.of("material:WO","material:FABRIC","fabric:WB"));
+        assertThat(result.certainty()).containsEntry("E","clear");
+        labels.setSixDimTags(Map.of("E", List.of("实木=material:FABRIC","实木=fabric:WO","网布","实木=material:REMOVED")));
+        assertThat(service.predict(product, labels).certainty()).containsEntry("E","unknown");
+        assertThat(service.predict(product, labels).tags()).isEmpty();
+    }
+
+    @Test
+    void malformedAuxiliaryFieldsCannotTurnUnratedValuesIntoClearEvidence() throws Exception {
+        chair();
+        var labels = mapper.readValue("""
+            {"sixDimTags":{"A":"圆座"},"sixDimCertainty":{"A":0.93,"B":"high"},"sixDimAlternatives":"没有"}
+            """, AiLabels.class);
+        var result = service.predict(product, labels);
+        assertThat(result.tags()).containsEntry("A",List.of("OF-圆片座"));
+        assertThat(result.certainty()).containsEntry("A","inferred").containsEntry("B","unknown");
     }
 
     @Test

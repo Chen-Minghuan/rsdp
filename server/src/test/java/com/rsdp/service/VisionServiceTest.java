@@ -754,6 +754,25 @@ class VisionServiceTest {
     }
 
     @Test
+    void recognizeImage_shouldDisambiguateMaterialAndFabricWithSameName() throws Exception {
+        CategoryDict frame = new CategoryDict();
+        frame.setDictCode("MESH");
+        frame.setDictName("网布");
+        CategoryDict fabric = new CategoryDict();
+        fabric.setDictCode("WB");
+        fabric.setDictName("网布");
+        when(dictService.listByType("material")).thenReturn(List.of(frame));
+        when(dictService.listByType("fabric")).thenReturn(List.of(fabric));
+        stubFor(post(urlEqualTo("/chat/completions")).willReturn(okJson(
+            buildChatCompletionResponseBody("{\"sixDimTags\":{\"E\":[\"fabric:WB\"]}}"))));
+        var labels = visionService.recognizeImage(new ByteArrayInputStream(new byte[]{1}), "OF");
+        assertThat(labels.getSixDimTags().get("E")).containsExactly("fabric:WB");
+        verify(postRequestedFor(urlEqualTo("/chat/completions"))
+            .withRequestBody(containing("网布=material:MESH")).withRequestBody(containing("网布=fabric:WB"))
+            .withRequestBody(containing("接触面面料，选 fabric:WB")).withRequestBody(notContaining("material:MT")));
+    }
+
+    @Test
     void recognizeImage_shouldInjectSixDimEnumsIntoPrompt() throws Exception {
         // P1 枚举化：按品类注入六维枚举（中文名+锚点），约束 AI 从枚举中选择
         CategoryDict arm = new CategoryDict();
@@ -789,6 +808,9 @@ class VisionServiceTest {
         // 注入本品类枚举名+锚点与选择约束；不注入其他品类条目
         verify(postRequestedFor(urlEqualTo("/chat/completions"))
             .withRequestBody(containing("A–F 的值均为字符串数组"))
+            .withRequestBody(containing("sixDimCertainty")).withRequestBody(containing("sixDimAlternatives"))
+            .withRequestBody(containing("只选最佳项")).withRequestBody(containing("等号右侧"))
+            .withRequestBody(containing("不能按常见配置补齐"))
             .withRequestBody(containing("宽厚扶手（扶手又宽又厚，顶面可置物/坐人）"))
             .withRequestBody(containing("异形/其他"))
             .withRequestBody(notMatching(".*TB-直边.*")));

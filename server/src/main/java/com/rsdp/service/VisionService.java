@@ -110,6 +110,8 @@ public class VisionService {
             "E": ["维度E"],
             "F": ["维度F"]
           },
+          "sixDimCertainty": {"A":"clear|inferred|unknown","B":"clear|inferred|unknown","C":"clear|inferred|unknown","D":"clear|inferred|unknown","E":"clear|inferred|unknown","F":"clear|inferred|unknown"},
+          "sixDimAlternatives": {},
           "colorPrimaryName": "主色名称，如：焦糖棕、米白、原木色",
           "colorPrimaryHsv": [H值0-360, S值0-1, V值0-1],
           "materialTags": ["材质1", "材质2"],
@@ -145,9 +147,19 @@ public class VisionService {
         - 场景（scene）：%s
         - 材质（material）：%s
         - 面料（fabric）：%s
+        六维按维度单独判断，不沿用整图 confidence。每维有依据时务必选出最符合主体的合法选项，不因相似或部分遮挡直接留空。
+        sixDimCertainty 每维只填一个值：clear 表示能明确辨认；inferred 表示有依据但需推测；unknown 仅用于没有依据或没有合法候选，此时该维返回 []。
+        同一特征有多个相近候选时，sixDimTags 只选最佳项，标记 inferred。不同且共存的特征可多选，按证据强弱排序，含推测项则该维标记 inferred。
+        sixDimAlternatives 只记录有证据的次选，按匹配度从高到低，以维度字母为键、候选字符串数组为值，每维最多两项。没有则返回 {}。不允许凑数。
+        materialTags 和 fabricTags 只填中文名。sixDimTags.E 及其备选只复制等号右侧含来源的完整编码，不含中文名或等号。每一可辨部件选一个最可靠的大类，重复材质去重。
+        仅凭外观时按以下粒度判断（只允许使用上方实际提供的候选）：
+        金属框、金属腿、五金统一选金属大类 %s；颜色、亮度不能证明碳钢、不锈钢或铝合金。
+        座椅透孔网面属于接触面面料，选 %s；普通布面软垫选 %s；塑料框壳选 %s。
+        仅有皮面外观选皮革大类 %s。没有图片文字明确标注时，不细分皮种、纤维、合金或板材工艺。
+        不能根据绒感猜测羊毛或聚酯、根据木纹猜测实木。无法确定细分时选有依据的大类，不同时填大类和子类。
         面料（fabricTags）指沙发、床垫、软包椅等软体商品的接触面面料（如亚麻、科技布、真皮），
         与框架等结构材质（materialTags）区分；非软体商品或无法判断时填 []。
-        如果无法判断某个字段或图片中没有对应文字，填 null 或 "unknown"。
+        六维以外的字段无法判断或图片中没有对应文字时，填 null 或 "unknown"。
         只输出 JSON，不要任何其他文字说明。
         """;
 
@@ -274,6 +286,8 @@ public class VisionService {
             "F", "光面软包"
         ));
         labels.setColorPrimaryName("米白");
+        labels.setSixDimCertainty(Map.of("A", "clear", "B", "inferred", "C", "clear",
+            "D", "inferred", "E", "inferred", "F", "clear"));
         labels.setColorPrimaryHsv(List.of(40.0, 0.15, 0.95));
         labels.setMaterialTags(List.of("PE"));
         labels.setSceneTags(List.of("LIVING"));
@@ -324,7 +338,15 @@ public class VisionService {
         String sixDimDescription = sixDimSchemaService.buildPromptDescription(categoryCode);
         String sixDimEnum = buildSixDimEnumPrompt(categoryCode, typeCode);
         return USER_PROMPT_TEMPLATE.formatted(styleEnum, sixDimDescription + sixDimEnum,
-            styleEnum, sceneEnum, materialEnum, fabricEnum);
+            styleEnum, sceneEnum, materialEnum, fabricEnum,
+            activeExample(materialEnum, "material:MT"), activeExample(fabricEnum, "fabric:WB"),
+            activeExample(materialEnum, "material:FABRIC"), activeExample(materialEnum, "material:PLASTIC"),
+            activeExample(materialEnum, "material:LE"));
+    }
+
+    // 示例不能把已停用的编码重新引入候选，末尾分隔符区分前缀相同的编码。
+    private static String activeExample(String options, String code) {
+        return (options + "、").contains("=" + code + "、") ? code : "对应的启用大类，缺失时留空";
     }
 
     /**
@@ -390,9 +412,14 @@ public class VisionService {
         }
         return """
             六维标签枚举约束（保证输出一致、可统计，务必遵守）：
-            A–F 的值均为字符串数组。%sB、C、D、F 从对应枚举中选择所有能够独立确认且可同时存在的值。
-            同一部件的“无扶手、无靠背、无软包”等否定项不能与其正向特征并选。只输出枚举中文名，不附括号锚点。看不清或没有可确认项时输出 []。E 从上方的材质和面料枚举选择可见的各部件材料。
-            """.formatted(singleOutline ? "A 主轮廓最多一项。" : "A 可选择多个能同时确认的形态。") + sb;
+            A–F 的值均为字符串数组。%sB、C、D、F 从对应枚举中选择有依据且可同时存在的值。
+            A/B/C/D/F 只输出本维枚举中文名，不附括号解释。优先判断 A、B、C，结合轮廓、相邻部件和可用尺寸选择最接近的合法选项。
+            先核对主体的整体轮廓和部件有无，再按可见证据选细节。同一特征只选最具体的一项，不叠加泛称或近义词。
+            不混选相互否定的特征。座具先检查有无靠背和扶手，无靠背时不能用坐垫的软包代替靠背。坐面有垫就不能选无软包。
+            座面左右敞开、扶手独立的办公椅不因背高就判为包围座。支撑先看落地点数量、连杆及脚轮，再看材料。
+            F 单独检查软垫、脚轮、头枕及腰托。坐面有独立软垫且其他部分为硬面时，按本维枚举选择软包坐垫或局部软包。
+            移动必须看见脚轮等移动装置，固定脚架和弓形脚不代表移动。靠背固定、可调、旋转、锁定、折叠等需有可辨机构、不同状态对照或文字证据，不能按常见配置补齐。
+            """.formatted(singleOutline ? "A 主轮廓最多一项。" : "A 可选择多个能同时存在的形态。") + sb;
     }
 
     /** 优先保留第一个完整判据，避免把“外缘连续成弧”等区分依据截掉。 */
@@ -415,8 +442,9 @@ public class VisionService {
     private String buildEnumText(String dictType) {
         try {
             String enumText = dictService.listByType(dictType).stream()
-                .map(CategoryDict::getDictName)
-                .filter(name -> name != null && !name.isBlank())
+                .filter(d -> StringUtils.hasText(d.getDictName()))
+                .map(d -> ("material".equals(dictType) || "fabric".equals(dictType)) && StringUtils.hasText(d.getDictCode())
+                    ? d.getDictName() + "=" + dictType + ":" + d.getDictCode() : d.getDictName())
                 .sorted()
                 .collect(Collectors.joining("、"));
             if (!enumText.isBlank()) {

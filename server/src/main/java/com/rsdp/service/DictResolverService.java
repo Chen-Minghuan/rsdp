@@ -189,6 +189,21 @@ public class DictResolverService {
         return null;
     }
 
+    // 模型有时照抄「名称=来源:编码」。只接受同一启用字典行中的名称和编码，不能丢掉左侧再猜。
+    String resolveAiMaterial(String value) {
+        int split = value.indexOf('=');
+        if (split < 0) return resolveVisibleMaterial(value);
+        String name = value.substring(0, split).trim();
+        String qualified = value.substring(split + 1).trim();
+        int colon = qualified.indexOf(':');
+        if (colon <= 0 || name.isEmpty()) return null;
+        String type = qualified.substring(0, colon);
+        String code = qualified.substring(colon + 1);
+        if (!"material".equals(type) && !"fabric".equals(type)) return null;
+        return dictService.listByType(type).stream().anyMatch(row ->
+            code.equals(row.getDictCode()) && name.equals(row.getDictName())) ? qualified : null;
+    }
+
     // 同名材质和面料必须由录入方明确来源，不能按字典遍历顺序猜测。
     private String resolveVisibleMaterial(String value) {
         int separator = value.indexOf(':');

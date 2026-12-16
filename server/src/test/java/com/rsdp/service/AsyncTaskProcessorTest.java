@@ -204,6 +204,11 @@ class AsyncTaskProcessorTest {
         labels.setStyle("中古风");
         when(visionService.recognizeImage(any(), eq("FS"))).thenReturn(labels);
         when(embeddingService.embedImageWithHash(any())).thenReturn(new ImageEmbedding(new float[]{0.1f}, "hash-abc"));
+        labels.setSixDimCertainty(java.util.Map.of("D", "clear"));
+        labels.setSixDimAlternatives(java.util.Map.of("D", List.of("木脚")));
+        when(persistenceService.reviewSuggestions(any(), eq(labels)))
+            .thenReturn(new SixDimSelectionService.Prediction(java.util.Map.of("D", List.of("FS-木脚")),
+                java.util.Map.of("D", "inferred")));
 
         // When
         asyncTaskProcessor.processProductEntry(taskId, rspuId, imageId, objectKey);
@@ -213,8 +218,12 @@ class AsyncTaskProcessorTest {
         verify(asyncTaskMapper, times(2)).updateById(taskCaptor.capture());
         AsyncTask finalTask = taskCaptor.getValue();
         assertThat(finalTask.getStatus()).isEqualTo("done");
-        com.fasterxml.jackson.databind.JsonNode timing =
-            objectMapper.readTree(finalTask.getResultData()).get("stageTiming");
+        var result = objectMapper.readTree(finalTask.getResultData());
+        assertThat(result.at("/sixDimSuggestions/D/0").asText()).isEqualTo("FS-木脚");
+        assertThat(result.at("/sixDimCertainty/D").asText()).isEqualTo("inferred");
+        assertThat(result.has("sixDimAlternatives")).isFalse();
+        assertThat(result.path("sixDimTags").isEmpty()).isTrue();
+        com.fasterxml.jackson.databind.JsonNode timing = result.get("stageTiming");
         assertThat(timing).isNotNull();
         assertThat(timing.get("queueWaitMs").asLong()).isGreaterThanOrEqualTo(2000L);
         assertThat(timing.get("visionMs").asLong()).isGreaterThanOrEqualTo(0L);

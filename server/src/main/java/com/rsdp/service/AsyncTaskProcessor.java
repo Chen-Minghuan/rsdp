@@ -327,6 +327,9 @@ public class AsyncTaskProcessor {
             try {
                 // resultData 供录入中心展示：AI 原始标签 + 最终生效的产品名称（OCR 品名或品类回退名）
                 com.fasterxml.jackson.databind.node.ObjectNode resultNode = objectMapper.valueToTree(labels);
+                // 任务只展示最终合法建议及其状态，备选和模型原始自评留在识别记录内。
+                resultNode.remove("sixDimAlternatives");
+                resultNode.remove("sixDimCertainty");
                 resultNode.put("productName", productName);
                 resultNode.put("categoryCode", categoryCode);
                 RspuMaster saved = rspuMapper.selectById(rspuId);
@@ -334,6 +337,14 @@ public class AsyncTaskProcessor {
                     resultNode.put("productTypeCode", saved.getProductTypeCode());
                     resultNode.set("sixDimTags", objectMapper.valueToTree(
                         com.rsdp.util.SixDimTags.read(saved.getSixDimTags())));
+                    try {
+                        var prediction = persistenceService.reviewSuggestions(saved, labels);
+                        resultNode.set("sixDimSuggestions", objectMapper.valueToTree(prediction.tags()));
+                        resultNode.set("sixDimCertainty", objectMapper.valueToTree(prediction.certainty()));
+                    } catch (RuntimeException ex) {
+                        // 建议仅供人工对照，字典异常不能使已成功的识别任务降级。
+                        log.warn("读取六维对照建议失败，taskId={}", taskId, ex);
+                    }
                 }
                 // 分段耗时随任务结果落库（免改表），供批量导入性能分析按 taskId 回查
                 com.fasterxml.jackson.databind.node.ObjectNode timingNode = resultNode.putObject("stageTiming");

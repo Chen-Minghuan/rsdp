@@ -99,9 +99,9 @@ public class AiRecognitionPersistenceService {
         List<String> sceneCodes = dictResolverService.resolveCodesByNames("scene", labels.getSceneTags());
         var protectedFields = com.rsdp.util.ManualOverrideFields.activePointers(rspu.getManualOverrideFields());
         // Only accepted E predictions may also feed the material and fabric fields.
-        var predictions = labels.getSixDimTags() == null || !isEmptyJson(rspu.getSixDimTags(), "{}")
+        var predictions = !isEmptyJson(rspu.getSixDimTags(), "{}")
             || protectedFields.contains("/sixDimTags") ? java.util.Map.<String,List<String>>of()
-            : sixDimSelectionService.suggestions(rspu, labels.getSixDimTags());
+            : sixDimSelectionService.predict(rspu, labels).tags();
         var materialCodes = new java.util.ArrayList<>(dictResolverService.resolveCodesByNames("material",
             labels.getMaterialTags() == null ? List.of() : labels.getMaterialTags()));
         var fabricCodes = new java.util.ArrayList<>(dictResolverService.resolveCodesByNames("fabric", labels.getFabricTags()));
@@ -116,6 +116,11 @@ public class AiRecognitionPersistenceService {
         markImageProcessed(imageId);
         insertRecognitionRecord(taskId, rspuId, imageId, recognitionId, modelName, labels, processingTime, "success", null);
         return productName;
+    }
+
+    // 仅供录入页对照。重新识别时主档可能已被人工保护，不得把主档值冒充模型建议。
+    SixDimSelectionService.Prediction reviewSuggestions(RspuMaster product, AiLabels labels) {
+        return sixDimSelectionService.predict(product, labels);
     }
 
     /**

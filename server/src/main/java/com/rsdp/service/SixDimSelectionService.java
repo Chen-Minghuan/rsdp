@@ -2,6 +2,7 @@ package com.rsdp.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rsdp.dto.AiLabels;
 import com.rsdp.entity.RspuMaster;
 import com.rsdp.exception.BusinessException;
 import com.rsdp.util.SixDimTags;
@@ -41,19 +42,86 @@ public class SixDimSelectionService {
         var old = SixDimTags.read(product.getSixDimTags());
         // E shares the same dictionary across product types. A type change rechecks only type-specific dimensions.
         if (typeChanged) old.keySet().retainAll(Set.of("E"));
-        return select(product, SixDimTags.input(fields), old, false);
+        return select(product, SixDimTags.input(fields), old);
     }
 
-    /** Keep only independently valid predictions. Raw model output stays in the recognition record. */
+    /** 兼容只提供有序标签的调用方。没有逐维依据标记的合法候选按推测处理。 */
     public Map<String,List<String>> suggestions(RspuMaster product, Map<String,List<String>> fields) {
-        return select(product, SixDimTags.normalize(fields), Map.of(), true);
+        AiLabels labels = new AiLabels();
+        labels.setSixDimTags(fields);
+        return predict(product, labels).tags();
     }
 
-    private Map<String,List<String>> select(RspuMaster product, Map<String,List<String>> input,
-                                            Map<String,List<String>> old, boolean ai) {
-        if (input.isEmpty()) return input;
+    record Prediction(Map<String,List<String>> tags, Map<String,String> certainty) {}
+    private static final List<String> AXES = List.of("A", "B", "C", "D", "E", "F");
+
+    // 主选按证据强弱排序。B 与 F 证据相同时先保留可见结构，备选永不挤掉已通过的主选。
+    Prediction predict(RspuMaster product, AiLabels labels) {
         String category = product.getCategoryCode();
-        String type = product.getProductTypeCode();
+        var scope = scope(category, product.getProductTypeCode());
+        var primary = SixDimTags.normalize(labels.getSixDimTags());
+        var levels = labels.getSixDimCertainty();
+        Map<String,List<String>> tags = new LinkedHashMap<>();
+        Map<String,String> certainty = new LinkedHashMap<>();
+        for (String dim : AXES) certainty.put(dim, "unknown");
+        var order = AXES.stream().sorted(Comparator.comparing(dim -> !"clear".equals(levels.get(dim)))).toList();
+        for (boolean fallback : List.of(false, true)) {
+            var candidates = fallback ? labels.getSixDimAlternatives() : primary;
+            for (String dim : order) {
+                if (tags.containsKey(dim) || "unknown".equals(levels.get(dim))) continue;
+                boolean clear = !fallback && "clear".equals(levels.get(dim));
+                List<String> chosen = new ArrayList<>();
+                for (String raw : candidates.getOrDefault(dim, List.of())) {
+                    String alias = EQUIVALENTS.getOrDefault(dim + ":" + raw, raw);
+                    String code = "E".equals(dim) && alias.contains("=") ? resolver.resolveAiMaterial(alias)
+                        : resolver.resolveSixDimCode(dim, category, alias);
+                    if (!scope.accepts(dim, code)) {
+                        clear = false;
+                        continue;
+                    }
+                    if (chosen.contains(code)) continue;
+                    if (conflicts(dim, code, chosen, tags, scope.singleOutline())) {
+                        clear = false;
+                        continue;
+                    }
+                    chosen.add(code);
+                    if (fallback) break;
+                }
+                if (!chosen.isEmpty()) {
+                    tags.put(dim, List.copyOf(chosen));
+                    certainty.put(dim, clear ? "clear" : "inferred");
+                }
+            }
+        }
+        return new Prediction(tags, certainty);
+    }
+
+    private static boolean conflicts(String dim, String code, List<String> chosen,
+                                     Map<String,List<String>> tags, boolean singleOutline) {
+        if (singleOutline && dim.equals("A") && !chosen.isEmpty()) return true;
+        String name = suffix(code);
+        for (String previous : chosen) {
+            if (excludes(dim, name, suffix(previous)) || excludes(dim, suffix(previous), name)) return true;
+        }
+        return switch (dim) {
+            case "B" -> tags.getOrDefault("F", List.of()).stream().anyMatch(f -> seatConflict(name, suffix(f)));
+            case "F" -> tags.getOrDefault("B", List.of()).stream().anyMatch(b -> seatConflict(suffix(b), name));
+            default -> false;
+        };
+    }
+
+    private static String suffix(String code) {
+        return code.substring(code.indexOf('-') + 1);
+    }
+
+    private record Scope(Map<String,Set<String>> allowed, boolean singleOutline) {
+        boolean accepts(String dim, String code) {
+            return code != null && !("A".equals(dim) && LEGACY_OFFICE_CATEGORIES.contains(code))
+                && (!allowed.containsKey(dim) || allowed.get(dim).contains(code));
+        }
+    }
+
+    private Scope scope(String category, String type) {
         Map<String,Set<String>> allowed = new HashMap<>();
         boolean singleOutline = false;
         if (type != null && !type.isBlank()) {
@@ -70,11 +138,19 @@ public class SixDimSelectionService {
                 }
             }
         }
+        return new Scope(allowed, singleOutline);
+    }
+
+    private Map<String,List<String>> select(RspuMaster product, Map<String,List<String>> input,
+                                            Map<String,List<String>> old) {
+        if (input.isEmpty()) return input;
+        String category = product.getCategoryCode();
+        var scope = scope(category, product.getProductTypeCode());
         Map<String,List<String>> result = new LinkedHashMap<>();
         for (var entry : input.entrySet()) {
             String dim = entry.getKey();
             List<String> previous = old.getOrDefault(dim, List.of());
-            if (!ai && previous.containsAll(entry.getValue())) {
+            if (previous.containsAll(entry.getValue())) {
                 result.put(dim, entry.getValue());
                 continue;
             }
@@ -86,9 +162,7 @@ public class SixDimSelectionService {
                 boolean unchanged = previous.contains(raw);
                 String alias = EQUIVALENTS.getOrDefault(dim + ":" + raw, raw);
                 String code = resolver.resolveSixDimCode(dim, category, alias);
-                if (!unchanged && (code == null || ("A".equals(dim) && LEGACY_OFFICE_CATEGORIES.contains(code))
-                        || (allowed.containsKey(dim) && !allowed.get(dim).contains(code)))) {
-                    if (ai) continue;
+                if (!unchanged && !scope.accepts(dim, code)) {
                     String why = code == null ? ("E".equals(dim) ? "材质或面料未识别或重名，请使用 material:编码 或 fabric:编码"
                         : "未找到该品类的启用词条") : "不在当前类型的适用词表内";
                     throw new BusinessException(dim + " 维「" + raw + "」" + why);
@@ -101,55 +175,44 @@ public class SixDimSelectionService {
                 else if (values.putIfAbsent(key, code) == null) added.add(key);
             }
             added.removeAll(retained);
-            if ("A".equals(dim) && singleOutline && values.size() > 1 && !added.isEmpty()) {
-                if (ai) continue;
+            if ("A".equals(dim) && scope.singleOutline() && values.size() > 1 && !added.isEmpty()) {
                 throw new BusinessException("该产品类型只允许一个主轮廓");
             }
-            Set<String> rejected = new HashSet<>();
             var codes = List.copyOf(values.keySet());
             for (int i = 0; i < codes.size(); i++) {
                 for (int j = i + 1; j < codes.size(); j++) {
                     String a = codes.get(i), b = codes.get(j);
                     if (!added.contains(a) && !added.contains(b)) continue;
-                    String x = a.substring(a.indexOf('-') + 1), y = b.substring(b.indexOf('-') + 1);
+                    String x = suffix(a), y = suffix(b);
                     if (excludes(dim, x, y) || excludes(dim, y, x)) {
-                        if (!ai) throw new BusinessException(dim + " 维「" + x + "」与「" + y + "」不能同时选择");
-                        rejected.add(a);
-                        rejected.add(b);
+                        throw new BusinessException(dim + " 维「" + x + "」与「" + y + "」不能同时选择");
                     }
                 }
             }
-            rejected.forEach(values::remove);
-            if (!ai || !values.isEmpty()) result.put(dim, List.copyOf(values.values()));
+            result.put(dim, List.copyOf(values.values()));
         }
-        checkSeatConflicts(category, result, old, ai);
+        checkSeatConflicts(category, result, old);
         return result;
     }
 
-    private void checkSeatConflicts(String category, Map<String,List<String>> tags, Map<String,List<String>> old, boolean ai) {
+    private void checkSeatConflicts(String category, Map<String,List<String>> tags, Map<String,List<String>> old) {
         List<String> backs = tags.getOrDefault("B", List.of()), features = tags.getOrDefault("F", List.of());
         if (backs.isEmpty() || features.isEmpty()) return;
-        Set<String> rejected = new HashSet<>();
         for (String back : backs) {
             for (String feature : features) {
                 if (old.getOrDefault("B", List.of()).contains(back) && old.getOrDefault("F", List.of()).contains(feature)) continue;
                 String shape = conflictName("B", category, back);
                 String name = conflictName("F", category, feature);
-                if ((NO_BACK.contains(shape) && Set.of("椅背升降","靠背后仰","后仰悬停","腰靠随动","头枕调节").contains(name))
-                        || (shape.equals("全软包") && name.equals("无软包"))) {
-                    if (!ai) throw new BusinessException("B 维「" + shape + "」与 F 维「" + name + "」不能同时选择");
-                    rejected.add(back);
-                    rejected.add(feature);
+                if (seatConflict(shape, name)) {
+                    throw new BusinessException("B 维「" + shape + "」与 F 维「" + name + "」不能同时选择");
                 }
             }
         }
-        if (!rejected.isEmpty()) {
-            for (String key : List.of("B", "F")) {
-                var keep = tags.get(key).stream().filter(code -> !rejected.contains(code)).toList();
-                if (keep.isEmpty()) tags.remove(key);
-                else tags.put(key, keep);
-            }
-        }
+    }
+
+    private static boolean seatConflict(String shape, String name) {
+        return (NO_BACK.contains(shape) && Set.of("椅背升降","靠背后仰","后仰悬停","腰靠随动","头枕调节").contains(name))
+            || (shape.equals("全软包") && name.equals("无软包"));
     }
 
     private String conflictName(String dim, String category, String value) {

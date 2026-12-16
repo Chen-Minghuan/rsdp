@@ -177,9 +177,16 @@ POST   /api/v1/products/manual-entry
 GET    /api/v1/tasks/{taskId}
        # 查询异步任务状态（前端轮询用）
        # Response: {
-       #   taskId, taskType, status: "pending"|"processing"|"done"|"failed",
+       #   taskId, taskType, status: "pending"|"processing"|"done"|"partial_success"|"failed",
        #   progress: 0..100,
-       #   result: { aiLabels }  // status=done 时
+       #   result: { aiLabels }  // 商品识别完成或部分成功时可用，结果缺失时为 {}
+       #     sixDimTags 为任务结束时的主档快照。sixDimSuggestions 为可选的本次模型建议，
+       #     经过字典归一及冲突筛选，不因主档受保护而替换成主档值，不会额外调用模型。
+       #     sixDimCertainty（可选）按 A–F 表示本次 sixDimSuggestions 的依据，不代表人工确认或正确率。
+       #     clear 表示模型能明确辨认，inferred 表示推测、采用备选、滤掉冲突或缺少逐维自评，
+       #     unknown 表示无依据或没有通过校验的候选。旧任务缺少此字段时不从整图 confidence 补推。
+       #     备选仅在本维主选均不可用时参与筛选，不作为附加的共存特征。原始备选不在任务接口返回。
+       #     旧任务可能缺少建议，此时界面仅展示任务记录，不允许一键采用。
        #   errorMessage: ""       // status=failed 时
        #   createdAt, completedAt
        # }
