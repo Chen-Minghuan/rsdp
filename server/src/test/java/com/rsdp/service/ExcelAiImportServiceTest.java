@@ -204,6 +204,7 @@ class ExcelAiImportServiceTest {
 
     @BeforeEach
     void setUp() {
+        lenient().when(dictService.listByType("grade")).thenReturn(List.of(createDict("grade", "ST", "职员级")));
         lenient().when(excelImportRowService.initRow(anyString(), anyInt(), anyString(), anyMap(), any()))
             .thenAnswer(inv -> System.nanoTime());
         lenient().when(rspuCodeService.assignCode(anyString(), anyString(), anyString()))
@@ -4310,6 +4311,19 @@ class ExcelAiImportServiceTest {
         assertEquals(3, result.getFailures().size(), "批次级问题+行级问题+去重后的行级失败");
         assertTrue(result.getFailures().stream().anyMatch(f -> f.getReason().contains("工厂主等级")),
             "行级报价问题必须保留在失败明细里");
+    }
+
+    @Test
+    void officePositioningAcceptsGradeNamesAndCodesOnlyForOfficeFurniture() {
+        var row = new com.rsdp.dto.excel.ProductImportRow();
+        var dicts = Map.of("style", List.of(createDict("style", "MC", "中古风")),
+            "grade", List.of(createDict("grade", "ST", "职员级")));
+        row.setCategoryCode("OF");
+        assertEquals("ST", ExcelAiImportService.matchPositioning(row, "职员级", dicts));
+        assertEquals("ST", ExcelAiImportService.matchPositioning(row, "st", dicts));
+        assertEquals("MC", ExcelAiImportService.matchPositioning(row, "中古风", dicts));
+        row.setCategoryCode("FS");
+        assertNull(ExcelAiImportService.matchPositioning(row, "ST", dicts));
     }
 
     @org.junit.jupiter.api.Test

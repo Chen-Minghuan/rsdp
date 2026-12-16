@@ -19,6 +19,7 @@ import type { UploadFileInfo, FormRules } from 'naive-ui'
 import SixDimFields from '@/components/product/SixDimFields.vue'
 import { manualEntry } from '@/api/product'
 import { listDicts } from '@/api/dict'
+import { useEntryPositioning } from '@/composables/useEntryPositioning'
 import type { DictItem } from '@/types/dict'
 
 const router = useRouter()
@@ -34,7 +35,6 @@ const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const MAX_IMAGE_COUNT = 10
 
 const categoryOptions = ref<DictItem[]>([])
-const styleOptions = ref<DictItem[]>([])
 const sceneOptions = ref<DictItem[]>([])
 const materialOptions = ref<DictItem[]>([])
 const fabricOptions = ref<DictItem[]>([])
@@ -98,13 +98,15 @@ const rules: FormRules = {
 const formRef = ref<InstanceType<typeof NForm> | null>(null)
 
 const dictLoadError = ref(false)
+const { styleOptions, gradeOptions, positioningOptions } = useEntryPositioning(form)
 
 async function loadDicts() {
   dictLoadError.value = false
   try {
-    const [categories, styles, scenes, materials, fabrics, levels] = await Promise.all([
+    const [categories, styles, grades, scenes, materials, fabrics, levels] = await Promise.all([
       listDicts('category'),
       listDicts('style'),
+      listDicts('grade'),
       listDicts('scene'),
       listDicts('material'),
       listDicts('fabric'),
@@ -112,6 +114,7 @@ async function loadDicts() {
     ])
     categoryOptions.value = categories
     styleOptions.value = styles
+    gradeOptions.value = grades
     sceneOptions.value = scenes
     materialOptions.value = materials
     fabricOptions.value = fabrics
@@ -315,11 +318,11 @@ function viewCreatedProduct() {
           />
         </n-form-item>
 
-        <n-form-item label="风格定位" path="positioningLabel">
+        <n-form-item :label="form.categoryCode === 'OF' ? '职级/风格' : '风格定位'" path="positioningLabel">
           <n-select
             v-model:value="form.positioningLabel"
-            :options="styleOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
-            placeholder="请选择风格"
+            :options="positioningOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
+            :placeholder="form.categoryCode === 'OF' ? '请选择职级或风格' : '请选择风格'"
             clearable
           />
         </n-form-item>

@@ -4248,6 +4248,7 @@ public class ExcelAiImportService {
         Map<String, List<CategoryDict>> cache = new HashMap<>();
         cache.put("category", safeList(dictService.listByType("category")));
         cache.put("style", safeList(dictService.listByType("style")));
+        cache.put("grade", safeList(dictService.listByType("grade")));
         cache.put("scene", safeList(dictService.listByType("scene")));
         cache.put("material", safeList(dictService.listByType("material")));
         cache.put("size", safeList(dictService.listByType("size")));
@@ -6400,6 +6401,15 @@ public class ExcelAiImportService {
         return rowIndexes.size() > limit ? joined + " 等" : joined;
     }
 
+    // 办公职级与普通风格都可作为定位。仅风格能进入 rspu_style。
+    static String matchPositioning(ProductImportRow row, String value, Map<String, List<CategoryDict>> dictCache) {
+        String style = DictNormalizes.normalizeOrNull(value, dictCache.getOrDefault("style", List.of()));
+        if (style != null || !"OF".equalsIgnoreCase(row.getCategoryCode())) {
+            return style;
+        }
+        return DictNormalizes.normalizeOrNull(value, dictCache.getOrDefault("grade", List.of()));
+    }
+
     /**
      * 行级风格容错归一（2026-11-04）：逐个风格值做字典归一，
      * 全部可识别则原样保留；部分可识别则保留可识别值并记行级问题；
@@ -6418,8 +6428,7 @@ public class ExcelAiImportService {
         List<String> valid = new ArrayList<>();
         List<String> unresolved = new ArrayList<>();
         for (String styleName : splitCsv(row.getPositioningLabel())) {
-            String styleCode = normalizeDictCode(styleName, dictCache.get("style"));
-            if (isValidDictCode(styleCode, dictCache.get("style"))) {
+            if (matchPositioning(row, styleName, dictCache) != null) {
                 valid.add(styleName.trim());
             } else {
                 unresolved.add(styleName.trim());
@@ -6445,10 +6454,9 @@ public class ExcelAiImportService {
         }
 
         if (StringUtils.hasText(row.getPositioningLabel())) {
-            // 多风格：每个值都必须是合法字典风格
+            // 逐项检查风格或办公职级。
             for (String styleName : splitCsv(row.getPositioningLabel())) {
-                String styleCode = normalizeDictCode(styleName, dictCache.get("style"));
-                if (!isValidDictCode(styleCode, dictCache.get("style"))) {
+                if (matchPositioning(row, styleName, dictCache) == null) {
                     return "定位标签不存在: " + styleName;
                 }
             }
@@ -6777,7 +6785,7 @@ public class ExcelAiImportService {
         boolean styleMissing = !StringUtils.hasText(primaryStyleName);
         rspu.setPositioningLabel(styleMissing
             ? "待识别"
-            : normalizeDictCode(primaryStyleName, dictCache.get("style")));
+            : matchPositioning(row, primaryStyleName, dictCache));
         rspu.setColorPrimaryName(trim(row.getColorPrimaryName()));
         rspu.setMaterialTags(toJson(splitCsv(row.getMaterialTags())));
         rspu.setSceneTags(toJson(splitCsv(row.getSceneTags())));
@@ -6824,9 +6832,6 @@ public class ExcelAiImportService {
         // 不 try/catch BusinessException：REQUIRED 事务内的 RuntimeException 会把外层事务
         // 标记为 rollback-only，导致 commit 时 UnexpectedRollbackException。
         String positioningLabel = rspu.getPositioningLabel();
-        if (!isValidDictCode(positioningLabel, dictCache.get("style")) && !styleMissing) {
-            rowIssues.add("风格/职级码未识别，业务编码风格段使用 TBD: " + positioningLabel);
-        }
         rspuCodeService.assignCode(rspuId, rspu.getCategoryCode(), positioningLabel);
 
         return rspuId;
@@ -7516,7 +7521,7 @@ public class ExcelAiImportService {
         }
         String primaryStyleName = splitCsv(row.getPositioningLabel()).stream().findFirst().orElse(null);
         if (StringUtils.hasText(primaryStyleName) && !preserved.contains("/positioningLabel")) {
-            rspu.setPositioningLabel(normalizeDictCode(primaryStyleName, dictCache.get("style")));
+            rspu.setPositioningLabel(matchPositioning(row, primaryStyleName, dictCache));
         }
         if (StringUtils.hasText(row.getColorPrimaryName()) && !preserved.contains("/colorPrimaryName")) {
             rspu.setColorPrimaryName(trim(row.getColorPrimaryName()));
@@ -7588,7 +7593,7 @@ public class ExcelAiImportService {
         // categoryCode / categoryPath 不补不改：分类属共享主数据，非平台身份无权变更
         String primaryStyleName = splitCsv(row.getPositioningLabel()).stream().findFirst().orElse(null);
         if (!StringUtils.hasText(rspu.getPositioningLabel()) && StringUtils.hasText(primaryStyleName)) {
-            rspu.setPositioningLabel(normalizeDictCode(primaryStyleName, dictCache.get("style")));
+            rspu.setPositioningLabel(matchPositioning(row, primaryStyleName, dictCache));
         }
         if (!StringUtils.hasText(rspu.getColorPrimaryName()) && StringUtils.hasText(row.getColorPrimaryName())) {
             rspu.setColorPrimaryName(trim(row.getColorPrimaryName()));
@@ -7825,7 +7830,7 @@ public class ExcelAiImportService {
         java.util.Set<String> seenStyleCodes = new java.util.HashSet<>();
         boolean firstStyle = true;
         for (String styleName : styleNames) {
-            String styleCode = normalizeDictCode(styleName, dictCache.get("style"));
+            String styleCode = DictNormalizes.normalizeOrNull(styleName, dictCache.get("style"));
             if (styleCode == null || !seenStyleCodes.add(styleCode)) {
                 continue;
             }

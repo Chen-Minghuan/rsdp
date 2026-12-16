@@ -333,6 +333,23 @@ const colorOptions = ref<DictItem[]>([])
 const materialOptions = ref<DictItem[]>([])
 const fabricOptions = ref<DictItem[]>([])
 const styleOptions = ref<DictItem[]>([])
+const gradeOptions = ref<DictItem[]>([])
+const currentGrade = computed(() => {
+  const rspu = detail.value?.rspu
+  return rspu?.categoryCode === 'OF'
+    ? gradeOptions.value.find(item => item.dictCode === rspu.positioningLabel)
+    : undefined
+})
+const positioningOptions = computed(() => currentGrade.value
+  ? [currentGrade.value, ...styleOptions.value]
+  : styleOptions.value)
+// 详情接口在没有风格关联时会用主档定位兜底，此时职级不应成为多选风格。
+const originalStyles = computed(() => {
+  const codes = detail.value?.styleCodes
+  const label = detail.value?.rspu.positioningLabel
+  const values = codes?.length ? codes : (label ? [label] : [])
+  return values.filter(code => code !== currentGrade.value?.dictCode)
+})
 const sceneOptions = ref<DictItem[]>([])
 
 const productLevelOptions = ref<DictItem[]>([])
@@ -392,7 +409,7 @@ const pageTitle = computed(() => {
 })
 
 function resolveStyleName(code: string) {
-  return styleOptions.value.find(s => s.dictCode === code)?.dictName || code
+  return positioningOptions.value.find(s => s.dictCode === code)?.dictName || code
 }
 
 /** 副标题：品类路径 · 主风格 · 创建时间。 */
@@ -544,7 +561,7 @@ async function loadFactories() {
 
 async function loadDicts() {
   try {
-    const [quoteConfidence, sizes, colors, materials, fabrics, styles, scenes, levels] =
+    const [quoteConfidence, sizes, colors, materials, fabrics, styles, grades, scenes, levels] =
       await Promise.all([
         listDicts('quote_confidence', { signal }),
         listDicts('size', { signal }),
@@ -552,6 +569,7 @@ async function loadDicts() {
         listDicts('material', { signal }),
         listDicts('fabric', { signal }),
         listDicts('style', { signal }),
+        listDicts('grade', { signal }),
         listDicts('scene', { signal }),
         listDicts('factory_level', { signal })
       ])
@@ -561,6 +579,7 @@ async function loadDicts() {
     materialOptions.value = materials
     fabricOptions.value = fabrics
     styleOptions.value = styles
+    gradeOptions.value = grades
     sceneOptions.value = scenes
     productLevelOptions.value = levels
   } catch (e) {
@@ -672,9 +691,7 @@ function openEditModal() {
     productName: r.productName,
     description: r.description,
     positioningLabel: r.positioningLabel,
-    styleCodes: detail.value.styleCodes?.length
-      ? [...detail.value.styleCodes]
-      : (r.positioningLabel ? [r.positioningLabel] : []),
+    styleCodes: [...originalStyles.value],
     colorPrimaryName: r.colorPrimaryName,
     colorPrimaryHsv: Array.isArray(r.colorPrimaryHsv) ? [...r.colorPrimaryHsv] : [],
     materialTags: Array.isArray(r.materialTags) ? [...r.materialTags] : [],
@@ -692,7 +709,9 @@ function openEditModal() {
 }
 
 async function handleUpdateProduct() {
-  if (!editForm.value.styleCodes || editForm.value.styleCodes.length === 0) {
+  const styles = editForm.value.styleCodes ?? []
+  const preserveGrade = currentGrade.value && JSON.stringify(styles) === JSON.stringify(originalStyles.value)
+  if (!styles.length && !preserveGrade) {
     errorMessage.value = '请选择风格/定位标签'
     return
   }
@@ -712,11 +731,12 @@ async function handleUpdateProduct() {
     return
   }
 
+  // 职级只保存在主档。编辑其他字段时不把原职级发到风格关联表。
   const request: ProductUpdateRequest = {
     productName: editForm.value.productName,
     description: editForm.value.description,
-    positioningLabel: editForm.value.styleCodes[0],
-    styleCodes: editForm.value.styleCodes,
+    positioningLabel: preserveGrade ? undefined : styles[0],
+    styleCodes: preserveGrade ? undefined : styles,
     colorPrimaryName: editForm.value.colorPrimaryName,
     colorPrimaryHsv: editForm.value.colorPrimaryHsv,
     materialTags: editForm.value.materialTags,
@@ -1119,7 +1139,7 @@ onBeforeRouteUpdate((to, from) => {
             <aside class="detail-side">
               <ProductSidePanel
                 :detail="detail"
-                :style-options="styleOptions"
+                :style-options="positioningOptions"
                 :material-options="materialOptions"
                 :fabric-options="fabricOptions"
                 :scene-options="sceneOptions"
@@ -1587,13 +1607,14 @@ onBeforeRouteUpdate((to, from) => {
             :autosize="{ minRows: 3, maxRows: 8 }"
           />
         </n-form-item>
-        <n-form-item label="风格/定位" required>
+        <n-form-item label="风格/定位" :required="!currentGrade">
           <n-select
             v-model:value="editForm.styleCodes"
             :options="styleOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
-            placeholder="选择风格（可多选，第一个为主风格）"
+            :placeholder="currentGrade ? '保留职级 · ' + currentGrade.dictName : '选择风格（可多选，第一个为主风格）'"
             multiple
           />
+          <template v-if="currentGrade" #feedback>变更风格会以首选风格替换当前职级（{{ currentGrade.dictName }}），已发编码保留。</template>
         </n-form-item>
         <n-form-item label="主色名">
           <n-input v-model:value="editForm.colorPrimaryName" placeholder="如：原木色" />
