@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="558" viewBox="0 0 1120 558" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" stroke-linejoin="round" stroke-linecap="round">
+<title>一个母版可供多款商品复用</title>
+<rect x="1" y="1" width="1118" height="556" rx="18" fill="#FBFDFE" stroke="#C7D6DF" />
+<rect x="30" y="26" width="52" height="37" rx="8" fill="#15344A" stroke="none" />
+<text x="56" y="52" font-size="21" fill="white" font-weight="700" text-anchor="middle" >01</text>
+<text x="99" y="54" font-size="26" fill="#15344A" font-weight="700" text-anchor="start" >一个母版可供多款商品复用</text>
+<text x="1086" y="51" font-size="17" fill="#476378" font-weight="400" text-anchor="end" >关系示意  /  仅展开款式 A</text>
+<path d="M30 85H1090" stroke="#C7D6DF" stroke-width="1" fill="none" />
+<text x="145" y="127" font-size="20" fill="#476378" font-weight="700" text-anchor="middle" >01   母版库</text>
+<text x="415" y="127" font-size="20" fill="#476378" font-weight="700" text-anchor="middle" >02   款式  RSPU</text>
+<text x="688" y="127" font-size="20" fill="#476378" font-weight="700" text-anchor="middle" >03   变体  Variant</text>
+<text x="962" y="127" font-size="20" fill="#476378" font-weight="700" text-anchor="middle" >04   供应  RSKU</text>
+<rect x="32" y="163" width="226" height="90" rx="12" fill="#E6F1FB" stroke="#245D99" stroke-width="1.5"/>
+<text x="145" y="197" font-size="21" fill="#245D99" font-weight="700" text-anchor="middle" >直排沙发母版</text>
+<text x="145" y="228" font-size="18" fill="#15344A" font-weight="400" text-anchor="middle" >外轮廓与部件规则</text>
+<g transform="translate(260 208) ">
+<path d="M0 0H41" stroke="#476378" stroke-width="2.5" fill="none" />
+<path d="M33 -6L44 0l-11 6Z" stroke="#476378" stroke-width="1" fill="#476378" />
+</g>
+<rect x="307" y="163" width="216" height="90" rx="12" fill="#E6F1FB" stroke="#245D99" stroke-width="1.5"/>
+<text x="415" y="197" font-size="21" fill="#245D99" font-weight="700" text-anchor="middle" >款式 A</text>
+<text x="415" y="228" font-size="18" fill="#15344A" font-weight="400" text-anchor="middle" >默认母版与版本</text>
+<path d="M259 226H280V335H299" stroke="#476378" stroke-width="2.5" fill="none" />
+<g transform="translate(283 335) ">
+<path d="M0 0H18" stroke="#476378" stroke-width="2.5" fill="none" />
+<path d="M10 -6L21 0l-11 6Z" stroke="#476378" stroke-width="1" fill="#476378" />
+</g>
+<rect x="307" y="290" width="216" height="90" rx="12" fill="#F1F6F9" stroke="#476378" stroke-width="1.5"/>
+<text x="415" y="324" font-size="21" fill="#476378" font-weight="700" text-anchor="middle" >款式 B</text>
+<text x="415" y="355" font-size="18" fill="#15344A" font-weight="400" text-anchor="middle" >也可复用同一母版</text>
+<path d="M525 208H548V335H562" stroke="#476378" stroke-width="2.5" fill="none" />
+<g transform="translate(548 208) ">
+<path d="M0 0H22" stroke="#476378" stroke-width="2.5" fill="none" />
+<path d="M14 -6L25 0l-11 6Z" stroke="#476378" stroke-width="1" fill="#476378" />
+</g>
+<g transform="translate(548 335) ">
+<path d="M0 0H22" stroke="#476378" stroke-width="2.5" fill="none" />
+<path d="M14 -6L25 0l-11 6Z" stroke="#476378" stroke-width="1" fill="#476378" />
+</g>
+<rect x="576" y="163" width="224" height="90" rx="12" fill="#E1F4EF" stroke="#00756C" stroke-width="1.5"/>
+<text x="688" y="197" font-size="21" fill="#00756C" font-weight="700" text-anchor="middle" >规格 A1</text>
+<text x="688" y="228" font-size="18" fill="#15344A" font-weight="400" text-anchor="middle" >850 × 850 mm</text>
+<rect x="576" y="290" width="224" height="90" rx="12" fill="#E1F4EF" stroke="#00756C" stroke-width="1.5"/>
+<text x="688" y="324" font-size="21" fill="#00756C" font-weight="700" text-anchor="middle" >规格 A2</text>
+<text x="688" y="355" font-size="18" fill="#15344A" font-weight="400" text-anchor="middle" >1880 × 850 mm</text>
+<g transform="translate(802 208) ">
+<path d="M0 0H39" stroke="#476378" stroke-width="2.5" fill="none" />
+<path d="M31 -6L42 0l-11 6Z" stroke="#476378" stroke-width="1" fill="#476378" />
+</g>
+<g transform="translate(802 335) ">
+<path d="M0 0H39" stroke="#476378" stroke-width="2.5" fill="none" />
+<path d="M31 -6L42 0l-11 6Z" stroke="#476378" stroke-width="1" fill="#476378" />
+</g>
+<rect x="848" y="163" width="240" height="90" rx="12" fill="#FFF1E3" stroke="#AC4D22" stroke-width="1.5"/>
+<text x="968" y="197" font-size="21" fill="#AC4D22" font-weight="700" text-anchor="middle" >工厂甲 / 工厂乙</text>
+<text x="968" y="228" font-size="18" fill="#15344A" font-weight="400" text-anchor="middle" >同一规格，共用图形</text>
+<rect x="848" y="290" width="240" height="90" rx="12" fill="#FFF1E3" stroke="#AC4D22" stroke-width="1.5"/>
+<text x="968" y="324" font-size="21" fill="#AC4D22" font-weight="700" text-anchor="middle" >工厂甲</text>
+<text x="968" y="355" font-size="18" fill="#15344A" font-weight="400" text-anchor="middle" >关联规格 A2</text>
+<g transform="translate(688 383) rotate(90)">
+<path d="M0 0H44" stroke="#00756C" stroke-width="2.5" fill="none" />
+<path d="M36 -6L47 0l-11 6Z" stroke="#00756C" stroke-width="1" fill="#00756C" />
+</g>
+<text x="711" y="411" font-size="16" fill="#00756C" font-weight="500" text-anchor="start" >确定轮廓与尺寸</text>
+<rect x="32" y="435" width="1056" height="95" rx="10" fill="#15344A" stroke="none" />
+<text x="60" y="476" font-size="23" fill="white" font-weight="700" text-anchor="start" >布局实例</text>
+<text x="60" y="506" font-size="17" fill="#BDDAE6" font-weight="400" text-anchor="start" >房间中的一次摆放</text>
+<path d="M273 454V512" stroke="#648193" stroke-width="1" fill="none" />
+<text x="300" y="475" font-size="21" fill="white" font-weight="600" text-anchor="start" >选定规格 A2  ＋  母版版本  ＋  位置  ＋  旋转角度</text>
+<text x="300" y="506" font-size="18" fill="#DAEAF0" font-weight="400" text-anchor="start" >供应商可后选。几何条件一致时切换报价，保留原位置、朝向和图形。</text>
+</svg>

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="571" viewBox="0 0 1120 571" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" stroke-linejoin="round" stroke-linecap="round">
+<title>SP-B-406  同一款式，两种占地</title>
+<rect x="1" y="1" width="1118" height="569" rx="18" fill="#FBFDFE" stroke="#C7D6DF" />
+<rect x="30" y="26" width="52" height="37" rx="8" fill="#15344A" stroke="none" />
+<text x="56" y="52" font-size="21" fill="white" font-weight="700" text-anchor="middle" >02</text>
+<text x="99" y="54" font-size="26" fill="#15344A" font-weight="700" text-anchor="start" >SP-B-406  同一款式，两种占地</text>
+<text x="1086" y="51" font-size="17" fill="#476378" font-weight="400" text-anchor="end" >外廓按实际宽深绘制  /  mm</text>
+<path d="M30 85H1090" stroke="#C7D6DF" stroke-width="1" fill="none" />
+<text x="243" y="134" font-size="21" fill="#00756C" font-weight="700" text-anchor="middle" >规格 A1  ·  窄款</text>
+<text x="767" y="134" font-size="21" fill="#00756C" font-weight="700" text-anchor="middle" >规格 A2  ·  宽款</text>
+<path d="M432 112V457" stroke="#C7D6DF" stroke-width="1.5" fill="none" stroke-dasharray="4 7"/>
+<g transform="translate(136.75 195) ">
+<path d="M0 -6v14 M0 0H212.5 M212.5 -6v14 M-4 4l8 -8 M208.5 4l8 -8" stroke="#476378" stroke-width="1.5" fill="none" />
+<text x="106.25" y="-10" font-size="19" fill="#15344A" font-weight="600" text-anchor="middle" >850</text>
+</g>
+<g transform="translate(116.75 425) rotate(-90)">
+<g transform="translate(0 0) ">
+<path d="M0 -6v14 M0 0H212.5 M212.5 -6v14 M-4 4l8 -8 M208.5 4l8 -8" stroke="#476378" stroke-width="1.5" fill="none" />
+<text x="106.25" y="-10" font-size="19" fill="#15344A" font-weight="600" text-anchor="middle" >850</text>
+</g>
+</g>
+<g transform="translate(136.75 212.5) ">
+<rect x="0" y="0" width="212.5" height="212.5" rx="12" fill="#CEEAE6" stroke="#15344A" stroke-width="3"/>
+<rect x="13" y="7" width="186.5" height="40" rx="10" fill="#86C8C0" stroke="#15344A" stroke-width="2"/>
+<rect x="31" y="50" width="150.5" height="155.5" rx="7" fill="#E5F6F2" stroke="#00756C" stroke-width="1.5"/>
+<path d="M0 39Q0 30 8 33L28 48V203.5q0 9 -9 9H12Q0 212.5 0 200.5Z" stroke="#15344A" stroke-width="2" fill="#AEDBD3" />
+<g transform="translate(212.5 0) scale(-1 1)">
+<path d="M0 39Q0 30 8 33L28 48V203.5q0 9 -9 9H12Q0 212.5 0 200.5Z" stroke="#15344A" stroke-width="2" fill="#AEDBD3" />
+</g>
+</g>
+<text x="243" y="464" font-size="19" fill="#15344A" font-weight="600" text-anchor="middle" >外接矩形  0.7225 m²</text>
+<g transform="translate(532 195) ">
+<path d="M0 -6v14 M0 0H470 M470 -6v14 M-4 4l8 -8 M466 4l8 -8" stroke="#476378" stroke-width="1.5" fill="none" />
+<text x="235" y="-10" font-size="19" fill="#15344A" font-weight="600" text-anchor="middle" >1880</text>
+</g>
+<g transform="translate(512 425) rotate(-90)">
+<g transform="translate(0 0) ">
+<path d="M0 -6v14 M0 0H212.5 M212.5 -6v14 M-4 4l8 -8 M208.5 4l8 -8" stroke="#476378" stroke-width="1.5" fill="none" />
+<text x="106.25" y="-10" font-size="19" fill="#15344A" font-weight="600" text-anchor="middle" >850</text>
+</g>
+</g>
+<g transform="translate(532 212.5) ">
+<rect x="0" y="0" width="470" height="212.5" rx="12" fill="#CEEAE6" stroke="#15344A" stroke-width="3"/>
+<rect x="13" y="7" width="444" height="40" rx="10" fill="#86C8C0" stroke="#15344A" stroke-width="2"/>
+<rect x="31" y="50" width="408" height="155.5" rx="7" fill="#E5F6F2" stroke="#00756C" stroke-width="1.5"/>
+<path d="M0 39Q0 30 8 33L28 48V203.5q0 9 -9 9H12Q0 212.5 0 200.5Z" stroke="#15344A" stroke-width="2" fill="#AEDBD3" />
+<g transform="translate(470 0) scale(-1 1)">
+<path d="M0 39Q0 30 8 33L28 48V203.5q0 9 -9 9H12Q0 212.5 0 200.5Z" stroke="#15344A" stroke-width="2" fill="#AEDBD3" />
+</g>
+</g>
+<text x="767" y="464" font-size="19" fill="#15344A" font-weight="600" text-anchor="middle" >外接矩形  1.5980 m²</text>
+<rect x="31" y="493" width="1058" height="53" rx="10" fill="#F1F6F9" stroke="none" />
+<text x="560" y="527" font-size="18" fill="#476378" font-weight="400" text-anchor="middle" >比例一致  ·  靠背在上方  ·  两款均高 740 mm  ·  扶手及靠背形状为示意，未推断坐垫数量</text>
+</svg>

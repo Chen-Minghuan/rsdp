@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="618" viewBox="0 0 1120 618" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" stroke-linejoin="round" stroke-linecap="round">
+<title>左右镜像会改变可用空间</title>
+<rect x="1" y="1" width="1118" height="616" rx="18" fill="#FBFDFE" stroke="#C7D6DF" />
+<rect x="30" y="26" width="52" height="37" rx="8" fill="#15344A" stroke="none" />
+<text x="56" y="52" font-size="21" fill="white" font-weight="700" text-anchor="middle" >03</text>
+<text x="99" y="54" font-size="26" fill="#15344A" font-weight="700" text-anchor="start" >左右镜像会改变可用空间</text>
+<text x="1086" y="51" font-size="17" fill="#476378" font-weight="400" text-anchor="end" >同一视角  /  同一立柱位置  /  mm</text>
+<path d="M30 85H1090" stroke="#C7D6DF" stroke-width="1" fill="none" />
+<g transform="translate(75 207) ">
+<text x="210" y="-76" font-size="21" fill="#00756C" font-weight="700" text-anchor="middle" >左贵妃  ·  避开障碍物</text>
+<g transform="translate(0 -18) ">
+<path d="M0 -6v14 M0 0H420 M420 -6v14 M-4 4l8 -8 M416 4l8 -8" stroke="#476378" stroke-width="1.5" fill="none" />
+<text x="210" y="-10" font-size="19" fill="#15344A" font-weight="600" text-anchor="middle" >2800</text>
+</g>
+<g transform="translate(-22 247.5) rotate(-90)">
+<g transform="translate(0 0) ">
+<path d="M0 -6v14 M0 0H247.5 M247.5 -6v14 M-4 4l8 -8 M243.5 4l8 -8" stroke="#476378" stroke-width="1.5" fill="none" />
+<text x="123.75" y="-10" font-size="19" fill="#15344A" font-weight="600" text-anchor="middle" >1650</text>
+</g>
+</g>
+<rect x="0" y="0" width="420" height="247.5" rx="0" fill="none" stroke="#93A8B3" stroke-width="1.5" stroke-dasharray="6 6"/>
+<g transform="translate(0 0) ">
+<path d="M0 0H420V135H135V247.5H0Z" stroke="#15344A" stroke-width="3" fill="#D9F2EC" />
+<rect x="5" y="5" width="410" height="33" rx="6" fill="#94CCC4" stroke="#15344A" stroke-width="1.6"/>
+<rect x="5" y="41" width="23" height="89" rx="4" fill="#94CCC4" stroke="#15344A" />
+<rect x="392" y="41" width="23" height="89" rx="4" fill="#94CCC4" stroke="#15344A" />
+<path d="M135 41V135M260 41V133" stroke="#00756C" stroke-width="1.6" fill="none" />
+<rect x="5" y="138" width="125" height="104" rx="5" fill="#C0E6DF" stroke="#00756C" />
+</g>
+<rect x="318" y="163" width="88" height="69" rx="3" fill="#E6EAF0" stroke="#476378" stroke-width="2"/>
+<text x="362" y="204" font-size="18" fill="#15344A" font-weight="700" text-anchor="middle" >立柱</text>
+<text x="65" y="203" font-size="18" fill="#00756C" font-weight="600" text-anchor="middle" >贵妃位</text>
+<g transform="translate(210 292) rotate(-90) ">
+<path d="M0 0H29" stroke="#00756C" stroke-width="2.5" fill="none" />
+<path d="M21 -6L32 0l-11 6Z" stroke="#00756C" stroke-width="1" fill="#00756C" />
+</g>
+<text x="210" y="319" font-size="17" fill="#476378" font-weight="400" text-anchor="middle" >观察者面向沙发</text>
+</g>
+<g transform="translate(623 207) ">
+<text x="210" y="-76" font-size="21" fill="#AC4D22" font-weight="700" text-anchor="middle" >右贵妃  ·  与障碍物重叠</text>
+<g transform="translate(0 -18) ">
+<path d="M0 -6v14 M0 0H420 M420 -6v14 M-4 4l8 -8 M416 4l8 -8" stroke="#476378" stroke-width="1.5" fill="none" />
+<text x="210" y="-10" font-size="19" fill="#15344A" font-weight="600" text-anchor="middle" >2800</text>
+</g>
+<g transform="translate(-22 247.5) rotate(-90)">
+<g transform="translate(0 0) ">
+<path d="M0 -6v14 M0 0H247.5 M247.5 -6v14 M-4 4l8 -8 M243.5 4l8 -8" stroke="#476378" stroke-width="1.5" fill="none" />
+<text x="123.75" y="-10" font-size="19" fill="#15344A" font-weight="600" text-anchor="middle" >1650</text>
+</g>
+</g>
+<rect x="0" y="0" width="420" height="247.5" rx="0" fill="none" stroke="#93A8B3" stroke-width="1.5" stroke-dasharray="6 6"/>
+<g transform="translate(420 0) scale(-1 1)">
+<path d="M0 0H420V135H135V247.5H0Z" stroke="#15344A" stroke-width="3" fill="#D9F2EC" />
+<rect x="5" y="5" width="410" height="33" rx="6" fill="#94CCC4" stroke="#15344A" stroke-width="1.6"/>
+<rect x="5" y="41" width="23" height="89" rx="4" fill="#94CCC4" stroke="#15344A" />
+<rect x="392" y="41" width="23" height="89" rx="4" fill="#94CCC4" stroke="#15344A" />
+<path d="M135 41V135M260 41V133" stroke="#00756C" stroke-width="1.6" fill="none" />
+<rect x="5" y="138" width="125" height="104" rx="5" fill="#C0E6DF" stroke="#00756C" />
+</g>
+<rect x="318" y="163" width="88" height="69" rx="3" fill="#FAD4BF" stroke="#AC4D22" stroke-width="2"/>
+<text x="362" y="204" font-size="18" fill="#AC4D22" font-weight="700" text-anchor="middle" >立柱</text>
+<text x="351" y="203" font-size="18" fill="#00756C" font-weight="600" text-anchor="middle" >
+</text>
+<g transform="translate(210 292) rotate(-90) ">
+<path d="M0 0H29" stroke="#00756C" stroke-width="2.5" fill="none" />
+<path d="M21 -6L32 0l-11 6Z" stroke="#00756C" stroke-width="1" fill="#00756C" />
+</g>
+<text x="210" y="319" font-size="17" fill="#476378" font-weight="400" text-anchor="middle" >观察者面向沙发</text>
+</g>
+<path d="M560 110V535" stroke="#C7D6DF" stroke-width="1.5" fill="none" />
+<rect x="32" y="548" width="1056" height="48" rx="10" fill="#F1F6F9" stroke="none" />
+<text x="560" y="579" font-size="18" fill="#476378" font-weight="400" text-anchor="middle" >假设场景  ·  两者外接矩形相同，只有知道贵妃位方向与实际轮廓，才能分辨是否碰柱。</text>
+</svg>
