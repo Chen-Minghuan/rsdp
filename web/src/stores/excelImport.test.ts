@@ -7,6 +7,23 @@ vi.mock('@/api/product', () => ({
   applyExcelAiCategoryRevision: vi.fn()
 }))
 
+it('成功行的复核提示不进入失败重试，保留同一行的真实问题及旧格式记录', () => {
+  setActivePinia(createPinia())
+  const store = useExcelImportStore()
+  const note = { rowIndex: 2, reason: '请核对屏片', reviewOnly: true }
+  const material = { rowIndex: 2, reason: '价格列无材质名，已使用默认材质 MT', reviewOnly: true }
+  const failure = { rowIndex: 3, reason: '未识别品类' }
+  store.importResult = {
+    batchId: 'b1', totalRows: 2, successCount: 1, failedCount: 1,
+    taskIds: [], rspuIds: ['p1'], failures: [note, material, failure]
+  }
+  expect(store.importReviewNotes).toEqual([note, material])
+  expect(store.importFailures).toEqual([failure])
+  const issue = { rowIndex: 2, reason: '图片过大' }
+  store.importResult.failures.push(issue)
+  expect(store.importFailures).toEqual([failure, issue])
+})
+
 describe('Excel 商品取消导入', () => {
   beforeEach(() => {
     setActivePinia(createPinia())

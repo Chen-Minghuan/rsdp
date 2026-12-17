@@ -176,6 +176,34 @@ class ExcelAiImportServiceTest {
     @Spy
     private ObjectMapper objectMapper = new ObjectMapper();
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"PD,A,双片折屏,C,无连接单片", "DK,C,无明显侧件,D,板式落地侧板"})
+    void reviewKeepsImportedTagsAndReportsTheConflictOnThatRow(
+            String category, String dim, String first, String otherDim, String second) throws Exception {
+        var service = new SixDimSelectionService(new DictResolverService(dictService, objectMapper), null, objectMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(excelAiImportService,"sixDimSelectionService",service);
+        var product = new com.rsdp.entity.RspuMaster();
+        product.setCategoryCode(category);
+        var tags = Map.of(dim, first, otherDim, second);
+        for (var term : tags.entrySet()) {
+            String type = "six_dim_" + term.getKey();
+            var item = createDict(type, category + "-" + term.getValue(), term.getValue());
+            item.setParentCode(category);
+            when(dictService.listByType(type)).thenReturn(List.of(item));
+        }
+        var row = new com.rsdp.dto.excel.ProductImportRow();
+        row.setSixDimTags(objectMapper.writeValueAsString(tags));
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(excelAiImportService, "applyImportedSixDim",
+            product, row, false);
+        org.assertj.core.api.Assertions.assertThat(product.getSixDimTags()).contains(category + "-" + first, category + "-" + second);
+        org.assertj.core.api.Assertions.assertThat(row.getSixDimWarning()).contains(first, second);
+        var note = new com.rsdp.dto.response.ExcelAiImportFailure(2, row.getSixDimWarning(), true);
+        var saved = objectMapper.writeValueAsString(note);
+        org.assertj.core.api.Assertions.assertThat(objectMapper.readValue(saved, note.getClass()).isReviewOnly()).isTrue();
+        var failure = new com.rsdp.dto.response.ExcelAiImportFailure(3, "失败");
+        org.assertj.core.api.Assertions.assertThat(objectMapper.writeValueAsString(failure)).doesNotContain("reviewOnly");
+    }
+
     @Test
     void excelTagsUseTheSameTypeScopeAndConflictRules() {
         var types = org.mockito.Mockito.mock(KnowledgeProductTypeService.class);
@@ -1138,6 +1166,9 @@ class ExcelAiImportServiceTest {
         assertNotNull(result);
         assertEquals(1, result.getSuccessCount());
 
+        assertTrue(result.getFailures().stream()
+            .anyMatch(f -> f.isReviewOnly() && f.getReason().contains("已使用默认材质 WO")),
+            "成功使用默认材质只提示复核，不应进入失败重试");
         // 默认材质名归一为 WO 并传到变体与 RSKU 创建请求
         ArgumentCaptor<com.rsdp.dto.request.RskuCreateRequest> rskuCaptor =
             ArgumentCaptor.forClass(com.rsdp.dto.request.RskuCreateRequest.class);
@@ -5583,8 +5614,7 @@ class ExcelAiImportServiceTest {
         verify(rskuService, times(1)).upsertRsku(rskuCaptor.capture());
         assertEquals("WO", rskuCaptor.getValue().getMaterialCode(), "价格列材质未识别时应回退行级材质码");
         assertTrue(result.getFailures().stream()
-                .anyMatch(f -> f.getReason() != null
-                    && f.getReason().contains("已回退行级材质 WO")),
+                .anyMatch(f -> f.isReviewOnly() && f.getReason().contains("已回退行级材质 WO")),
             "应记录材质回退行级问题: " + result.getFailures());
     }
 
@@ -6103,6 +6133,52 @@ class ExcelAiImportServiceTest {
     }
 
     // ==================== Excel 录入系统性方案（V18）新增测试 ====================
+
+    @Test
+    void previewMapping_shouldKeepFirstProductWithTypeAndSixDimCodes() throws IOException {
+        String tags = "{\"B\":[\"BS-低靠背\"],\"C\":[\"BS-无扶手\"]}";
+        assertFirstProduct("QA-001", tags, "800*600*700");
+    }
+
+    @Test
+    void previewMapping_shouldKeepFirstProductWithOnlyLetterCodes() throws IOException {
+        assertFirstProduct("NOVA", "", "");
+    }
+
+    private void assertFirstProduct(String model, String tags, String dimensions) throws IOException {
+        MockMultipartFile file;
+        try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
+             var out = new java.io.ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("Sheet1");
+            for (var values : List.of(
+                List.of("型号", "品名", "品类", "二级品类", "六维标签", "尺寸", "等级", "材质码"),
+                List.of(model, "QA BS", "BS", "BAR_CHAIR", tags, dimensions, "A", "MT"),
+                List.of("QA-002", "第二款", "BS", "BAR_CHAIR", tags, "800*600*700", "A", "MT"))) {
+                var row = sheet.createRow(sheet.getPhysicalNumberOfRows());
+                for (int col = 0; col < values.size(); col++) {
+                    row.createCell(col).setCellValue(values.get(col));
+                }
+            }
+            workbook.write(out);
+            file = new MockMultipartFile("file", "products.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", out.toByteArray());
+        }
+        when(visionService.chatText(anyString(), anyString()))
+            .thenReturn("{\"mapping\":{\"型号\":\"externalCode\",\"品类\":\"categoryCode\",\"六维标签\":\"sixDimTags\"}}");
+        when(storageService.store(any(), anyString(), anyLong(), anyString())).thenReturn("excel-imports/products.xlsx");
+        when(dictService.listByType("category")).thenReturn(List.of(createDict("category", "BS", "吧椅")));
+        when(dictAliasService.resolveAliases(eq("category"), any())).thenReturn(Map.of());
+        when(batchMapper.insert(any(ExcelImportBatch.class))).thenReturn(1);
+
+        try (var ignored = mockStatic(SecurityOperatorContext.class)) {
+            when(SecurityOperatorContext.currentUserId()).thenReturn("user-1");
+            var rows = excelAiImportService.previewMapping(file).getPreviewRows();
+            assertEquals(2, rows.size());
+            assertEquals("2", rows.getFirst().get("__rowIndex__"));
+            assertEquals(model, rows.getFirst().get("型号"));
+            if (!tags.isEmpty()) assertEquals(tags, rows.getFirst().get("六维标签"));
+        }
+    }
 
     @Test
     void previewMapping_shouldSkipTitleRowAndEnglishMirrorHeader() throws IOException {

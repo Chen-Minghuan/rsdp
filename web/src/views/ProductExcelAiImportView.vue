@@ -40,6 +40,8 @@ const {
   missingProductLevelRowCount,
   updateIfExists,
   importResult,
+  importFailures,
+  importReviewNotes,
   taskList,
   priceColumnRoles,
   unconfirmedPriceColumns,
@@ -609,7 +611,7 @@ const showOnlyUndetermined = ref(false)
 /** 失败重导：只看失败行过滤（行号来自上次导入失败明细） */
 const showOnlyFailed = ref(false)
 const failedRowIndexes = computed(() =>
-  (importResult.value?.failures ?? []).map(f => f.rowIndex).filter(n => n > 0)
+  importFailures.value.map(f => f.rowIndex).filter(n => n > 0)
 )
 
 /** 处理失败行：回数据清洗页并只看失败行；修正后重新导入时以更新模式提交
@@ -1191,16 +1193,24 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
         </div>
       </n-alert>
 
-      <n-collapse v-if="importResult.failures.length > 0" style="margin-top: 16px;">
+      <n-alert v-if="importReviewNotes.length" type="warning" style="margin-top: 16px;">
+        已导入商品中有 {{ importReviewNotes.length }} 条复核提示，请核对商品资料。这些提示不计入失败行。
+        <n-data-table
+          :columns="[{ title: '行号', key: 'rowIndex', width: 80 }, { title: '复核提示', key: 'reason' }]"
+          :data="importReviewNotes" size="small" :max-height="240"
+        />
+      </n-alert>
+
+      <n-collapse v-if="importFailures.length > 0" style="margin-top: 16px;">
         <n-collapse-item name="failures">
           <template #header>
             <span style="font-size: 13px;">
-              失败明细（{{ importResult.failures.length }} 条<template v-if="currentSheetName">，工作表「{{ currentSheetName }}」</template>，点击展开）
+              失败明细（{{ importFailures.length }} 条<template v-if="currentSheetName">，工作表「{{ currentSheetName }}」</template>，点击展开）
             </span>
           </template>
           <n-data-table
             :columns="failureColumns"
-            :data="importResult.failures"
+            :data="importFailures"
             size="small"
             :max-height="320"
           />

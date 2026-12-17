@@ -52,6 +52,8 @@ export const useExcelImportStore = defineStore('excelImport', () => {
   let pendingCategoryRevision: { batchId: string; completion: Promise<boolean> } | null = null
 
   const importResult = ref<ExcelAiImportResult | null>(null)
+  const importFailures = computed(() => (importResult.value?.failures ?? []).filter(item => !item.reviewOnly))
+  const importReviewNotes = computed(() => (importResult.value?.failures ?? []).filter(item => item.reviewOnly))
   const taskList = ref<TaskItem[]>([])
 
   const selectedPriceColumns = ref<string[]>([])
@@ -1174,6 +1176,8 @@ export const useExcelImportStore = defineStore('excelImport', () => {
     missingProductLevelRowCount,
     updateIfExists,
     importResult,
+    importFailures,
+    importReviewNotes,
     taskList,
     batchProgress,
     selectedPriceColumns,

@@ -54,6 +54,11 @@ public class ProductImportRow {
     @ExcelProperty("六维标签")
     private String sixDimTags;
 
+    /** 仅在本次导入校验时产生，不能从工作簿或外部请求传入。 */
+    @com.alibaba.excel.annotation.ExcelIgnore
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String sixDimWarning;
+
     @ExcelProperty("关键规格")
     private String keySpecs;
 

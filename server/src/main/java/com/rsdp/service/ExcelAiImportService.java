@@ -1312,6 +1312,9 @@ public class ExcelAiImportService {
                         }
                         excelImportRowService.markSuccess(importRowId, rowResult.rspuId, rowResult.variantId,
                             rowResult.rskuIds, rowResult.imageCount, rowResult.imageAssetIds, rowResult.taskId);
+                        for (String note : rowResult.reviewNotes) {
+                            failures.add(new ExcelAiImportFailure(displayRowIndex, note, true));
+                        }
                         // 成功计数（rspuIds）必须在 markSuccess 之后累加：
                         // 否则 markSuccess 失败时同一行同时计入成功与失败（冒烟实测曾出现 success=2/failed=2）
                         rspuIds.add(rowResult.rspuId);
@@ -4787,10 +4790,12 @@ public class ExcelAiImportService {
         imageHashes.addAll(storedProductImages.stream().map(StoredImage::contentHash).filter(StringUtils::hasText).toList());
         imageHashes.addAll(storedVariantImages.stream().map(StoredImage::contentHash).filter(StringUtils::hasText).toList());
 
+        List<String> reviewNotes = new ArrayList<>(variantRskuOutcome.materialNotes());
+        if (StringUtils.hasText(row.getSixDimWarning())) reviewNotes.add(row.getSixDimWarning());
         return RowResult.success(rspuId, variantId, variantRskuOutcome.rskuIds(), prep.imageCount(), imageAssetIds,
             taskId, groupKey, createdNewRspu, primaryObjectKey != null, rowIssues, imageHashes,
             variantRskuOutcome.variantCount(), variantRskuOutcome.quoteRejectedCount(),
-            variantRskuOutcome.quotePolicyNotes());
+            variantRskuOutcome.quotePolicyNotes(), List.copyOf(reviewNotes));
     }
 
     /**
@@ -6792,7 +6797,7 @@ public class ExcelAiImportService {
         if (StringUtils.hasText(row.getProductTypeCode())) {
             rspu.setProductTypeCode(productTypes.resolveImportCode(rspu.getCategoryCode(), row.getProductTypeCode()));
         }
-        rspu.setSixDimTags(normalizeImportedSixDim(rspu, row.getSixDimTags(), false));
+        applyImportedSixDim(rspu, row, false);
         rspu.setReferencePriceBand(StringUtils.hasText(row.getReferencePriceBand())
             ? row.getReferencePriceBand().trim().toLowerCase()
             : null);
@@ -7036,6 +7041,8 @@ public class ExcelAiImportService {
 
         String firstVariantId = null;
         List<String> rskuIds = new ArrayList<>();
+        // 材质回退仅需复核，报价失败仍走 rowIssues。多规格重复遇到同一提示时只显示一次。
+        var materialNotes = new java.util.LinkedHashSet<String>();
         // 本行涉及变体计数（P0-F AttemptItem 计数用）
         int variantCount = 0;
         // 多尺寸文字展开：尺寸/备注文字明确写了 ≥2 个规格时，按"尺寸 × 材质价格列"展开变体；
@@ -7097,18 +7104,18 @@ public class ExcelAiImportService {
                         importCache);
                     if (fallbackMaterialCode != null) {
                         materialCode = fallbackMaterialCode;
-                        rowIssues.add(StringUtils.hasText(materialName)
+                        materialNotes.add(StringUtils.hasText(materialName)
                             ? "价格列材质未识别: " + materialName.trim() + "，已回退行级材质 " + fallbackMaterialCode
                             : "价格列无材质名，已回退行级材质 " + fallbackMaterialCode);
                     } else if (defaultMaterialCode != null) {
                         // 行级材质也无法归一时回退请求级默认材质（对齐 defaultProductLevel 模式）
                         materialCode = defaultMaterialCode;
-                        rowIssues.add(StringUtils.hasText(materialName)
+                        materialNotes.add(StringUtils.hasText(materialName)
                             ? "价格列材质未识别: " + materialName.trim() + "，已使用默认材质 " + defaultMaterialCode
                             : "价格列无材质名，已使用默认材质 " + defaultMaterialCode);
                     } else if (StringUtils.hasText(materialName)) {
                         materialText = materialName.trim();
-                        rowIssues.add("材质码未识别: " + materialText + "，已按原文保留，待治理归一");
+                        materialNotes.add("材质码未识别: " + materialText + "，已按原文保留，待治理归一");
                         // 3.4：批次聚合采集（行事务内调用点，随行提交并入/回滚丢弃）
                         importCache.recordUnresolved("material", materialText, null, true);
                     }
@@ -7304,7 +7311,7 @@ public class ExcelAiImportService {
         }
 
         return new VariantRskuOutcome(firstVariantId, rskuIds, variantCount,
-            quoteRejectedCount, List.copyOf(quotePolicyNotes));
+            quoteRejectedCount, List.copyOf(quotePolicyNotes), List.copyOf(materialNotes));
     }
 
     /** 变体显示名：尺寸+材质组合（"1.8m-真皮"），缺一则用有的部分，均无则为"默认变体"。 */
@@ -7545,10 +7552,11 @@ public class ExcelAiImportService {
             }
         }
         if (importTags && rowCategoryCode.equalsIgnoreCase(rspu.getCategoryCode())) {
-            rspu.setSixDimTags(normalizeImportedSixDim(rspu, row.getSixDimTags(), assignedType));
+            applyImportedSixDim(rspu, row, assignedType);
         } else if (assignedType) {
             // Validate the retained tags under the new scope without rewriting a protected field.
             normalizeImportedSixDim(rspu, rspu.getSixDimTags(), true);
+            row.setSixDimWarning(sixDimSelectionService.reviewWarning(rspu));
         }
         if (StringUtils.hasText(row.getReferencePriceBand()) && !preserved.contains("/referencePriceBand")) {
             rspu.setReferencePriceBand(row.getReferencePriceBand().trim().toLowerCase());
@@ -7610,7 +7618,7 @@ public class ExcelAiImportService {
                     && !productTypes.resolveImportCode(rspu.getCategoryCode(), row.getProductTypeCode()).equals(rspu.getProductTypeCode())) {
                 throw new BusinessException("二级品类与已有商品不一致，请在商品管理中确认分类后再导入六维标签");
             }
-            rspu.setSixDimTags(normalizeImportedSixDim(rspu, row.getSixDimTags(), false));
+            applyImportedSixDim(rspu, row, false);
         }
         if (!StringUtils.hasText(rspu.getReferencePriceBand()) && StringUtils.hasText(row.getReferencePriceBand())) {
             rspu.setReferencePriceBand(row.getReferencePriceBand().trim().toLowerCase());
@@ -8164,6 +8172,13 @@ public class ExcelAiImportService {
         }
     }
 
+    private void applyImportedSixDim(RspuMaster rspu, ProductImportRow row, boolean typeChanged) {
+        rspu.setSixDimTags(normalizeImportedSixDim(rspu, row.getSixDimTags(), typeChanged));
+        if (StringUtils.hasText(rspu.getSixDimTags())) {
+            row.setSixDimWarning(sixDimSelectionService.reviewWarning(rspu));
+        }
+    }
+
     private String normalizeImportedSixDim(RspuMaster rspu, String raw, boolean typeChanged) {
         if (!StringUtils.hasText(raw)) return null;
         try {
@@ -8210,29 +8225,31 @@ public class ExcelAiImportService {
                               String taskId, boolean skipped, String skipReason,
                               String groupKey, boolean createdNewRspu, boolean primaryImageSaved,
                               List<String> issues, List<String> imageHashes,
-                              int variantCount, int quoteRejectedCount, List<String> quotePolicyNotes) {
+                              int variantCount, int quoteRejectedCount, List<String> quotePolicyNotes,
+                              List<String> reviewNotes) {
 
         static RowResult success(String rspuId, String variantId, List<String> rskuIds,
                                  Integer imageCount, List<String> imageAssetIds, String taskId,
                                  String groupKey, boolean createdNewRspu, boolean primaryImageSaved,
                                  List<String> issues, List<String> imageHashes) {
             return new RowResult(rspuId, variantId, rskuIds, imageCount, imageAssetIds, taskId, false, null,
-                groupKey, createdNewRspu, primaryImageSaved, issues, imageHashes, 0, 0, List.of());
+                groupKey, createdNewRspu, primaryImageSaved, issues, imageHashes, 0, 0, List.of(), List.of());
         }
 
         static RowResult success(String rspuId, String variantId, List<String> rskuIds,
                                  Integer imageCount, List<String> imageAssetIds, String taskId,
                                  String groupKey, boolean createdNewRspu, boolean primaryImageSaved,
                                  List<String> issues, List<String> imageHashes,
-                                 int variantCount, int quoteRejectedCount, List<String> quotePolicyNotes) {
+                                 int variantCount, int quoteRejectedCount, List<String> quotePolicyNotes,
+                                 List<String> reviewNotes) {
             return new RowResult(rspuId, variantId, rskuIds, imageCount, imageAssetIds, taskId, false, null,
                 groupKey, createdNewRspu, primaryImageSaved, issues, imageHashes,
-                variantCount, quoteRejectedCount, quotePolicyNotes);
+                variantCount, quoteRejectedCount, quotePolicyNotes, reviewNotes);
         }
 
         static RowResult skipped(String reason) {
             return new RowResult(null, null, null, 0, null, null, true, reason, null, false, false, null,
-                List.of(), 0, 0, List.of());
+                List.of(), 0, 0, List.of(), List.of());
         }
     }
 
@@ -8242,7 +8259,7 @@ public class ExcelAiImportService {
      */
     private record VariantRskuOutcome(String firstVariantId, List<String> rskuIds,
                                       int variantCount,
-                                      int quoteRejectedCount, List<String> quotePolicyNotes) {
+                                      int quoteRejectedCount, List<String> quotePolicyNotes, List<String> materialNotes) {
     }
 
     /**

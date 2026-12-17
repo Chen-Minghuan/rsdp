@@ -217,6 +217,33 @@ class ExcelHeaderNormalizerTest {
     }
 
     @Test
+    void englishMirrorRequiresColumnMeaningsNotOnlyAsciiAlignment() {
+        var header = Map.of(0, "型号", 1, "品类", 2, "风格", 3, "等级");
+        for (String model : List.of("A", "NOVA", "ITEM NO.", "CODE", "NOTE")) {
+            var product = Map.of(0, model, 1, "FS", 2, "MC", 3, "A");
+            assertFalse(ExcelHeaderNormalizer.looksLikeEnglishMirrorRow(product, header));
+            assertFalse(ExcelHeaderNormalizer.looksLikeHeaderRow(product));
+        }
+        assertFalse(ExcelHeaderNormalizer.looksLikeEnglishMirrorRow(Map.of(0, "CATEGORY", 1, "MODEL"), header));
+        assertTrue(ExcelHeaderNormalizer.looksLikeEnglishMirrorRow(Map.of(0, "Model", 1, "Category"), header));
+    }
+
+    @Test
+    void looksLikeEnglishMirrorRow_shouldKeepFirstProductWhenCodesAreTheMajority() {
+        var header = Map.of(0, "型号", 1, "品类", 2, "二级品类", 3, "等级", 4, "六维标签");
+        var row = new LinkedHashMap<>(Map.of(1, "BS", 2, "BAR_CHAIR", 3, "A"));
+        row.put(0, "QA-001");
+        assertFalse(ExcelHeaderNormalizer.looksLikeEnglishMirrorRow(row, header));
+        row.put(0, "CHAIR");
+        row.put(4, "{\"B\":[\"BS-低靠背\"]}");
+        assertFalse(ExcelHeaderNormalizer.looksLikeEnglishMirrorRow(row, header));
+        row.put(4, "低靠背");
+        assertFalse(ExcelHeaderNormalizer.looksLikeEnglishMirrorRow(row, header));
+        row.put(4, "{\"B\":[]}");
+        assertFalse(ExcelHeaderNormalizer.looksLikeEnglishMirrorRow(row, header));
+    }
+
+    @Test
     void looksLikeEnglishMirrorRow_shouldNotMisjudgeDataRowWithCodes() {
         // 回归：AI 导入测试数据首行（型号含数字、品类/风格为 ASCII 码）曾被误判为英文副表头，
         // 导致首行数据被跳过、501 行文件按 500 行放行。

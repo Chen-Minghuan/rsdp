@@ -641,6 +641,8 @@ export interface ExcelAiMappingRequest {
 export interface ExcelAiImportFailure {
   rowIndex: number
   reason: string
+  /** 成功行复核提示，排除在失败重试列表外。 */
+  reviewOnly?: boolean
 }
 
 /**

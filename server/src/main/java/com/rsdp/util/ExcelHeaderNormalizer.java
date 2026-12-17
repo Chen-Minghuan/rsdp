@@ -230,6 +230,7 @@ public final class ExcelHeaderNormalizer {
             if (containsDigit(trimmed)) {
                 return false;
             }
+            // 纯英文对照由带列语义的判断负责，NOVA、CODE 等型号不能触发中文父子合并。
             if (containsHeaderKeyword(trimmed)) {
                 hasHeaderKeyword = true;
             }
@@ -259,8 +260,8 @@ public final class ExcelHeaderNormalizer {
      * 不能与中文行做父子合并（避免拼出「类别-SORT」），也不能进数据区。
      * 区分数据行的关键约束：
      * - 候选行不能有中文字符；
-     * - 候选行不能包含阿拉伯数字（避免型号/编码/尺寸值被误判）；
-     * - 非空单元格应是字母或常见标点/空格构成的短表头词，且过半数列与中文表头位置对应。</p>
+     * - 候选行不能包含阿拉伯数字或以左花括号开头的单元格（型号、尺寸或六维 JSON）；
+     * - 至少两列且过半数非空列与中文表头含义对应。</p>
      *
      * @param row       候选英文副表头行
      * @param headerRow 已确认的中文表头行（用于列位置对齐校验）
@@ -271,23 +272,24 @@ public final class ExcelHeaderNormalizer {
             return false;
         }
         int nonEmpty = 0;
-        int asciiHeaderLike = 0;
-        int aligned = 0;
+        int matched = 0;
         for (Map.Entry<Integer, String> entry : row.entrySet()) {
             String value = entry.getValue();
             if (!StringUtils.hasText(value)) {
                 continue;
             }
             nonEmpty++;
-            if (isAsciiHeaderLike(value.trim())) {
-                asciiHeaderLike++;
+            // 品类、类型和等级等短码可能占多数，不能盖过型号、尺寸或六维 JSON 等数据证据。
+            String trimmed = value.trim();
+            if (containsDigit(trimmed) || containsChinese(trimmed) || trimmed.startsWith("{")) {
+                return false;
             }
-            if (headerRow != null && StringUtils.hasText(headerRow.get(entry.getKey()))) {
-                aligned++;
+            String column = headerRow == null ? null : headerRow.get(entry.getKey());
+            if (StringUtils.hasText(column) && matchesMirrorColumn(column, trimmed)) {
+                matched++;
             }
         }
-        // 英文副表头行：过半非空单元格符合表头词特征，且大部分列与中文表头列一一对应
-        return nonEmpty >= 2 && asciiHeaderLike * 2 > nonEmpty && aligned * 2 >= nonEmpty;
+        return matched >= 2 && matched * 2 > nonEmpty;
     }
 
     /**
@@ -319,39 +321,21 @@ public final class ExcelHeaderNormalizer {
         return hits;
     }
 
-    /**
-     * 判断单元格是否以 ASCII 字母为主：不含中文字符且至少含一个英文字母。
-     */
-    private static boolean isAsciiLetterDominated(String text) {
-        if (containsChinese(text)) {
-            return false;
-        }
-        for (char c : text.toCharArray()) {
-            if (c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z') {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * 判断文本是否像英文表头词：无中文、无数字、至少含一个字母。
-     *
-     * <p>用于英文对照副表头识别，避免型号、尺寸、URL 等数据行被误判为表头。</p>
-     */
-    private static boolean isAsciiHeaderLike(String text) {
-        if (!StringUtils.hasText(text) || containsChinese(text)) {
-            return false;
-        }
-        if (containsDigit(text)) {
-            return false;
-        }
-        for (char c : text.toCharArray()) {
-            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
-                return true;
-            }
-        }
-        return false;
+    // 仅用于中文表头下一行，不扩展数据区的重复表头过滤条件。
+    private static boolean matchesMirrorColumn(String column, String value) {
+        if (matchesEnglishHeader(column, value)) return true;
+        return switch (value.toLowerCase(Locale.ROOT).replace(".", "")) {
+            case "serial", "serial no", "no" -> column.contains("序号") || column.contains("编号");
+            case "sort", "category", "type" -> column.contains("类别") || column.contains("品类") || column.contains("类型");
+            case "model", "model no", "code", "item code" -> column.contains("型号") || column.contains("货号") || column.contains("编码");
+            case "name", "product name", "description" -> column.contains("品名") || column.contains("名称") || column.contains("描述");
+            case "style" -> column.contains("风格");
+            case "grade", "level" -> column.contains("等级");
+            case "material" -> column.contains("材质") || column.contains("材料");
+            case "qty", "quantity" -> column.contains("数量");
+            case "exw", "sales", "unit price" -> column.contains("价");
+            default -> false;
+        };
     }
 
     private static boolean containsChinese(String text) {
@@ -380,10 +364,9 @@ public final class ExcelHeaderNormalizer {
     }
 
     private static boolean containsHeaderKeyword(String text) {
-        String h = text.toLowerCase();
-        String[] keywords = {"布", "皮", "革", "级", "价格", "价", "规格", "尺寸", "材质", "颜色", "code", "no"};
+        String[] keywords = {"布", "皮", "革", "级", "价", "规格", "尺寸", "材质", "颜色"};
         for (String kw : keywords) {
-            if (h.contains(kw)) {
+            if (text.contains(kw)) {
                 return true;
             }
         }

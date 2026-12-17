@@ -21,4 +21,13 @@ public class ExcelAiImportFailure {
      * 失败原因。
      */
     private String reason;
+
+    /** 成功行的复核提示不参与失败重试。旧记录缺省为 false。 */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+    private boolean reviewOnly;
+
+    /** 保留原有导入问题的处理方式。 */
+    public ExcelAiImportFailure(Integer rowIndex, String reason) {
+        this(rowIndex, reason, false);
+    }
 }
