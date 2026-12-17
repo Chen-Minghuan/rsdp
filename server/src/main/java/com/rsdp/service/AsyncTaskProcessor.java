@@ -341,6 +341,7 @@ public class AsyncTaskProcessor {
                         var prediction = persistenceService.reviewSuggestions(saved, labels);
                         resultNode.set("sixDimSuggestions", objectMapper.valueToTree(prediction.tags()));
                         resultNode.set("sixDimCertainty", objectMapper.valueToTree(prediction.certainty()));
+                        if (prediction.warning() != null) resultNode.put("sixDimWarning", prediction.warning());
                     } catch (RuntimeException ex) {
                         // 建议仅供人工对照，字典异常不能使已成功的识别任务降级。
                         log.warn("读取六维对照建议失败，taskId={}", taskId, ex);

@@ -1,0 +1,341 @@
+输入号	策略	二级类型	原始标签	模拟输入等级A,C	人工/工厂/Excel字段结果	人工复核提示	模拟AI保留项	输出等级	AI复核提示
+X01a	现行	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X01b	现行	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"inferred"}	-
+X02a	现行	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-壁侧接头"],"D":["PD-墙面固定"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头"],"D":["PD-墙面固定"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"],"D":["PD-墙面固定"]}	{"A":"clear","C":"clear","D":"clear"}	-
+X03a	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X03b	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,clear	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X04a	现行	SLIDING_PARTITION	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,clear	拒绝 C 维「PD-无连接单片」不在当前类型的适用词表内	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X04b	现行	SLIDING_PARTITION	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,clear	拒绝 C 维「PD-无连接单片」不在当前类型的适用词表内	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X05a	现行	SLIDING_PARTITION	{"A":["PD-单片直立"],"C":["PD-轨道连接"],"F":["PD-滑移"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-轨道连接"],"F":["PD-滑移"]}	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"],"F":["PD-滑移"]}	{"A":"clear","C":"clear","F":"clear"}	-
+X06a	现行	HANGING_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接"],"D":["PD-顶轨吊挂"]}	clear,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"C":["PD-无连接单片"],"D":["PD-顶轨吊挂"]}	{"C":"inferred","D":"clear"}	-
+X06b	现行	HANGING_DIVIDER	{"C":["PD-轨道连接","PD-无连接单片"],"D":["PD-顶轨吊挂"]}	clear,clear	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	{"C":"inferred","D":"clear"}	-
+X07a	现行	HANGING_DIVIDER	{"C":["PD-无连接单片"],"D":["PD-吊顶悬挂"]}	clear,clear	{"C":["PD-无连接单片"],"D":["PD-吊顶悬挂"]}	-	{"C":["PD-无连接单片"],"D":["PD-吊顶悬挂"]}	{"C":"clear","D":"clear"}	-
+X08a	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-墙端锁扣"]}	clear,clear	拒绝 C 维「无连接单片」与「墙端锁扣」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X08b	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-墙端锁扣","PD-无连接单片"]}	clear,clear	拒绝 C 维「墙端锁扣」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-墙端锁扣"]}	{"A":"clear","C":"inferred"}	-
+X09a	现行	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-片间铰链","PD-壁侧接头"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-片间铰链","PD-壁侧接头"]}	-	{"A":["PD-双片折屏"],"C":["PD-片间铰链","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X09b	现行	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-片间铰链"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-片间铰链"]}	-	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-片间铰链"]}	{"A":"clear","C":"clear"}	-
+X10a	现行	ROOM_DIVIDER	{"C":["PD-隐藏连接","PD-壁侧接头"]}	clear,clear	{"C":["PD-隐藏连接","PD-壁侧接头"]}	-	{"C":["PD-隐藏连接","PD-壁侧接头"]}	{"C":"clear"}	-
+X10b	现行	ROOM_DIVIDER	{"C":["PD-壁侧接头","PD-隐藏连接"]}	clear,clear	{"C":["PD-壁侧接头","PD-隐藏连接"]}	-	{"C":["PD-壁侧接头","PD-隐藏连接"]}	{"C":"clear"}	-
+X11a	现行	ROOM_DIVIDER	{"A":["PD-直线"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-直线"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X11b	现行	ROOM_DIVIDER	{"A":["PD-直线"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"A":["PD-直线"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"inferred"}	-
+X12a	现行	ROOM_DIVIDER	{"A":["PD-直线"],"C":["PD-壁侧接头"]}	clear,clear	{"A":["PD-直线"],"C":["PD-壁侧接头"]}	-	{"A":["PD-直线"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X13a	现行	ACOUSTIC_PARTITION	{"A":["PD-双片折屏"],"C":["PD-片间铰链"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-片间铰链"]}	-	{"A":["PD-双片折屏"],"C":["PD-片间铰链"]}	{"A":"clear","C":"clear"}	-
+X14a	现行	ACOUSTIC_PARTITION	{"A":["PD-双片折屏"],"C":["PD-无连接单片"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-无连接单片"]}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。	{"A":["PD-双片折屏"]}	{"A":"inferred","C":"unknown"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X15a	现行	HANGING_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接"],"D":["PD-顶轨吊挂"]}	clear,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"C":["PD-无连接单片"],"D":["PD-顶轨吊挂"]}	{"C":"inferred","D":"clear"}	-
+X15b	现行	HANGING_DIVIDER	{"C":["PD-轨道连接","PD-无连接单片"],"D":["PD-顶轨吊挂"]}	clear,clear	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	{"C":"inferred","D":"clear"}	-
+X16a	现行	HANGING_DIVIDER	{"C":["PD-轨道连接"],"F":["PD-滑移"]}	clear,clear	{"C":["PD-轨道连接"],"F":["PD-滑移"]}	-	{"C":["PD-轨道连接"],"F":["PD-滑移"]}	{"C":"clear","F":"clear"}	-
+X17a	现行	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X17b	现行	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X18a	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X18b	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,clear	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X19a	现行	ROOM_DIVIDER	{"C":["PD-轨道连接"]}	clear,clear	{"C":["PD-轨道连接"]}	-	{"C":["PD-轨道连接"]}	{"C":"clear"}	-
+X20a	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头","PD-轨道连接"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X20b	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-壁侧接头"]}	{"A":"clear","C":"inferred"}	-
+X21a	现行	FIXED_SCREEN	{"C":["独立屏","靠墙接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"C":["PD-无连接单片"]}	{"C":"inferred"}	-
+X21b	现行	FIXED_SCREEN	{"C":["靠墙接头","独立屏"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"C":["PD-壁侧接头"]}	{"C":"inferred"}	-
+X22a	现行	ROOM_DIVIDER	{"A":["直立隔断"],"C":["单片无铰","导轨连接"]}	clear,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X22b	现行	ROOM_DIVIDER	{"A":["直立隔断"],"C":["导轨连接","单片无铰"]}	clear,clear	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X23a	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头","PD-隐藏连接"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「单片直立」与 C「隐藏连接」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X23b	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-隐藏连接","PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「隐藏连接」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「单片直立」与 C「隐藏连接」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X24a	现行	GRILLE_PARTITION	{"A":["直立隔断"],"C":["独立屏","靠墙接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X24b	现行	GRILLE_PARTITION	{"A":["直立隔断"],"C":["靠墙接头","独立屏"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"inferred"}	-
+X25a	现行	ROOM_DIVIDER	{"C":["PD-壁侧接头"]}	clear,clear	{"C":["PD-壁侧接头"]}	-	{"C":["PD-壁侧接头"]}	{"C":"clear"}	-
+X26a	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	unknown,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"C":["PD-无连接单片"]}	{"A":"unknown","C":"inferred"}	-
+X26b	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	unknown,clear	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"C":["PD-轨道连接"]}	{"A":"unknown","C":"inferred"}	-
+X27a	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,unknown	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	-
+X27b	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,unknown	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	-
+X28a	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	inferred,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"C":["PD-无连接单片"],"A":["PD-单片直立"]}	{"A":"inferred","C":"inferred"}	-
+X28b	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	inferred,clear	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"C":["PD-轨道连接"],"A":["PD-单片直立"]}	{"A":"inferred","C":"inferred"}	-
+X29a	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,inferred	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X29b	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,inferred	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X30a	现行	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	inferred,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"C":["PD-无连接单片"]}	{"A":"unknown","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X30b	现行	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	inferred,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"C":["PD-壁侧接头"],"A":["PD-双片折屏"]}	{"A":"inferred","C":"inferred"}	-
+X31a	现行	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X31b	现行	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X32a	现行	ROOM_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接","PD-片间铰链"]}	clear,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"C":["PD-无连接单片"]}	{"C":"inferred"}	-
+X32b	现行	ROOM_DIVIDER	{"C":["PD-片间铰链","PD-轨道连接","PD-无连接单片"]}	clear,clear	拒绝 C 维「片间铰链」与「无连接单片」不能同时选择	-	{"C":["PD-片间铰链","PD-轨道连接"]}	{"C":"inferred"}	-
+X33a	现行	ROOM_DIVIDER	{"C":["PD-无连接单片","PD-壁侧接头","PD-磁吸"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"C":["PD-无连接单片"]}	{"C":"inferred"}	-
+X33b	现行	ROOM_DIVIDER	{"C":["PD-磁吸","PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「磁吸」与「无连接单片」不能同时选择	-	{"C":["PD-磁吸","PD-壁侧接头"]}	{"C":"inferred"}	-
+X34a	现行	ROOM_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接","PD-绳索/吊线连接"]}	clear,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"C":["PD-无连接单片"]}	{"C":"inferred"}	-
+X34b	现行	ROOM_DIVIDER	{"C":["PD-绳索/吊线连接","PD-轨道连接","PD-无连接单片"]}	clear,clear	拒绝 C 维「绳索/吊线连接」与「无连接单片」不能同时选择	-	{"C":["PD-绳索/吊线连接","PD-轨道连接"]}	{"C":"inferred"}	-
+X35a	现行	HANGING_DIVIDER	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	clear,clear	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	-	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	{"C":"clear","D":"clear"}	-
+X36a	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X36b	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"inferred"}	-
+X37a	现行	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X37b	现行	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"inferred"}	-
+X38a	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X38b	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"inferred"}	-
+X39a	现行	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X40a	现行	ROOM_DIVIDER	{"C":["PD-轨道连接"]}	clear,clear	{"C":["PD-轨道连接"]}	-	{"C":["PD-轨道连接"]}	{"C":"clear"}	-
+X01a	仅墙	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X01b	仅墙	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X02a	仅墙	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-壁侧接头"],"D":["PD-墙面固定"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头"],"D":["PD-墙面固定"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"],"D":["PD-墙面固定"]}	{"A":"clear","C":"clear","D":"clear"}	-
+X03a	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X03b	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,clear	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X04a	仅墙	SLIDING_PARTITION	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,clear	拒绝 C 维「PD-无连接单片」不在当前类型的适用词表内	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X04b	仅墙	SLIDING_PARTITION	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,clear	拒绝 C 维「PD-无连接单片」不在当前类型的适用词表内	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X05a	仅墙	SLIDING_PARTITION	{"A":["PD-单片直立"],"C":["PD-轨道连接"],"F":["PD-滑移"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-轨道连接"],"F":["PD-滑移"]}	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"],"F":["PD-滑移"]}	{"A":"clear","C":"clear","F":"clear"}	-
+X06a	仅墙	HANGING_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接"],"D":["PD-顶轨吊挂"]}	clear,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"C":["PD-无连接单片"],"D":["PD-顶轨吊挂"]}	{"C":"inferred","D":"clear"}	-
+X06b	仅墙	HANGING_DIVIDER	{"C":["PD-轨道连接","PD-无连接单片"],"D":["PD-顶轨吊挂"]}	clear,clear	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	{"C":"inferred","D":"clear"}	-
+X07a	仅墙	HANGING_DIVIDER	{"C":["PD-无连接单片"],"D":["PD-吊顶悬挂"]}	clear,clear	{"C":["PD-无连接单片"],"D":["PD-吊顶悬挂"]}	-	{"C":["PD-无连接单片"],"D":["PD-吊顶悬挂"]}	{"C":"clear","D":"clear"}	-
+X08a	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-墙端锁扣"]}	clear,clear	拒绝 C 维「无连接单片」与「墙端锁扣」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X08b	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-墙端锁扣","PD-无连接单片"]}	clear,clear	拒绝 C 维「墙端锁扣」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-墙端锁扣"]}	{"A":"clear","C":"inferred"}	-
+X09a	仅墙	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-片间铰链","PD-壁侧接头"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-片间铰链","PD-壁侧接头"]}	-	{"A":["PD-双片折屏"],"C":["PD-片间铰链","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X09b	仅墙	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-片间铰链"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-片间铰链"]}	-	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-片间铰链"]}	{"A":"clear","C":"clear"}	-
+X10a	仅墙	ROOM_DIVIDER	{"C":["PD-隐藏连接","PD-壁侧接头"]}	clear,clear	{"C":["PD-隐藏连接","PD-壁侧接头"]}	-	{"C":["PD-隐藏连接","PD-壁侧接头"]}	{"C":"clear"}	-
+X10b	仅墙	ROOM_DIVIDER	{"C":["PD-壁侧接头","PD-隐藏连接"]}	clear,clear	{"C":["PD-壁侧接头","PD-隐藏连接"]}	-	{"C":["PD-壁侧接头","PD-隐藏连接"]}	{"C":"clear"}	-
+X11a	仅墙	ROOM_DIVIDER	{"A":["PD-直线"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	{"A":["PD-直线"],"C":["PD-无连接单片","PD-壁侧接头"]}	-	{"A":["PD-直线"],"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X11b	仅墙	ROOM_DIVIDER	{"A":["PD-直线"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	{"A":["PD-直线"],"C":["PD-壁侧接头","PD-无连接单片"]}	-	{"A":["PD-直线"],"C":["PD-壁侧接头","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X12a	仅墙	ROOM_DIVIDER	{"A":["PD-直线"],"C":["PD-壁侧接头"]}	clear,clear	{"A":["PD-直线"],"C":["PD-壁侧接头"]}	-	{"A":["PD-直线"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X13a	仅墙	ACOUSTIC_PARTITION	{"A":["PD-双片折屏"],"C":["PD-片间铰链"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-片间铰链"]}	-	{"A":["PD-双片折屏"],"C":["PD-片间铰链"]}	{"A":"clear","C":"clear"}	-
+X14a	仅墙	ACOUSTIC_PARTITION	{"A":["PD-双片折屏"],"C":["PD-无连接单片"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-无连接单片"]}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。	{"A":["PD-双片折屏"]}	{"A":"inferred","C":"unknown"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X15a	仅墙	HANGING_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接"],"D":["PD-顶轨吊挂"]}	clear,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"C":["PD-无连接单片"],"D":["PD-顶轨吊挂"]}	{"C":"inferred","D":"clear"}	-
+X15b	仅墙	HANGING_DIVIDER	{"C":["PD-轨道连接","PD-无连接单片"],"D":["PD-顶轨吊挂"]}	clear,clear	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	{"C":"inferred","D":"clear"}	-
+X16a	仅墙	HANGING_DIVIDER	{"C":["PD-轨道连接"],"F":["PD-滑移"]}	clear,clear	{"C":["PD-轨道连接"],"F":["PD-滑移"]}	-	{"C":["PD-轨道连接"],"F":["PD-滑移"]}	{"C":"clear","F":"clear"}	-
+X17a	仅墙	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X17b	仅墙	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X18a	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X18b	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,clear	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X19a	仅墙	ROOM_DIVIDER	{"C":["PD-轨道连接"]}	clear,clear	{"C":["PD-轨道连接"]}	-	{"C":["PD-轨道连接"]}	{"C":"clear"}	-
+X20a	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头","PD-轨道连接"]}	clear,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"clear","C":"inferred"}	-
+X20b	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-壁侧接头"]}	{"A":"clear","C":"inferred"}	-
+X21a	仅墙	FIXED_SCREEN	{"C":["独立屏","靠墙接头"]}	clear,clear	{"C":["PD-无连接单片","PD-壁侧接头"]}	-	{"C":["PD-无连接单片","PD-壁侧接头"]}	{"C":"clear"}	-
+X21b	仅墙	FIXED_SCREEN	{"C":["靠墙接头","独立屏"]}	clear,clear	{"C":["PD-壁侧接头","PD-无连接单片"]}	-	{"C":["PD-壁侧接头","PD-无连接单片"]}	{"C":"clear"}	-
+X22a	仅墙	ROOM_DIVIDER	{"A":["直立隔断"],"C":["单片无铰","导轨连接"]}	clear,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X22b	仅墙	ROOM_DIVIDER	{"A":["直立隔断"],"C":["导轨连接","单片无铰"]}	clear,clear	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X23a	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头","PD-隐藏连接"]}	clear,clear	拒绝 C 维「无连接单片」与「隐藏连接」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「单片直立」与 C「隐藏连接」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X23b	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-隐藏连接","PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「隐藏连接」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「单片直立」与 C「隐藏连接」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X24a	仅墙	GRILLE_PARTITION	{"A":["直立隔断"],"C":["独立屏","靠墙接头"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X24b	仅墙	GRILLE_PARTITION	{"A":["直立隔断"],"C":["靠墙接头","独立屏"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X25a	仅墙	ROOM_DIVIDER	{"C":["PD-壁侧接头"]}	clear,clear	{"C":["PD-壁侧接头"]}	-	{"C":["PD-壁侧接头"]}	{"C":"clear"}	-
+X26a	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	unknown,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"C":["PD-无连接单片"]}	{"A":"unknown","C":"inferred"}	-
+X26b	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	unknown,clear	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"C":["PD-轨道连接"]}	{"A":"unknown","C":"inferred"}	-
+X27a	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,unknown	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	-
+X27b	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,unknown	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	-
+X28a	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	inferred,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"C":["PD-无连接单片"],"A":["PD-单片直立"]}	{"A":"inferred","C":"inferred"}	-
+X28b	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	inferred,clear	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"C":["PD-轨道连接"],"A":["PD-单片直立"]}	{"A":"inferred","C":"inferred"}	-
+X29a	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,inferred	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X29b	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,inferred	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X30a	仅墙	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	inferred,clear	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。	{"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"unknown","C":"clear"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X30b	仅墙	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	inferred,clear	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。	{"C":["PD-壁侧接头","PD-无连接单片"]}	{"A":"unknown","C":"clear"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X31a	仅墙	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X31b	仅墙	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X32a	仅墙	ROOM_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接","PD-片间铰链"]}	clear,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"C":["PD-无连接单片"]}	{"C":"inferred"}	-
+X32b	仅墙	ROOM_DIVIDER	{"C":["PD-片间铰链","PD-轨道连接","PD-无连接单片"]}	clear,clear	拒绝 C 维「片间铰链」与「无连接单片」不能同时选择	-	{"C":["PD-片间铰链","PD-轨道连接"]}	{"C":"inferred"}	-
+X33a	仅墙	ROOM_DIVIDER	{"C":["PD-无连接单片","PD-壁侧接头","PD-磁吸"]}	clear,clear	拒绝 C 维「无连接单片」与「磁吸」不能同时选择	-	{"C":["PD-无连接单片","PD-壁侧接头"]}	{"C":"inferred"}	-
+X33b	仅墙	ROOM_DIVIDER	{"C":["PD-磁吸","PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「磁吸」与「无连接单片」不能同时选择	-	{"C":["PD-磁吸","PD-壁侧接头"]}	{"C":"inferred"}	-
+X34a	仅墙	ROOM_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接","PD-绳索/吊线连接"]}	clear,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"C":["PD-无连接单片"]}	{"C":"inferred"}	-
+X34b	仅墙	ROOM_DIVIDER	{"C":["PD-绳索/吊线连接","PD-轨道连接","PD-无连接单片"]}	clear,clear	拒绝 C 维「绳索/吊线连接」与「无连接单片」不能同时选择	-	{"C":["PD-绳索/吊线连接","PD-轨道连接"]}	{"C":"inferred"}	-
+X35a	仅墙	HANGING_DIVIDER	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	clear,clear	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	-	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	{"C":"clear","D":"clear"}	-
+X36a	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X36b	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X37a	仅墙	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X37b	仅墙	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X38a	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X38b	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X39a	仅墙	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X40a	仅墙	ROOM_DIVIDER	{"C":["PD-轨道连接"]}	clear,clear	{"C":["PD-轨道连接"]}	-	{"C":["PD-轨道连接"]}	{"C":"clear"}	-
+X01a	仅轨	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X01b	仅轨	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"inferred"}	-
+X02a	仅轨	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-壁侧接头"],"D":["PD-墙面固定"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头"],"D":["PD-墙面固定"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"],"D":["PD-墙面固定"]}	{"A":"clear","C":"clear","D":"clear"}	-
+X03a	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	{"A":"clear","C":"clear"}	-
+X03b	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X04a	仅轨	SLIDING_PARTITION	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,clear	拒绝 C 维「PD-无连接单片」不在当前类型的适用词表内	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X04b	仅轨	SLIDING_PARTITION	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,clear	拒绝 C 维「PD-无连接单片」不在当前类型的适用词表内	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X05a	仅轨	SLIDING_PARTITION	{"A":["PD-单片直立"],"C":["PD-轨道连接"],"F":["PD-滑移"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-轨道连接"],"F":["PD-滑移"]}	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"],"F":["PD-滑移"]}	{"A":"clear","C":"clear","F":"clear"}	-
+X06a	仅轨	HANGING_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接"],"D":["PD-顶轨吊挂"]}	clear,clear	{"C":["PD-无连接单片","PD-轨道连接"],"D":["PD-顶轨吊挂"]}	-	{"C":["PD-无连接单片","PD-轨道连接"],"D":["PD-顶轨吊挂"]}	{"C":"clear","D":"clear"}	-
+X06b	仅轨	HANGING_DIVIDER	{"C":["PD-轨道连接","PD-无连接单片"],"D":["PD-顶轨吊挂"]}	clear,clear	{"C":["PD-轨道连接","PD-无连接单片"],"D":["PD-顶轨吊挂"]}	-	{"C":["PD-轨道连接","PD-无连接单片"],"D":["PD-顶轨吊挂"]}	{"C":"clear","D":"clear"}	-
+X07a	仅轨	HANGING_DIVIDER	{"C":["PD-无连接单片"],"D":["PD-吊顶悬挂"]}	clear,clear	{"C":["PD-无连接单片"],"D":["PD-吊顶悬挂"]}	-	{"C":["PD-无连接单片"],"D":["PD-吊顶悬挂"]}	{"C":"clear","D":"clear"}	-
+X08a	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-墙端锁扣"]}	clear,clear	拒绝 C 维「无连接单片」与「墙端锁扣」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X08b	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-墙端锁扣","PD-无连接单片"]}	clear,clear	拒绝 C 维「墙端锁扣」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-墙端锁扣"]}	{"A":"clear","C":"inferred"}	-
+X09a	仅轨	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-片间铰链","PD-壁侧接头"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-片间铰链","PD-壁侧接头"]}	-	{"A":["PD-双片折屏"],"C":["PD-片间铰链","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X09b	仅轨	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-片间铰链"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-片间铰链"]}	-	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-片间铰链"]}	{"A":"clear","C":"clear"}	-
+X10a	仅轨	ROOM_DIVIDER	{"C":["PD-隐藏连接","PD-壁侧接头"]}	clear,clear	{"C":["PD-隐藏连接","PD-壁侧接头"]}	-	{"C":["PD-隐藏连接","PD-壁侧接头"]}	{"C":"clear"}	-
+X10b	仅轨	ROOM_DIVIDER	{"C":["PD-壁侧接头","PD-隐藏连接"]}	clear,clear	{"C":["PD-壁侧接头","PD-隐藏连接"]}	-	{"C":["PD-壁侧接头","PD-隐藏连接"]}	{"C":"clear"}	-
+X11a	仅轨	ROOM_DIVIDER	{"A":["PD-直线"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-直线"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X11b	仅轨	ROOM_DIVIDER	{"A":["PD-直线"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"A":["PD-直线"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"inferred"}	-
+X12a	仅轨	ROOM_DIVIDER	{"A":["PD-直线"],"C":["PD-壁侧接头"]}	clear,clear	{"A":["PD-直线"],"C":["PD-壁侧接头"]}	-	{"A":["PD-直线"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X13a	仅轨	ACOUSTIC_PARTITION	{"A":["PD-双片折屏"],"C":["PD-片间铰链"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-片间铰链"]}	-	{"A":["PD-双片折屏"],"C":["PD-片间铰链"]}	{"A":"clear","C":"clear"}	-
+X14a	仅轨	ACOUSTIC_PARTITION	{"A":["PD-双片折屏"],"C":["PD-无连接单片"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-无连接单片"]}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。	{"A":["PD-双片折屏"]}	{"A":"inferred","C":"unknown"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X15a	仅轨	HANGING_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接"],"D":["PD-顶轨吊挂"]}	clear,clear	{"C":["PD-无连接单片","PD-轨道连接"],"D":["PD-顶轨吊挂"]}	-	{"C":["PD-无连接单片","PD-轨道连接"],"D":["PD-顶轨吊挂"]}	{"C":"clear","D":"clear"}	-
+X15b	仅轨	HANGING_DIVIDER	{"C":["PD-轨道连接","PD-无连接单片"],"D":["PD-顶轨吊挂"]}	clear,clear	{"C":["PD-轨道连接","PD-无连接单片"],"D":["PD-顶轨吊挂"]}	-	{"C":["PD-轨道连接","PD-无连接单片"],"D":["PD-顶轨吊挂"]}	{"C":"clear","D":"clear"}	-
+X16a	仅轨	HANGING_DIVIDER	{"C":["PD-轨道连接"],"F":["PD-滑移"]}	clear,clear	{"C":["PD-轨道连接"],"F":["PD-滑移"]}	-	{"C":["PD-轨道连接"],"F":["PD-滑移"]}	{"C":"clear","F":"clear"}	-
+X17a	仅轨	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X17b	仅轨	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X18a	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	{"A":"clear","C":"clear"}	-
+X18b	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X19a	仅轨	ROOM_DIVIDER	{"C":["PD-轨道连接"]}	clear,clear	{"C":["PD-轨道连接"]}	-	{"C":["PD-轨道连接"]}	{"C":"clear"}	-
+X20a	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头","PD-轨道连接"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X20b	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-壁侧接头"]}	{"A":"clear","C":"inferred"}	-
+X21a	仅轨	FIXED_SCREEN	{"C":["独立屏","靠墙接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"C":["PD-无连接单片"]}	{"C":"inferred"}	-
+X21b	仅轨	FIXED_SCREEN	{"C":["靠墙接头","独立屏"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"C":["PD-壁侧接头"]}	{"C":"inferred"}	-
+X22a	仅轨	ROOM_DIVIDER	{"A":["直立隔断"],"C":["单片无铰","导轨连接"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	{"A":"clear","C":"clear"}	-
+X22b	仅轨	ROOM_DIVIDER	{"A":["直立隔断"],"C":["导轨连接","单片无铰"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X23a	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头","PD-隐藏连接"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「单片直立」与 C「隐藏连接」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X23b	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-隐藏连接","PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「隐藏连接」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「单片直立」与 C「隐藏连接」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X24a	仅轨	GRILLE_PARTITION	{"A":["直立隔断"],"C":["独立屏","靠墙接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X24b	仅轨	GRILLE_PARTITION	{"A":["直立隔断"],"C":["靠墙接头","独立屏"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"inferred"}	-
+X25a	仅轨	ROOM_DIVIDER	{"C":["PD-壁侧接头"]}	clear,clear	{"C":["PD-壁侧接头"]}	-	{"C":["PD-壁侧接头"]}	{"C":"clear"}	-
+X26a	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	unknown,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	-	{"C":["PD-无连接单片","PD-轨道连接"]}	{"A":"unknown","C":"clear"}	-
+X26b	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	unknown,clear	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	-	{"C":["PD-轨道连接","PD-无连接单片"]}	{"A":"unknown","C":"clear"}	-
+X27a	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,unknown	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	-	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	-
+X27b	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,unknown	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	-	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	-
+X28a	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	inferred,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	-	{"C":["PD-无连接单片","PD-轨道连接"],"A":["PD-单片直立"]}	{"A":"inferred","C":"clear"}	-
+X28b	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	inferred,clear	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	-	{"C":["PD-轨道连接","PD-无连接单片"],"A":["PD-单片直立"]}	{"A":"inferred","C":"clear"}	-
+X29a	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,inferred	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X29b	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,inferred	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X30a	仅轨	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	inferred,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"C":["PD-无连接单片"]}	{"A":"unknown","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X30b	仅轨	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	inferred,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"C":["PD-壁侧接头"],"A":["PD-双片折屏"]}	{"A":"inferred","C":"inferred"}	-
+X31a	仅轨	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X31b	仅轨	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X32a	仅轨	ROOM_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接","PD-片间铰链"]}	clear,clear	拒绝 C 维「无连接单片」与「片间铰链」不能同时选择	-	{"C":["PD-无连接单片","PD-轨道连接"]}	{"C":"inferred"}	-
+X32b	仅轨	ROOM_DIVIDER	{"C":["PD-片间铰链","PD-轨道连接","PD-无连接单片"]}	clear,clear	拒绝 C 维「片间铰链」与「无连接单片」不能同时选择	-	{"C":["PD-片间铰链","PD-轨道连接"]}	{"C":"inferred"}	-
+X33a	仅轨	ROOM_DIVIDER	{"C":["PD-无连接单片","PD-壁侧接头","PD-磁吸"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"C":["PD-无连接单片"]}	{"C":"inferred"}	-
+X33b	仅轨	ROOM_DIVIDER	{"C":["PD-磁吸","PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「磁吸」与「无连接单片」不能同时选择	-	{"C":["PD-磁吸","PD-壁侧接头"]}	{"C":"inferred"}	-
+X34a	仅轨	ROOM_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接","PD-绳索/吊线连接"]}	clear,clear	拒绝 C 维「无连接单片」与「绳索/吊线连接」不能同时选择	-	{"C":["PD-无连接单片","PD-轨道连接"]}	{"C":"inferred"}	-
+X34b	仅轨	ROOM_DIVIDER	{"C":["PD-绳索/吊线连接","PD-轨道连接","PD-无连接单片"]}	clear,clear	拒绝 C 维「绳索/吊线连接」与「无连接单片」不能同时选择	-	{"C":["PD-绳索/吊线连接","PD-轨道连接"]}	{"C":"inferred"}	-
+X35a	仅轨	HANGING_DIVIDER	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	clear,clear	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	-	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	{"C":"clear","D":"clear"}	-
+X36a	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X36b	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"inferred"}	-
+X37a	仅轨	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X37b	仅轨	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"inferred"}	-
+X38a	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X38b	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"inferred"}	-
+X39a	仅轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X40a	仅轨	ROOM_DIVIDER	{"C":["PD-轨道连接"]}	clear,clear	{"C":["PD-轨道连接"]}	-	{"C":["PD-轨道连接"]}	{"C":"clear"}	-
+X01a	墙轨	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X01b	墙轨	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X02a	墙轨	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-壁侧接头"],"D":["PD-墙面固定"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头"],"D":["PD-墙面固定"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"],"D":["PD-墙面固定"]}	{"A":"clear","C":"clear","D":"clear"}	-
+X03a	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	{"A":"clear","C":"clear"}	-
+X03b	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X04a	墙轨	SLIDING_PARTITION	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,clear	拒绝 C 维「PD-无连接单片」不在当前类型的适用词表内	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X04b	墙轨	SLIDING_PARTITION	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,clear	拒绝 C 维「PD-无连接单片」不在当前类型的适用词表内	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X05a	墙轨	SLIDING_PARTITION	{"A":["PD-单片直立"],"C":["PD-轨道连接"],"F":["PD-滑移"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-轨道连接"],"F":["PD-滑移"]}	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"],"F":["PD-滑移"]}	{"A":"clear","C":"clear","F":"clear"}	-
+X06a	墙轨	HANGING_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接"],"D":["PD-顶轨吊挂"]}	clear,clear	{"C":["PD-无连接单片","PD-轨道连接"],"D":["PD-顶轨吊挂"]}	-	{"C":["PD-无连接单片","PD-轨道连接"],"D":["PD-顶轨吊挂"]}	{"C":"clear","D":"clear"}	-
+X06b	墙轨	HANGING_DIVIDER	{"C":["PD-轨道连接","PD-无连接单片"],"D":["PD-顶轨吊挂"]}	clear,clear	{"C":["PD-轨道连接","PD-无连接单片"],"D":["PD-顶轨吊挂"]}	-	{"C":["PD-轨道连接","PD-无连接单片"],"D":["PD-顶轨吊挂"]}	{"C":"clear","D":"clear"}	-
+X07a	墙轨	HANGING_DIVIDER	{"C":["PD-无连接单片"],"D":["PD-吊顶悬挂"]}	clear,clear	{"C":["PD-无连接单片"],"D":["PD-吊顶悬挂"]}	-	{"C":["PD-无连接单片"],"D":["PD-吊顶悬挂"]}	{"C":"clear","D":"clear"}	-
+X08a	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-墙端锁扣"]}	clear,clear	拒绝 C 维「无连接单片」与「墙端锁扣」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X08b	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-墙端锁扣","PD-无连接单片"]}	clear,clear	拒绝 C 维「墙端锁扣」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-墙端锁扣"]}	{"A":"clear","C":"inferred"}	-
+X09a	墙轨	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-片间铰链","PD-壁侧接头"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-片间铰链","PD-壁侧接头"]}	-	{"A":["PD-双片折屏"],"C":["PD-片间铰链","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X09b	墙轨	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-片间铰链"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-片间铰链"]}	-	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-片间铰链"]}	{"A":"clear","C":"clear"}	-
+X10a	墙轨	ROOM_DIVIDER	{"C":["PD-隐藏连接","PD-壁侧接头"]}	clear,clear	{"C":["PD-隐藏连接","PD-壁侧接头"]}	-	{"C":["PD-隐藏连接","PD-壁侧接头"]}	{"C":"clear"}	-
+X10b	墙轨	ROOM_DIVIDER	{"C":["PD-壁侧接头","PD-隐藏连接"]}	clear,clear	{"C":["PD-壁侧接头","PD-隐藏连接"]}	-	{"C":["PD-壁侧接头","PD-隐藏连接"]}	{"C":"clear"}	-
+X11a	墙轨	ROOM_DIVIDER	{"A":["PD-直线"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	{"A":["PD-直线"],"C":["PD-无连接单片","PD-壁侧接头"]}	-	{"A":["PD-直线"],"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X11b	墙轨	ROOM_DIVIDER	{"A":["PD-直线"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	{"A":["PD-直线"],"C":["PD-壁侧接头","PD-无连接单片"]}	-	{"A":["PD-直线"],"C":["PD-壁侧接头","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X12a	墙轨	ROOM_DIVIDER	{"A":["PD-直线"],"C":["PD-壁侧接头"]}	clear,clear	{"A":["PD-直线"],"C":["PD-壁侧接头"]}	-	{"A":["PD-直线"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X13a	墙轨	ACOUSTIC_PARTITION	{"A":["PD-双片折屏"],"C":["PD-片间铰链"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-片间铰链"]}	-	{"A":["PD-双片折屏"],"C":["PD-片间铰链"]}	{"A":"clear","C":"clear"}	-
+X14a	墙轨	ACOUSTIC_PARTITION	{"A":["PD-双片折屏"],"C":["PD-无连接单片"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-无连接单片"]}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。	{"A":["PD-双片折屏"]}	{"A":"inferred","C":"unknown"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X15a	墙轨	HANGING_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接"],"D":["PD-顶轨吊挂"]}	clear,clear	{"C":["PD-无连接单片","PD-轨道连接"],"D":["PD-顶轨吊挂"]}	-	{"C":["PD-无连接单片","PD-轨道连接"],"D":["PD-顶轨吊挂"]}	{"C":"clear","D":"clear"}	-
+X15b	墙轨	HANGING_DIVIDER	{"C":["PD-轨道连接","PD-无连接单片"],"D":["PD-顶轨吊挂"]}	clear,clear	{"C":["PD-轨道连接","PD-无连接单片"],"D":["PD-顶轨吊挂"]}	-	{"C":["PD-轨道连接","PD-无连接单片"],"D":["PD-顶轨吊挂"]}	{"C":"clear","D":"clear"}	-
+X16a	墙轨	HANGING_DIVIDER	{"C":["PD-轨道连接"],"F":["PD-滑移"]}	clear,clear	{"C":["PD-轨道连接"],"F":["PD-滑移"]}	-	{"C":["PD-轨道连接"],"F":["PD-滑移"]}	{"C":"clear","F":"clear"}	-
+X17a	墙轨	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X17b	墙轨	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X18a	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	{"A":"clear","C":"clear"}	-
+X18b	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X19a	墙轨	ROOM_DIVIDER	{"C":["PD-轨道连接"]}	clear,clear	{"C":["PD-轨道连接"]}	-	{"C":["PD-轨道连接"]}	{"C":"clear"}	-
+X20a	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头","PD-轨道连接"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头","PD-轨道连接"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头","PD-轨道连接"]}	{"A":"clear","C":"clear"}	-
+X20b	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-壁侧接头","PD-无连接单片"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-壁侧接头","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-壁侧接头","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X21a	墙轨	FIXED_SCREEN	{"C":["独立屏","靠墙接头"]}	clear,clear	{"C":["PD-无连接单片","PD-壁侧接头"]}	-	{"C":["PD-无连接单片","PD-壁侧接头"]}	{"C":"clear"}	-
+X21b	墙轨	FIXED_SCREEN	{"C":["靠墙接头","独立屏"]}	clear,clear	{"C":["PD-壁侧接头","PD-无连接单片"]}	-	{"C":["PD-壁侧接头","PD-无连接单片"]}	{"C":"clear"}	-
+X22a	墙轨	ROOM_DIVIDER	{"A":["直立隔断"],"C":["单片无铰","导轨连接"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	{"A":"clear","C":"clear"}	-
+X22b	墙轨	ROOM_DIVIDER	{"A":["直立隔断"],"C":["导轨连接","单片无铰"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X23a	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头","PD-隐藏连接"]}	clear,clear	拒绝 C 维「无连接单片」与「隐藏连接」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「单片直立」与 C「隐藏连接」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X23b	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-隐藏连接","PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「隐藏连接」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「单片直立」与 C「隐藏连接」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X24a	墙轨	GRILLE_PARTITION	{"A":["直立隔断"],"C":["独立屏","靠墙接头"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X24b	墙轨	GRILLE_PARTITION	{"A":["直立隔断"],"C":["靠墙接头","独立屏"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X25a	墙轨	ROOM_DIVIDER	{"C":["PD-壁侧接头"]}	clear,clear	{"C":["PD-壁侧接头"]}	-	{"C":["PD-壁侧接头"]}	{"C":"clear"}	-
+X26a	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	unknown,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	-	{"C":["PD-无连接单片","PD-轨道连接"]}	{"A":"unknown","C":"clear"}	-
+X26b	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	unknown,clear	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	-	{"C":["PD-轨道连接","PD-无连接单片"]}	{"A":"unknown","C":"clear"}	-
+X27a	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,unknown	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	-	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	-
+X27b	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,unknown	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	-	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	-
+X28a	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	inferred,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	-	{"C":["PD-无连接单片","PD-轨道连接"],"A":["PD-单片直立"]}	{"A":"inferred","C":"clear"}	-
+X28b	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	inferred,clear	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	-	{"C":["PD-轨道连接","PD-无连接单片"],"A":["PD-单片直立"]}	{"A":"inferred","C":"clear"}	-
+X29a	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,inferred	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X29b	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,inferred	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X30a	墙轨	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	inferred,clear	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。	{"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"unknown","C":"clear"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X30b	墙轨	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	inferred,clear	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。	{"C":["PD-壁侧接头","PD-无连接单片"]}	{"A":"unknown","C":"clear"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X31a	墙轨	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X31b	墙轨	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X32a	墙轨	ROOM_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接","PD-片间铰链"]}	clear,clear	拒绝 C 维「无连接单片」与「片间铰链」不能同时选择	-	{"C":["PD-无连接单片","PD-轨道连接"]}	{"C":"inferred"}	-
+X32b	墙轨	ROOM_DIVIDER	{"C":["PD-片间铰链","PD-轨道连接","PD-无连接单片"]}	clear,clear	拒绝 C 维「片间铰链」与「无连接单片」不能同时选择	-	{"C":["PD-片间铰链","PD-轨道连接"]}	{"C":"inferred"}	-
+X33a	墙轨	ROOM_DIVIDER	{"C":["PD-无连接单片","PD-壁侧接头","PD-磁吸"]}	clear,clear	拒绝 C 维「无连接单片」与「磁吸」不能同时选择	-	{"C":["PD-无连接单片","PD-壁侧接头"]}	{"C":"inferred"}	-
+X33b	墙轨	ROOM_DIVIDER	{"C":["PD-磁吸","PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「磁吸」与「无连接单片」不能同时选择	-	{"C":["PD-磁吸","PD-壁侧接头"]}	{"C":"inferred"}	-
+X34a	墙轨	ROOM_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接","PD-绳索/吊线连接"]}	clear,clear	拒绝 C 维「无连接单片」与「绳索/吊线连接」不能同时选择	-	{"C":["PD-无连接单片","PD-轨道连接"]}	{"C":"inferred"}	-
+X34b	墙轨	ROOM_DIVIDER	{"C":["PD-绳索/吊线连接","PD-轨道连接","PD-无连接单片"]}	clear,clear	拒绝 C 维「绳索/吊线连接」与「无连接单片」不能同时选择	-	{"C":["PD-绳索/吊线连接","PD-轨道连接"]}	{"C":"inferred"}	-
+X35a	墙轨	HANGING_DIVIDER	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	clear,clear	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	-	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	{"C":"clear","D":"clear"}	-
+X36a	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X36b	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X37a	墙轨	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X37b	墙轨	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X38a	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X38b	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X39a	墙轨	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X40a	墙轨	ROOM_DIVIDER	{"C":["PD-轨道连接"]}	clear,clear	{"C":["PD-轨道连接"]}	-	{"C":["PD-轨道连接"]}	{"C":"clear"}	-
+X01a	限单片	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X01b	限单片	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X02a	限单片	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-壁侧接头"],"D":["PD-墙面固定"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头"],"D":["PD-墙面固定"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"],"D":["PD-墙面固定"]}	{"A":"clear","C":"clear","D":"clear"}	-
+X03a	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	{"A":"clear","C":"clear"}	-
+X03b	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X04a	限单片	SLIDING_PARTITION	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,clear	拒绝 C 维「PD-无连接单片」不在当前类型的适用词表内	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X04b	限单片	SLIDING_PARTITION	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,clear	拒绝 C 维「PD-无连接单片」不在当前类型的适用词表内	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X05a	限单片	SLIDING_PARTITION	{"A":["PD-单片直立"],"C":["PD-轨道连接"],"F":["PD-滑移"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-轨道连接"],"F":["PD-滑移"]}	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"],"F":["PD-滑移"]}	{"A":"clear","C":"clear","F":"clear"}	-
+X06a	限单片	HANGING_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接"],"D":["PD-顶轨吊挂"]}	clear,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"C":["PD-无连接单片"],"D":["PD-顶轨吊挂"]}	{"C":"inferred","D":"clear"}	-
+X06b	限单片	HANGING_DIVIDER	{"C":["PD-轨道连接","PD-无连接单片"],"D":["PD-顶轨吊挂"]}	clear,clear	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	{"C":"inferred","D":"clear"}	-
+X07a	限单片	HANGING_DIVIDER	{"C":["PD-无连接单片"],"D":["PD-吊顶悬挂"]}	clear,clear	{"C":["PD-无连接单片"],"D":["PD-吊顶悬挂"]}	-	{"C":["PD-无连接单片"],"D":["PD-吊顶悬挂"]}	{"C":"clear","D":"clear"}	-
+X08a	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-墙端锁扣"]}	clear,clear	拒绝 C 维「无连接单片」与「墙端锁扣」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X08b	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-墙端锁扣","PD-无连接单片"]}	clear,clear	拒绝 C 维「墙端锁扣」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-墙端锁扣"]}	{"A":"clear","C":"inferred"}	-
+X09a	限单片	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-片间铰链","PD-壁侧接头"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-片间铰链","PD-壁侧接头"]}	-	{"A":["PD-双片折屏"],"C":["PD-片间铰链","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X09b	限单片	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-片间铰链"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-片间铰链"]}	-	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-片间铰链"]}	{"A":"clear","C":"clear"}	-
+X10a	限单片	ROOM_DIVIDER	{"C":["PD-隐藏连接","PD-壁侧接头"]}	clear,clear	{"C":["PD-隐藏连接","PD-壁侧接头"]}	-	{"C":["PD-隐藏连接","PD-壁侧接头"]}	{"C":"clear"}	-
+X10b	限单片	ROOM_DIVIDER	{"C":["PD-壁侧接头","PD-隐藏连接"]}	clear,clear	{"C":["PD-壁侧接头","PD-隐藏连接"]}	-	{"C":["PD-壁侧接头","PD-隐藏连接"]}	{"C":"clear"}	-
+X11a	限单片	ROOM_DIVIDER	{"A":["PD-直线"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-直线"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X11b	限单片	ROOM_DIVIDER	{"A":["PD-直线"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"A":["PD-直线"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"inferred"}	-
+X12a	限单片	ROOM_DIVIDER	{"A":["PD-直线"],"C":["PD-壁侧接头"]}	clear,clear	{"A":["PD-直线"],"C":["PD-壁侧接头"]}	-	{"A":["PD-直线"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X13a	限单片	ACOUSTIC_PARTITION	{"A":["PD-双片折屏"],"C":["PD-片间铰链"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-片间铰链"]}	-	{"A":["PD-双片折屏"],"C":["PD-片间铰链"]}	{"A":"clear","C":"clear"}	-
+X14a	限单片	ACOUSTIC_PARTITION	{"A":["PD-双片折屏"],"C":["PD-无连接单片"]}	clear,clear	{"A":["PD-双片折屏"],"C":["PD-无连接单片"]}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。	{"A":["PD-双片折屏"]}	{"A":"inferred","C":"unknown"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X15a	限单片	HANGING_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接"],"D":["PD-顶轨吊挂"]}	clear,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"C":["PD-无连接单片"],"D":["PD-顶轨吊挂"]}	{"C":"inferred","D":"clear"}	-
+X15b	限单片	HANGING_DIVIDER	{"C":["PD-轨道连接","PD-无连接单片"],"D":["PD-顶轨吊挂"]}	clear,clear	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	{"C":"inferred","D":"clear"}	-
+X16a	限单片	HANGING_DIVIDER	{"C":["PD-轨道连接"],"F":["PD-滑移"]}	clear,clear	{"C":["PD-轨道连接"],"F":["PD-滑移"]}	-	{"C":["PD-轨道连接"],"F":["PD-滑移"]}	{"C":"clear","F":"clear"}	-
+X17a	限单片	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X17b	限单片	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X18a	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	{"A":"clear","C":"clear"}	-
+X18b	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X19a	限单片	ROOM_DIVIDER	{"C":["PD-轨道连接"]}	clear,clear	{"C":["PD-轨道连接"]}	-	{"C":["PD-轨道连接"]}	{"C":"clear"}	-
+X20a	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头","PD-轨道连接"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X20b	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-壁侧接头"]}	{"A":"clear","C":"inferred"}	-
+X21a	限单片	FIXED_SCREEN	{"C":["独立屏","靠墙接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"C":["PD-无连接单片"]}	{"C":"inferred"}	-
+X21b	限单片	FIXED_SCREEN	{"C":["靠墙接头","独立屏"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"C":["PD-壁侧接头"]}	{"C":"inferred"}	-
+X22a	限单片	ROOM_DIVIDER	{"A":["直立隔断"],"C":["单片无铰","导轨连接"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	{"A":"clear","C":"clear"}	-
+X22b	限单片	ROOM_DIVIDER	{"A":["直立隔断"],"C":["导轨连接","单片无铰"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X23a	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头","PD-隐藏连接"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-无连接单片"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「单片直立」与 C「隐藏连接」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X23b	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-隐藏连接","PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「隐藏连接」与「无连接单片」不能同时选择	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「单片直立」与 C「隐藏连接」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X24a	限单片	GRILLE_PARTITION	{"A":["直立隔断"],"C":["独立屏","靠墙接头"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X24b	限单片	GRILLE_PARTITION	{"A":["直立隔断"],"C":["靠墙接头","独立屏"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X25a	限单片	ROOM_DIVIDER	{"C":["PD-壁侧接头"]}	clear,clear	{"C":["PD-壁侧接头"]}	-	{"C":["PD-壁侧接头"]}	{"C":"clear"}	-
+X26a	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	unknown,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	-	{"C":["PD-无连接单片"]}	{"A":"unknown","C":"inferred"}	-
+X26b	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	unknown,clear	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	-	{"C":["PD-轨道连接"]}	{"A":"unknown","C":"inferred"}	-
+X27a	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,unknown	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	-	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	-
+X27b	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,unknown	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	-	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	-
+X28a	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	inferred,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	-	{"C":["PD-无连接单片"],"A":["PD-单片直立"]}	{"A":"inferred","C":"inferred"}	-
+X28b	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	inferred,clear	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	-	{"C":["PD-轨道连接"],"A":["PD-单片直立"]}	{"A":"inferred","C":"inferred"}	-
+X29a	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,inferred	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	{"A":"clear","C":"inferred"}	-
+X29b	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,inferred	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	{"A":"clear","C":"inferred"}	-
+X30a	限单片	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	inferred,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"C":["PD-无连接单片"]}	{"A":"unknown","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X30b	限单片	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	inferred,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"C":["PD-壁侧接头"],"A":["PD-双片折屏"]}	{"A":"inferred","C":"inferred"}	-
+X31a	限单片	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X31b	限单片	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	-	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X32a	限单片	ROOM_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接","PD-片间铰链"]}	clear,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"C":["PD-无连接单片"]}	{"C":"inferred"}	-
+X32b	限单片	ROOM_DIVIDER	{"C":["PD-片间铰链","PD-轨道连接","PD-无连接单片"]}	clear,clear	拒绝 C 维「片间铰链」与「无连接单片」不能同时选择	-	{"C":["PD-片间铰链","PD-轨道连接"]}	{"C":"inferred"}	-
+X33a	限单片	ROOM_DIVIDER	{"C":["PD-无连接单片","PD-壁侧接头","PD-磁吸"]}	clear,clear	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	-	{"C":["PD-无连接单片"]}	{"C":"inferred"}	-
+X33b	限单片	ROOM_DIVIDER	{"C":["PD-磁吸","PD-壁侧接头","PD-无连接单片"]}	clear,clear	拒绝 C 维「磁吸」与「无连接单片」不能同时选择	-	{"C":["PD-磁吸","PD-壁侧接头"]}	{"C":"inferred"}	-
+X34a	限单片	ROOM_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接","PD-绳索/吊线连接"]}	clear,clear	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	-	{"C":["PD-无连接单片"]}	{"C":"inferred"}	-
+X34b	限单片	ROOM_DIVIDER	{"C":["PD-绳索/吊线连接","PD-轨道连接","PD-无连接单片"]}	clear,clear	拒绝 C 维「绳索/吊线连接」与「无连接单片」不能同时选择	-	{"C":["PD-绳索/吊线连接","PD-轨道连接"]}	{"C":"inferred"}	-
+X35a	限单片	HANGING_DIVIDER	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	clear,clear	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	-	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	{"C":"clear","D":"clear"}	-
+X36a	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X36b	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X37a	限单片	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X37b	限单片	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X38a	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	-	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X38b	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	{"A":"clear","C":"clear"}	-
+X39a	限单片	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	clear,clear	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X40a	限单片	ROOM_DIVIDER	{"C":["PD-轨道连接"]}	clear,clear	{"C":["PD-轨道连接"]}	-	{"C":["PD-轨道连接"]}	{"C":"clear"}	-

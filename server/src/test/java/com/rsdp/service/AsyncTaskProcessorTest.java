@@ -208,7 +208,7 @@ class AsyncTaskProcessorTest {
         labels.setSixDimAlternatives(java.util.Map.of("D", List.of("木脚")));
         when(persistenceService.reviewSuggestions(any(), eq(labels)))
             .thenReturn(new SixDimSelectionService.Prediction(java.util.Map.of("D", List.of("FS-木脚")),
-                java.util.Map.of("D", "inferred")));
+                java.util.Map.of("D", "inferred"), "请核对屏片"));
 
         // When
         asyncTaskProcessor.processProductEntry(taskId, rspuId, imageId, objectKey);
@@ -221,6 +221,7 @@ class AsyncTaskProcessorTest {
         var result = objectMapper.readTree(finalTask.getResultData());
         assertThat(result.at("/sixDimSuggestions/D/0").asText()).isEqualTo("FS-木脚");
         assertThat(result.at("/sixDimCertainty/D").asText()).isEqualTo("inferred");
+        assertThat(result.path("sixDimWarning").asText()).isEqualTo("请核对屏片");
         assertThat(result.has("sixDimAlternatives")).isFalse();
         assertThat(result.path("sixDimTags").isEmpty()).isTrue();
         com.fasterxml.jackson.databind.JsonNode timing = result.get("stageTiming");

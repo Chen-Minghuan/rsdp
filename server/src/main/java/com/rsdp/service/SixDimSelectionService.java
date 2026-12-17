@@ -52,8 +52,86 @@ public class SixDimSelectionService {
         return predict(product, labels).tags();
     }
 
-    record Prediction(Map<String,List<String>> tags, Map<String,String> certainty) {}
+    record Prediction(Map<String,List<String>> tags, Map<String,String> certainty, String warning) {}
     private static final List<String> AXES = List.of("A", "B", "C", "D", "E", "F");
+    private static final Set<String> MULTI_PANEL = Set.of(
+        "PD-双片折屏", "PD-三片折屏", "PD-多片折屏", "PD-折叠串片");
+    private static final Set<String> BETWEEN_PANELS = Set.of(
+        "PD-片间铰链", "PD-隐藏连接", "PD-金属连接杆", "PD-绳索/吊线连接");
+    private static final String SINGLE_PANEL = "PD-无连接单片";
+    private static final Set<String> AMBIGUOUS_PANEL_TERMS = Set.of("直立隔断", "独立屏", "单片无铰");
+
+    // 主档没有部件或配置归属。仅提示核实，保留原始值及现有保存规则。
+    String reviewWarning(RspuMaster product) {
+        String category = product.getCategoryCode();
+        if (!"PD".equals(category) && !"DK".equals(category) && !"OF".equals(category)) return null;
+        var tags = SixDimTags.read(product.getSixDimTags());
+        var dims = switch (category) {
+            case "DK" -> List.of("C", "D");
+            case "OF" -> List.of("D");
+            default -> List.of("A", "C");
+        };
+        if (!tags.keySet().containsAll(dims) || ("OF".equals(category) && tags.get("D").size() < 2)) return null;
+        for (String dim : dims) {
+            tags.put(dim, tags.get(dim).stream().map(raw -> {
+                String alias = EQUIVALENTS.getOrDefault(dim + ":" + raw, raw);
+                return alias.startsWith(category + "-") ? alias : resolver.resolveSixDimCode(dim, category, alias);
+            }).filter(Objects::nonNull).toList());
+        }
+        if (!"PD".equals(category)) return configurationWarning(category, tags);
+        for (String shape : tags.get("A")) {
+            String warning = partitionWarning("A", shape, tags);
+            if (warning != null) return warning;
+        }
+        return null;
+    }
+
+    private static String configurationWarning(String category, Map<String,List<String>> tags) {
+        var bases = tags.getOrDefault("D", List.of());
+        if ("DK".equals(category) && bases.contains("DK-板式落地侧板")
+                && tags.getOrDefault("C", List.of()).contains("DK-无明显侧件")) {
+            return "C「无明显侧件」和 D「板式落地侧板」同时出现。请核对同一规格的侧板是否落地承重。";
+        }
+        if ("OF".equals(category) && bases.contains("OF-三脚") && bases.contains("OF-五星滚轮")) {
+            return "D「三脚」和「五星滚轮」同时出现。请核对底架支脚数及末端轮组，不同底架版本请分开核实。";
+        }
+        return null;
+    }
+
+    private static String partitionWarning(String dim, String code, Map<String,List<String>> tags) {
+        if (!dim.equals("A") && !dim.equals("C")) return null;
+        boolean outline = dim.equals("A");
+        for (String other : tags.getOrDefault(outline ? "C" : "A", List.of())) {
+            String a = outline ? code : other, c = outline ? other : code;
+            if ((MULTI_PANEL.contains(a) && c.equals(SINGLE_PANEL))
+                    || (a.equals("PD-单片直立") && BETWEEN_PANELS.contains(c))) {
+                return "同一屏体的 A「" + suffix(a) + "」与 C「" + suffix(c)
+                    + "」矛盾。请核对片数和连接对象，套装或多配置请分别核实。";
+            }
+        }
+        return null;
+    }
+
+    private record Candidate(String code, boolean ambiguous) {}
+
+    private Candidate resolveCandidate(String category, String dim, String raw) {
+        String alias = EQUIVALENTS.getOrDefault(dim + ":" + raw, raw);
+        String code = "E".equals(dim) && alias.contains("=") ? resolver.resolveAiMaterial(alias)
+            : resolver.resolveSixDimCode(dim, category, alias);
+        boolean panel = ("A".equals(dim) && "PD-单片直立".equals(code))
+            || ("C".equals(dim) && SINGLE_PANEL.equals(code));
+        return new Candidate(code, panel && AMBIGUOUS_PANEL_TERMS.contains(raw.replaceAll("(?U)\\s+", "")));
+    }
+
+    // 在类型过滤前检查同一批主选或备选。超范围不能反过来成为另一项成立的证据。
+    private static boolean mixedPanelConnections(List<Candidate> candidates) {
+        boolean single = false, connection = false;
+        for (var item : candidates) {
+            if (SINGLE_PANEL.equals(item.code())) single = true;
+            else if (item.code() != null) connection = true;
+        }
+        return single && connection;
+    }
 
     // 主选按证据强弱排序。B 与 F 证据相同时先保留可见结构，备选永不挤掉已通过的主选。
     Prediction predict(RspuMaster product, AiLabels labels) {
@@ -63,23 +141,59 @@ public class SixDimSelectionService {
         var levels = labels.getSixDimCertainty();
         Map<String,List<String>> tags = new LinkedHashMap<>();
         Map<String,String> certainty = new LinkedHashMap<>();
+        Set<String> needsReview = new HashSet<>();
+        String warning = null;
         for (String dim : AXES) certainty.put(dim, "unknown");
         var order = AXES.stream().sorted(Comparator.comparing(dim -> !"clear".equals(levels.get(dim)))).toList();
         for (boolean fallback : List.of(false, true)) {
             var candidates = fallback ? labels.getSixDimAlternatives() : primary;
             for (String dim : order) {
-                if (tags.containsKey(dim) || "unknown".equals(levels.get(dim))) continue;
+                if (tags.containsKey(dim) || needsReview.contains(dim) || "unknown".equals(levels.get(dim))) continue;
+                var rawTerms = candidates.getOrDefault(dim, List.of());
+                if (rawTerms.isEmpty()) continue;
+                var resolved = rawTerms.stream().map(raw -> resolveCandidate(category, dim, raw)).toList();
                 boolean clear = !fallback && "clear".equals(levels.get(dim));
+                boolean mixed = "PD".equals(category) && "C".equals(dim) && mixedPanelConnections(resolved);
+                boolean multi = mixed && tags.getOrDefault("A", List.of()).stream().anyMatch(MULTI_PANEL::contains);
+                // 已有多片轮廓时由下方跨维规则排除单片否定，保留独立接口和具体的矛盾提示。
+                if (mixed && !multi) {
+                    needsReview.add(dim);
+                    if (warning == null) warning = "C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。";
+                    continue;
+                }
+                if (multi) {
+                    needsReview.add(dim);
+                    if (warning == null) warning = partitionWarning(dim, SINGLE_PANEL, tags);
+                    if (clear) certainty.put("A", "inferred");
+                    clear = false;
+                } else if (resolved.stream().anyMatch(Candidate::ambiguous)) {
+                    needsReview.add(dim);
+                    clear = false;
+                    if (warning == null) warning = "隔断称呼不足以确定片数和连接关系，请按同一交付配置核对。";
+                }
                 List<String> chosen = new ArrayList<>();
-                for (String raw : candidates.getOrDefault(dim, List.of())) {
-                    String alias = EQUIVALENTS.getOrDefault(dim + ":" + raw, raw);
-                    String code = "E".equals(dim) && alias.contains("=") ? resolver.resolveAiMaterial(alias)
-                        : resolver.resolveSixDimCode(dim, category, alias);
+                for (var item : resolved) {
+                    String code = item.code();
+                    if (multi && SINGLE_PANEL.equals(code)) continue;
                     if (!scope.accepts(dim, code)) {
                         clear = false;
                         continue;
                     }
                     if (chosen.contains(code)) continue;
+                    // 主选先于备选、明确先于推测。同级按 A 在前，降低置信度并提示人工核对。
+                    // 在加入 chosen 之前过滤，避免被丢弃的否定项再排斥后续合法宿主接口。
+                    if ("PD".equals(category)) {
+                        String conflict = partitionWarning(dim, code, tags);
+                        if (conflict != null) {
+                            if (warning == null) warning = conflict;
+                            if (!fallback && dim.equals("C") && "clear".equals(levels.get("C"))) {
+                                certainty.put("A", "inferred");
+                            }
+                            clear = false;
+                            continue;
+                        }
+                    }
+                    if (item.ambiguous()) continue;
                     if (conflicts(dim, code, chosen, tags, scope.singleOutline())) {
                         clear = false;
                         continue;
@@ -89,20 +203,56 @@ public class SixDimSelectionService {
                 }
                 if (!chosen.isEmpty()) {
                     tags.put(dim, List.copyOf(chosen));
+                    String conflict = candidateWarning(category, dim, scope, chosen, resolved,
+                        fallback ? List.of() : labels.getSixDimAlternatives().getOrDefault(dim, List.of()));
+                    if (conflict != null) {
+                        warning = conflict;
+                        clear = false;
+                    }
                     certainty.put(dim, clear ? "clear" : "inferred");
                 }
             }
         }
-        return new Prediction(tags, certainty);
+        String configuration = configurationWarning(category, tags);
+        if (configuration != null) {
+            certainty.put("D", "inferred");
+            if ("DK".equals(category)) certainty.put("C", "inferred");
+            warning = warning == null ? configuration : configuration + " " + warning;
+        }
+        return new Prediction(tags, certainty, warning);
+    }
+
+    // 只检查本轮评审的否定词。备选仍不参与已选维度的回填，范围外候选也不能降低主选等级。
+    private String candidateWarning(String category, String dim, Scope scope, List<String> chosen,
+                                    List<Candidate> batch, List<String> alternatives) {
+        String negative;
+        if ("LT".equals(category) && "F".equals(dim)) negative = "LT-无装饰";
+        else if ("DK".equals(category) && "C".equals(dim)) negative = "DK-无明显侧件";
+        else return null;
+
+        var others = new LinkedHashSet<String>();
+        for (var item : batch) others.add(item.code());
+        for (String raw : alternatives) others.add(resolveCandidate(category, dim, raw).code());
+        others.removeAll(chosen);
+        for (String other : others) {
+            if (!scope.accepts(dim, other)) continue;
+            for (String selected : chosen) {
+                if ((negative.equals(selected) || negative.equals(other)) && pairConflicts(dim, selected, other)) {
+                    return dim + "「" + suffix(selected) + "」与候选「" + suffix(other)
+                        + "」当前不能同选。请按同一交付配置核实。";
+                }
+            }
+        }
+        return null;
     }
 
     private static boolean conflicts(String dim, String code, List<String> chosen,
                                      Map<String,List<String>> tags, boolean singleOutline) {
         if (singleOutline && dim.equals("A") && !chosen.isEmpty()) return true;
-        String name = suffix(code);
         for (String previous : chosen) {
-            if (excludes(dim, name, suffix(previous)) || excludes(dim, suffix(previous), name)) return true;
+            if (pairConflicts(dim, code, previous)) return true;
         }
+        String name = suffix(code);
         return switch (dim) {
             case "B" -> tags.getOrDefault("F", List.of()).stream().anyMatch(f -> seatConflict(name, suffix(f)));
             case "F" -> tags.getOrDefault("B", List.of()).stream().anyMatch(b -> seatConflict(suffix(b), name));
@@ -183,9 +333,8 @@ public class SixDimSelectionService {
                 for (int j = i + 1; j < codes.size(); j++) {
                     String a = codes.get(i), b = codes.get(j);
                     if (!added.contains(a) && !added.contains(b)) continue;
-                    String x = suffix(a), y = suffix(b);
-                    if (excludes(dim, x, y) || excludes(dim, y, x)) {
-                        throw new BusinessException(dim + " 维「" + x + "」与「" + y + "」不能同时选择");
+                    if (pairConflicts(dim, a, b)) {
+                        throw new BusinessException(dim + " 维「" + suffix(a) + "」与「" + suffix(b) + "」不能同时选择");
                     }
                 }
             }
@@ -218,6 +367,18 @@ public class SixDimSelectionService {
     private String conflictName(String dim, String category, String value) {
         String code = value.startsWith(category + "-") ? value : resolver.resolveSixDimCode(dim, category, value);
         return code == null ? value : code.substring(code.indexOf('-') + 1);
+    }
+
+    private static boolean pairConflicts(String dim, String a, String b) {
+        // 灯体装饰与亮度调节、桌侧构件与台面走线分别判断。用完整编码限定品类。
+        if ("F".equals(dim) && isPair(a, b, "LT-无装饰", "LT-调光")) return false;
+        if ("C".equals(dim) && isPair(a, b, "DK-无明显侧件", "DK-走线孔/线盒")) return false;
+        String x = suffix(a), y = suffix(b);
+        return excludes(dim, x, y) || excludes(dim, y, x);
+    }
+
+    private static boolean isPair(String a, String b, String first, String second) {
+        return (a.equals(first) && b.equals(second)) || (a.equals(second) && b.equals(first));
     }
 
     private static boolean excludes(String dim, String a, String b) {

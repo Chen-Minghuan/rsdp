@@ -1,0 +1,77 @@
+编号	类型	输入主选或原词	输入等级A,C	C备选	新增校验	AI实际保留	逐维等级	AI提示
+X01a	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	-	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X01b	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	-	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X02a	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-壁侧接头"],"D":["PD-墙面固定"]}	clear,clear	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"],"D":["PD-墙面固定"]}	{"A":["PD-单片直立"],"C":["PD-壁侧接头"],"D":["PD-墙面固定"]}	{"A":"clear","C":"clear","D":"clear"}	-
+X03a	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,clear	-	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X03b	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,clear	-	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X04a	SLIDING_PARTITION	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,clear	-	拒绝 C 维「PD-无连接单片」不在当前类型的适用词表内	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X04b	SLIDING_PARTITION	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,clear	-	拒绝 C 维「PD-无连接单片」不在当前类型的适用词表内	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X05a	SLIDING_PARTITION	{"A":["PD-单片直立"],"C":["PD-轨道连接"],"F":["PD-滑移"]}	clear,clear	-	{"A":["PD-单片直立"],"C":["PD-轨道连接"],"F":["PD-滑移"]}	{"A":["PD-单片直立"],"C":["PD-轨道连接"],"F":["PD-滑移"]}	{"A":"clear","C":"clear","F":"clear"}	-
+X06a	HANGING_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接"],"D":["PD-顶轨吊挂"]}	clear,clear	-	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	{"D":["PD-顶轨吊挂"]}	{"C":"unknown","D":"clear"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X06b	HANGING_DIVIDER	{"C":["PD-轨道连接","PD-无连接单片"],"D":["PD-顶轨吊挂"]}	clear,clear	-	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	{"D":["PD-顶轨吊挂"]}	{"C":"unknown","D":"clear"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X07a	HANGING_DIVIDER	{"C":["PD-无连接单片"],"D":["PD-吊顶悬挂"]}	clear,clear	-	{"C":["PD-无连接单片"],"D":["PD-吊顶悬挂"]}	{"C":["PD-无连接单片"],"D":["PD-吊顶悬挂"]}	{"C":"clear","D":"clear"}	-
+X08a	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-墙端锁扣"]}	clear,clear	-	拒绝 C 维「无连接单片」与「墙端锁扣」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X08b	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-墙端锁扣","PD-无连接单片"]}	clear,clear	-	拒绝 C 维「墙端锁扣」与「无连接单片」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X09a	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-片间铰链","PD-壁侧接头"]}	clear,clear	-	{"A":["PD-双片折屏"],"C":["PD-片间铰链","PD-壁侧接头"]}	{"A":["PD-双片折屏"],"C":["PD-片间铰链","PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X09b	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-片间铰链"]}	clear,clear	-	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-片间铰链"]}	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-片间铰链"]}	{"A":"clear","C":"clear"}	-
+X10a	ROOM_DIVIDER	{"C":["PD-隐藏连接","PD-壁侧接头"]}	clear,clear	-	{"C":["PD-隐藏连接","PD-壁侧接头"]}	{"C":["PD-隐藏连接","PD-壁侧接头"]}	{"C":"clear"}	-
+X10b	ROOM_DIVIDER	{"C":["PD-壁侧接头","PD-隐藏连接"]}	clear,clear	-	{"C":["PD-壁侧接头","PD-隐藏连接"]}	{"C":["PD-壁侧接头","PD-隐藏连接"]}	{"C":"clear"}	-
+X11a	ROOM_DIVIDER	{"A":["PD-直线"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	-	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	{"A":["PD-直线"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X11b	ROOM_DIVIDER	{"A":["PD-直线"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	-	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	{"A":["PD-直线"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X12a	ROOM_DIVIDER	{"A":["PD-直线"],"C":["PD-壁侧接头"]}	clear,clear	-	{"A":["PD-直线"],"C":["PD-壁侧接头"]}	{"A":["PD-直线"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X13a	ACOUSTIC_PARTITION	{"A":["PD-双片折屏"],"C":["PD-片间铰链"]}	clear,clear	-	{"A":["PD-双片折屏"],"C":["PD-片间铰链"]}	{"A":["PD-双片折屏"],"C":["PD-片间铰链"]}	{"A":"clear","C":"clear"}	-
+X14a	ACOUSTIC_PARTITION	{"A":["PD-双片折屏"],"C":["PD-无连接单片"]}	clear,clear	-	{"A":["PD-双片折屏"],"C":["PD-无连接单片"]}	{"A":["PD-双片折屏"]}	{"A":"inferred","C":"unknown"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X15a	HANGING_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接"],"D":["PD-顶轨吊挂"]}	clear,clear	-	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	{"D":["PD-顶轨吊挂"]}	{"C":"unknown","D":"clear"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X15b	HANGING_DIVIDER	{"C":["PD-轨道连接","PD-无连接单片"],"D":["PD-顶轨吊挂"]}	clear,clear	-	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	{"D":["PD-顶轨吊挂"]}	{"C":"unknown","D":"clear"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X16a	HANGING_DIVIDER	{"C":["PD-轨道连接"],"F":["PD-滑移"]}	clear,clear	-	{"C":["PD-轨道连接"],"F":["PD-滑移"]}	{"C":["PD-轨道连接"],"F":["PD-滑移"]}	{"C":"clear","F":"clear"}	-
+X17a	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	-	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X17b	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	-	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X18a	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,clear	-	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X18b	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,clear	-	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X19a	ROOM_DIVIDER	{"C":["PD-轨道连接"]}	clear,clear	-	{"C":["PD-轨道连接"]}	{"C":["PD-轨道连接"]}	{"C":"clear"}	-
+X20a	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头","PD-轨道连接"]}	clear,clear	-	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X20b	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-壁侧接头","PD-无连接单片"]}	clear,clear	-	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X21a	FIXED_SCREEN	{"C":["独立屏","靠墙接头"]}	clear,clear	-	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	{}	{"C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X21b	FIXED_SCREEN	{"C":["靠墙接头","独立屏"]}	clear,clear	-	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	{}	{"C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X22a	ROOM_DIVIDER	{"A":["直立隔断"],"C":["单片无铰","导轨连接"]}	clear,clear	-	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	{}	{"A":"unknown","C":"unknown"}	隔断称呼不足以确定片数和连接关系，请按同一交付配置核对。
+X22b	ROOM_DIVIDER	{"A":["直立隔断"],"C":["导轨连接","单片无铰"]}	clear,clear	-	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	{}	{"A":"unknown","C":"unknown"}	隔断称呼不足以确定片数和连接关系，请按同一交付配置核对。
+X23a	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头","PD-隐藏连接"]}	clear,clear	-	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X23b	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-隐藏连接","PD-壁侧接头","PD-无连接单片"]}	clear,clear	-	拒绝 C 维「隐藏连接」与「无连接单片」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X24a	GRILLE_PARTITION	{"A":["直立隔断"],"C":["独立屏","靠墙接头"]}	clear,clear	-	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	{}	{"A":"unknown","C":"unknown"}	隔断称呼不足以确定片数和连接关系，请按同一交付配置核对。
+X24b	GRILLE_PARTITION	{"A":["直立隔断"],"C":["靠墙接头","独立屏"]}	clear,clear	-	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	{}	{"A":"unknown","C":"unknown"}	隔断称呼不足以确定片数和连接关系，请按同一交付配置核对。
+X25a	ROOM_DIVIDER	{"C":["PD-壁侧接头"]}	clear,clear	-	{"C":["PD-壁侧接头"]}	{"C":["PD-壁侧接头"]}	{"C":"clear"}	-
+X26a	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	unknown,clear	-	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	{}	{"A":"unknown","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X26b	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	unknown,clear	-	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	{}	{"A":"unknown","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X27a	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,unknown	-	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	-
+X27b	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,unknown	-	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	-
+X28a	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	inferred,clear	-	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	{"A":["PD-单片直立"]}	{"A":"inferred","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X28b	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	inferred,clear	-	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	{"A":["PD-单片直立"]}	{"A":"inferred","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X29a	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-轨道连接"]}	clear,inferred	-	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X29b	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-轨道连接","PD-无连接单片"]}	clear,inferred	-	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X30a	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	inferred,clear	-	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	{"A":["PD-双片折屏"]}	{"A":"inferred","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X30b	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	inferred,clear	-	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	{"A":["PD-双片折屏"]}	{"A":"inferred","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X31a	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	-	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X31b	ROOM_DIVIDER	{"A":["PD-双片折屏"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	-	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	{"A":["PD-双片折屏"],"C":["PD-壁侧接头"]}	{"A":"inferred","C":"inferred"}	同一屏体的 A「双片折屏」与 C「无连接单片」矛盾。请核对片数和连接对象，套装或多配置请分别核实。
+X32a	ROOM_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接","PD-片间铰链"]}	clear,clear	-	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	{}	{"C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X32b	ROOM_DIVIDER	{"C":["PD-片间铰链","PD-轨道连接","PD-无连接单片"]}	clear,clear	-	拒绝 C 维「片间铰链」与「无连接单片」不能同时选择	{}	{"C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X33a	ROOM_DIVIDER	{"C":["PD-无连接单片","PD-壁侧接头","PD-磁吸"]}	clear,clear	-	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	{}	{"C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X33b	ROOM_DIVIDER	{"C":["PD-磁吸","PD-壁侧接头","PD-无连接单片"]}	clear,clear	-	拒绝 C 维「磁吸」与「无连接单片」不能同时选择	{}	{"C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X34a	ROOM_DIVIDER	{"C":["PD-无连接单片","PD-轨道连接","PD-绳索/吊线连接"]}	clear,clear	-	拒绝 C 维「无连接单片」与「轨道连接」不能同时选择	{}	{"C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X34b	ROOM_DIVIDER	{"C":["PD-绳索/吊线连接","PD-轨道连接","PD-无连接单片"]}	clear,clear	-	拒绝 C 维「绳索/吊线连接」与「无连接单片」不能同时选择	{}	{"C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X35a	HANGING_DIVIDER	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	clear,clear	-	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"]}	{"C":"clear","D":"clear"}	-
+X36a	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	-	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X36b	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	-	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X37a	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	-	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X37b	FIXED_SCREEN	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	-	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X38a	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	-	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X38b	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-壁侧接头","PD-无连接单片"]}	clear,clear	-	拒绝 C 维「壁侧接头」与「无连接单片」不能同时选择	{"A":["PD-单片直立"]}	{"A":"clear","C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+X39a	ROOM_DIVIDER	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	clear,clear	-	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	{"A":["PD-单片直立"],"C":["PD-壁侧接头"]}	{"A":"clear","C":"clear"}	-
+X40a	ROOM_DIVIDER	{"C":["PD-轨道连接"]}	clear,clear	-	{"C":["PD-轨道连接"]}	{"C":["PD-轨道连接"]}	{"C":"clear"}	-
+T0	ROOM_DIVIDER	{"C":["PD-壁侧接头"]}	clear,clear	PD-无连接单片	{"C":["PD-壁侧接头"]}	{"C":["PD-壁侧接头"]}	{"C":"clear"}	-
+T1	ROOM_DIVIDER	{"C":["PD-无连接单片"]}	clear,clear	PD-轨道连接	{"C":["PD-无连接单片"]}	{"C":["PD-无连接单片"]}	{"C":"clear"}	-
+T2	ROOM_DIVIDER	{"C":["PD-无连接单片","PD-壁侧接头"]}	clear,clear	PD-墙端锁扣	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	{}	{"C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+T3	ROOM_DIVIDER	{"C":["PD-轨道连接","PD-无连接单片"]}	clear,clear	PD-片间铰链	拒绝 C 维「轨道连接」与「无连接单片」不能同时选择	{}	{"C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+T4	ROOM_DIVIDER	{"C":["独立屏"]}	clear,clear	PD-壁侧接头	{"C":["PD-无连接单片"]}	{}	{"C":"unknown"}	隔断称呼不足以确定片数和连接关系，请按同一交付配置核对。
+T5	ROOM_DIVIDER	{"C":["PD-无连接单片","靠墙接头"]}	clear,clear	导轨连接	拒绝 C 维「无连接单片」与「壁侧接头」不能同时选择	{}	{"C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
+T6	ROOM_DIVIDER	{"C":["PD-壁侧接头","靠墙接头"]}	clear,clear	PD-无连接单片	{"C":["PD-壁侧接头"]}	{"C":["PD-壁侧接头"]}	{"C":"clear"}	-
+T7	ROOM_DIVIDER	{"C":["PD-越界"]}	clear,clear	独立屏|导轨连接	拒绝 C 维「PD-越界」未找到该品类的启用词条	{}	{"C":"unknown"}	C「无连接单片」与连接候选冲突。请核对同一片组的片数、连接对象和交付配置。
