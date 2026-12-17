@@ -1,0 +1,18 @@
+原分组	词二	参考型号或系列	来源	可核内容	仍缺判断依据	本轮结论
+补证后复审	LT-低压轨道供电	ERCO Eclipse 48V	https://www.erco.com/cdn/downloaddata/2025_01/db/pep-full/famspecs/1_2057/eclipse-48V-19322_2057_1-web.pdf#page=4	Minirail 供电和适配器说明	轨道电气接口独立于饰件，须锁定具体灯头和电压	保留互斥，待同配置实物
+补证后复审	LT-可充电	Flos Bon Jour Unplugged	https://flos.com/en/us/bon-jour-unplugged/M-bon-jour-unplugged.html	便携台灯充电资料	区分充电和插电，装饰罩随选配而异	保留互斥，待同配置实物
+补证后复审	LT-可调吊长	HAVSDJUP 805.978.02	https://www.ikea.com/us/en/p/havsdjup-cord-set-black-80597802/	线组长度可调	线组独售，缺整灯交付清单时不能继承	保留互斥，待同配置实物
+补证后复审	LT-可调焦	ERCO Eclipse 48V	https://www.erco.com/cdn/downloaddata/2025_01/db/pep-full/famspecs/1_2057/eclipse-48V-19322_2057_1-web.pdf#page=4	Zoom 镜片可变光束角	按镜片型号区分，不能把全系列都判为调焦	保留互斥，待同配置实物
+补证后复审	LT-可转向	ERCO Eclipse 48V	https://www.erco.com/cdn/downloaddata/2026_01/db/pep-full/famspecs/2_1033/eclipse-48V-Eclipse_48V_1033_2-web.pdf#page=2	灯头俯仰与旋转范围	转向不等于调焦，核对连接座	保留互斥，待同配置实物
+补证后复审	LT-应急供电	Signify EM152C	https://www.signify.com/api/assets/v1/file/Signify/content/LP_CF_10684621_EU.en_AE.PROF.CF/Emergency_Surface_Mounted_Downlight.pdf#page=1	应急灯具及电池资料	单有电池不能推出应急模式	保留互斥，待同配置实物
+补证后复审	LT-模块更换	Flos UT Pro 09.7325.14A	https://professional.flos.com/en/global/product/ut-pro-surface-175-on-board-dimmer-included-09.7325.14a/	专业人员可更换 LED 光源	光源、控制器与整模块分开，不推断用户可换	保留互斥，待同配置实物
+补证后复审	DK-横梁拉杆	TROTTEN	https://www.ikea.com/us/en/p/trotten-desk-white-s59621917/	腿、中梁和支架分项	下架中梁不必位于侧面，需看两侧	保留互斥，待同配置实物
+补证后复审	DK-双面连接	Herman Miller Renew Link	https://www.hermanmiller.com/en_us/products/workspaces/workstations/renew-link/specs/	背靠背工位布局图	办公工位跨类对照，未证明家用书桌共用连接件	保留互斥，待同配置实物
+待判	LT-彩色玻璃	JAKOBSBYN 503.330.49	https://www.ikea.com/us/en/p/jakobsbyn-pendant-lamp-shade-smoked-50333049/	烟色玻璃灯罩	有色基材、附加彩饰应分开，灯罩不能代替整灯	保留互斥，待同配置实物
+待判	LT-镂空雕花	KVÄLLSDOPP 106.039.53	https://www.ikea.com/us/en/p/kvaellsdopp-pendant-lamp-shade-black-10603953/	有规律的透光孔纹	散热穿孔和装饰孔纹用途不同	保留互斥，待同配置实物
+待判	DK-前挡板	MITTZON 底架	https://www.ikea.com/my/en/assembly_instructions/mittzon-underframe-for-desk-white__AA-2382925-7-100.pdf#page=18	台面下方两支脚之间的挡板	核对正面与两侧组织，不能按前挡板推出侧板	保留互斥，待同配置实物
+待判	DK-桌面屏风	IKEA 办公屏风指南	https://www.ikea.com/ph/en/files/pdf/5a/28/5a286d64/fy26-ph-hfb-03-latest-office_buying_guide-store-v1-1.pdf#page=35	后挂和侧夹两种位置	位置改变会改变侧件判断，需确认选配	保留互斥，待同配置实物
+待判	DK-可拆下桌上架	PÅHL 105.195.01	https://www.ikea.com/us/en/p/pahl-add-on-unit-white-10519501/	桌上增配搁架	独售不代表免工具可拆，查与桌面和墙连接	保留互斥，待同配置实物
+待判	DK-悬挂轨	LÄRANDE	https://www.ikea.com/es/en/p/larande-desk-with-pull-out-storage-unit-white-00492795/	短边有金属挂杆，挂钩另售	本例可见侧件，不能据此放开无侧件	保留互斥，待同配置实物
+待判	DK-挡书条	RELATERA 305.590.01	https://www.ikea.com/mx/en/p/relatera-book-end-light-grey-green-30559001/	可移书挡夹在桌板或层架上	附件书挡与固定挡书条不同，缺一体式证据	保留互斥，待同配置实物
+待判	DK-铰接柜门	MICKE 装配图	https://www.ikea.com/gb/en/assembly_instructions/micke-desk-anthracite-red__AA-476615-12-100.pdf#page=38	柜门通过铰链安装	柜门所在柜体是否形成侧件须看成品全貌	保留互斥，待同配置实物

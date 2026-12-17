@@ -12,6 +12,27 @@ const room: ManualLayoutRoom = {
 }
 
 describe('manual furniture templates', () => {
+  it('keeps historic IDs, anchors and conservative edge warnings at every quarter turn', () => {
+    const ids = `desk-straight desk-l desk-l-rounded desk-u desk-manager desk-manager-double desk-manager-l
+      desk-manager-l-plain desk-executive desk-executive-l desk-executive-l-double desk-training desk-standing
+      counter-straight counter-l chair-office chair-meeting chair-visitor chair-lounge stool-high table-conference-rect
+      table-conference-oval table-meeting-round table-meeting-square cabinet-low cabinet-short cabinet-high
+      cabinet-mobile shelf-open locker-staff sofa-single sofa-double sofa-triple coffee-rect coffee-round
+      printer-copier water-dispenser plant whiteboard display-screen`.split(/\s+/)
+    for (const id of ids) {
+      const template = MANUAL_FURNITURE_TEMPLATES.find(t => t.id === id)!
+      expect(template, id).toBeDefined()
+      for (const rotationDeg of [0, 90, 180, 270] as const) {
+        const item = { ...newFurnitureItem(template, room.clientId, 2500, 2200), rotationDeg }
+        const w = rotationDeg % 180 ? template.depthMm : template.widthMm
+        const h = rotationDeg % 180 ? template.widthMm : template.depthMm
+        expect(furnitureBounds(item)).toEqual({ x: 2500 - w / 2, y: 2200 - h / 2, w, h })
+        expect(furnitureOverlap(item, { ...item, xMm: 2500 + w })).toBe(false)
+        expect(furnitureOverlap(item, { ...item, xMm: 2500 + w - 1 })).toBe(true)
+      }
+    }
+  })
+
   it('offers 40 distinct office objects including the reference desk and cabinet variants', () => {
     expect(MANUAL_FURNITURE_TEMPLATES).toHaveLength(40)
     const ids = new Set(MANUAL_FURNITURE_TEMPLATES.map(item => item.id))
