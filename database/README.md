@@ -25,10 +25,30 @@ database/
 │   ├── cross_domain_fk.sql      # 跨域/循环引用后置外键 ALTER（字母序排数字域文件之后执行）
 │   └── zz_seed.sql              # 必需字典/权限种子（zz 前缀保证最后执行，原 seed_required_data.sql）
 ├── ops/
+│   ├── restore_material_sources.sql  # 承接历史商品时可选，默认仅预览
 │   └── reset_db.sql             # 数据库重置脚本（自包含单文件：DROP + 重建 + 必需种子 + 开发测试账号 + 序列对齐）
 ├── seed_style_knowledge.sql     # 风格知识库种子数据
 └── seed_dev_data.sql            # 开发/演示种子（弱口令测试账号 + 演示工厂/产品，仅开发环境，绝不进生产）
 ```
+
+## 历史材质来源兼容
+
+仅供需要接收旧库 FABRIC、MESH、PB、PLASTIC 四个 material 码的目标环境使用。先看[影响与隔离验收](../docs/08-roadmap/P1.8A-历史材质来源兼容验收.md)。脚本独立于初始化、重置及迁移。加入 MESH 后，E 中的裸词“网布”须改为明确来源的编码。保留 fabric:WB，不自动改写商品。
+
+在仓库根目录使用连接目标库的独立 psql 会话，先确认数据库名和环境。以下第一条命令只读。第二条命令仅在另建的隔离容器中运行测试，需 Docker 和 pgvector/pgvector:pg16 镜像。
+
+```sh
+psql -X -d <目标库> -f database/ops/restore_material_sources.sql
+node scripts/test_material_source_compat.js
+```
+
+缺码为空时无需操作。出现 conflict 时先核对目标字典、状态和别名。若已确认承接历史码且可接受重名影响，在应用启动前或维护窗口中执行，参数必须与预览的 missing_codes 完全一致。仅当四项均缺时使用下例。
+
+```sh
+psql -X -d <目标库> -v restore_material_codes=FABRIC,MESH,PB,PLASTIC -f database/ops/restore_material_sources.sql
+```
+
+插入缺项和审计在同一事务中完成，不覆盖已有词条。再次预览确认无缺码。直接 SQL 不触发应用缓存清理，恢复服务前刷新各实例的字典缓存，启用 Redis 时也需确认共享缓存已失效。若目标库已有别名或历史映射差异，按来源核对后再导入商品。
 
 ## 种子数据分类
 
