@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '@/styles/productDialogs.css'
 import { computed, ref, watch } from 'vue'
 import { useMessage } from 'naive-ui'
 import { getDuplicateSuspects, mergeProducts, previewMerge } from '@/api/product'
@@ -133,7 +134,7 @@ async function handleSubmit() {
     :show="show"
     preset="card"
     title="合并到同款产品"
-    style="width: 720px;"
+    class="product-dialog product-dialog--wide"
     :mask-closable="!submitting"
     @update:show="(v: boolean) => emit('update:show', v)"
   >

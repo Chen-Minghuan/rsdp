@@ -11,6 +11,7 @@ import {
   type DataTableColumns
 } from 'naive-ui'
 import type { ProductStyleMatch, RecognitionHistoryItem } from '@/types/product'
+import { displayTime } from '@/utils/productDetail'
 import StatusPill from '@/components/StatusPill.vue'
 import { toKeyValuePairs, toRawText, type KeyValuePair } from '@/utils/jsonDisplay'
 
@@ -104,7 +105,8 @@ const recognitionColumns: DataTableColumns<RecognitionHistoryItem> = [
   {
     title: '识别时间',
     key: 'createdAt',
-    width: 180
+    width: 180,
+    render: row => displayTime(row.createdAt) || '—'
   },
   {
     title: '模型',
@@ -202,6 +204,7 @@ const recognitionColumns: DataTableColumns<RecognitionHistoryItem> = [
 
     <n-card title="AI 识别记录" size="small">
       <n-data-table
+        :scroll-x="900"
         :columns="recognitionColumns"
         :data="recognitions || []"
         :bordered="true"
@@ -214,9 +217,10 @@ const recognitionColumns: DataTableColumns<RecognitionHistoryItem> = [
 
 <style scoped>
 .style-match {
-  padding: 12px;
+  padding: 16px;
   border: 1px solid var(--rsdp-border);
-  border-radius: var(--rsdp-radius);
+  border-radius: 10px;
+  background: #fafbfa;
 }
 
 .style-match-header {
@@ -227,7 +231,7 @@ const recognitionColumns: DataTableColumns<RecognitionHistoryItem> = [
 }
 
 .style-match-name {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--rsdp-text);
 }

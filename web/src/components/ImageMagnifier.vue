@@ -119,8 +119,9 @@ function onLeave() {
   lensActive.value = false
 }
 
-function openViewer() {
+function openViewer(event?: Event) {
   if (!props.clickViewer) return
+  event?.preventDefault()
   lensActive.value = false
   showViewer.value = true
 }
@@ -142,6 +143,10 @@ function openViewer() {
       draggable="false"
       @load="onLoad"
       @error="onError"
+      :role="clickViewer ? 'button' : undefined"
+      :tabindex="clickViewer ? 0 : undefined"
+      @keydown.enter="openViewer"
+      @keydown.space="openViewer"
       @click="openViewer"
     >
     <div v-if="lensActive" class="magnifier-lens" :style="lensStyle" />
@@ -150,9 +155,14 @@ function openViewer() {
     <!-- 大图弹窗挂到 body，与详情侧栏的 sticky 层级解耦。 -->
     <n-modal v-if="clickViewer" v-model:show="showViewer" to="body" transform-origin="center">
       <div class="magnifier-viewer" role="dialog" aria-modal="true" aria-label="产品图片预览">
-        <button type="button" aria-label="关闭图片预览" class="magnifier-viewer-close" @click="showViewer = false">
+        <header>
+          <strong>{{ alt || '图片预览' }}</strong>
+          <button type="button" aria-label="关闭图片预览" @click="showViewer = false">×</button>
+        </header>
+        <button type="button" aria-label="收起大图" class="magnifier-viewer-close" @click="showViewer = false">
           <img :src="displaySrc" :alt="alt" class="magnifier-viewer-img" draggable="false">
         </button>
+        <slot name="viewer-controls" />
       </div>
     </n-modal>
   </div>
@@ -200,7 +210,17 @@ function openViewer() {
   z-index: 10;
 }
 
+.magnifier-viewer {
+  background: white;
+  border-radius: 14px;
+  overflow: hidden;
+  max-width: 94vw;
+}
+.magnifier-viewer header { display: flex; align-items: center; padding: 10px 16px; justify-content: space-between; gap: 12px; }
+.magnifier-viewer strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.magnifier-viewer header button { border: 0; background: transparent; cursor: pointer; font-size: 24px; }
 .magnifier-viewer-close {
+  margin: auto;
   display: block;
   padding: 0;
   border: 0;
@@ -211,7 +231,7 @@ function openViewer() {
 .magnifier-viewer-img {
   display: block;
   max-width: 92vw;
-  max-height: 92vh;
+  max-height: calc(92dvh - 120px);
   object-fit: contain;
 }
 

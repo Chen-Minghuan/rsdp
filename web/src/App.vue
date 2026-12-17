@@ -239,7 +239,8 @@ async function openConsult() {
         <n-message-provider>
           <n-notification-provider>
             <n-dialog-provider>
-              <router-view />
+              <!-- 切换款式时销毁旧详情的编辑表单和待提交报价，避免把旧输入提交给新商品。 -->
+              <router-view :key="route.name === 'ProductDetail' ? route.path : undefined" />
               <SelectionBasket v-if="showSelectionBasket" />
             </n-dialog-provider>
           </n-notification-provider>

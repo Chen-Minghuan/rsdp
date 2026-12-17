@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { NButton, NEmpty, NSpin, NTag } from 'naive-ui'
+import { dictLabel, priceText } from '@/utils/productDetail'
+import type { DictItem } from '@/types/dict'
 import type { Rsku } from '@/types/rsku'
 import type { RspuVariant } from '@/types/variant'
 import { formatDimensions } from '@/utils/jsonDisplay'
@@ -15,6 +17,10 @@ import { formatDimensions } from '@/utils/jsonDisplay'
  */
 const props = defineProps<{
   variantList: RspuVariant[]
+  materialOptions: DictItem[]
+  colorOptions: DictItem[]
+  sizeOptions: DictItem[]
+  confidenceOptions: DictItem[]
   productSalePrice?: number | null
   variantLoading: boolean
   rskuList: Rsku[]
@@ -31,8 +37,8 @@ const emit = defineEmits<{
   (e: 'create-variant'): void
   /** 归并变体（归类工作台配套：源变体并入同产品另一变体） */
   (e: 'merge-variant', row: RspuVariant): void
-  (e: 'create-rsku'): void
-  (e: 'batch-create-rsku'): void
+  (e: 'create-rsku', variantId?: string): void
+  (e: 'batch-create-rsku', variantId?: string): void
   (e: 'delete-rsku', row: Rsku): void
   (e: 'open-rsku', row: Rsku): void
 }>()
@@ -53,6 +59,8 @@ watch(
   },
   { immediate: true }
 )
+
+const selectedId = computed(() => selectedVariantId.value === 'all' ? undefined : selectedVariantId.value)
 
 const filteredRskus = computed(() =>
   selectedVariantId.value === 'all'
@@ -81,9 +89,9 @@ function variantMinPrice(variantId: string): number | null {
 function variantMeta(v: RspuVariant): string {
   const dim = formatDimensions(v.dimensions)
   const parts = [
-    dim !== '-' ? dim : (v.sizeText || ''),
-    v.colorCode || v.colorText || '',
-    v.materialCode || v.materialText || ''
+    dim !== '-' ? dim : dictLabel(props.sizeOptions, v.sizeCode, v.sizeText),
+    dictLabel(props.colorOptions, v.colorCode, v.colorText),
+    dictLabel(props.materialOptions, v.materialCode, v.materialText)
   ]
   return parts.filter(Boolean).join(' · ')
 }
@@ -98,11 +106,12 @@ function resolveVariantName(variantId?: string): string {
 function rskuMetaItems(row: Rsku): string[] {
   const items: string[] = []
   if (row.factorySku) items.push(`SKU ${row.factorySku}`)
-  if (row.materialCode) items.push(`材质 ${row.materialCode}`)
+  if (row.materialCode) items.push(`材质 ${dictLabel(props.materialOptions, row.materialCode)}`)
+  if (row.materialDescription) items.push(row.materialDescription)
   if (row.leadTimeDays != null) items.push(`交期 ${row.leadTimeDays} 天`)
-  if (row.moq != null) items.push(`MOQ ${row.moq}`)
+  if (row.moq != null) items.push(`起订量 ${row.moq}`)
   if (row.warrantyYears != null) items.push(`质保 ${row.warrantyYears} 年`)
-  if (row.quoteConfidence) items.push(`置信度 ${row.quoteConfidence}`)
+  if (row.quoteConfidence) items.push(`置信度 ${dictLabel(props.confidenceOptions, row.quoteConfidence)}`)
   if (row.shippingFrom) items.push(row.shippingFrom)
   return items
 }
@@ -135,34 +144,38 @@ function handleOpenRsku(row: Rsku) {
           <span class="variant-stats">{{ rskuList.length }} 条</span>
         </button>
 
-        <button
-          v-for="v in variantList"
-          :key="v.variantId"
-          type="button"
-          class="variant-item"
-          :class="{ active: selectedVariantId === v.variantId }"
-          @click="selectedVariantId = v.variantId"
-        >
-          <span class="variant-name-row">
-            <span class="variant-name">{{ v.displayName || v.variantId }}</span>
-            <n-tag v-if="v.status !== 'active'" size="tiny">{{ v.status }}</n-tag>
-          </span>
-          <span v-if="variantMeta(v)" class="variant-meta">{{ variantMeta(v) }}</span>
-          <span v-if="v.status === 'active'" class="variant-sale-price">
-            规格售价 {{ v.retailPrice != null || productSalePrice != null
-              ? '¥' + Number(v.retailPrice ?? productSalePrice).toFixed(2) : '—' }}
-          </span>
-          <span class="variant-footer">
-            <span class="variant-stats">
-              {{ variantRskus(v.variantId).length }} 条报价<template v-if="variantMinPrice(v.variantId) != null"> · 最低出厂价 ¥{{ Number(variantMinPrice(v.variantId)).toFixed(2) }}</template>
+        <div v-for="v in variantList" :key="v.variantId" class="variant-row">
+          <button
+            type="button"
+            class="variant-item"
+            :class="{ active: selectedVariantId === v.variantId }"
+            :aria-pressed="selectedVariantId === v.variantId"
+            @click="selectedVariantId = v.variantId"
+          >
+            <span class="variant-name-row">
+              <span class="variant-name">{{ v.displayName || v.variantId }}</span>
+              <n-tag v-if="v.status !== 'active'" size="tiny">{{ v.status }}</n-tag>
             </span>
-            <span
-              v-if="canCreateVariant && variantList.length >= 2 && v.status === 'active'"
-              class="merge-link"
-              @click.stop="emit('merge-variant', v)"
-            >归并</span>
-          </span>
-        </button>
+            <span v-if="variantMeta(v)" class="variant-meta">{{ variantMeta(v) }}</span>
+            <span v-if="v.status === 'active'" class="variant-sale-price">
+              规格售价 {{ priceText(v.retailPrice ?? productSalePrice) }}
+            </span>
+            <span class="variant-footer">
+              <span class="variant-stats">
+                {{ variantRskus(v.variantId).length }} 条报价<template v-if="variantMinPrice(v.variantId) != null"> · 最低出厂价 {{ priceText(variantMinPrice(v.variantId)) }}</template>
+              </span>
+            </span>
+          </button>
+          <button
+            v-if="canCreateVariant && variantList.length >= 2 && v.status === 'active'"
+            class="merge-link"
+            type="button"
+            :aria-label="'归并变体 ' + v.displayName"
+            @click="emit('merge-variant', v)"
+          >
+            归并
+          </button>
+        </div>
 
         <n-empty
           v-if="!variantLoading && variantList.length === 0"
@@ -177,8 +190,8 @@ function handleOpenRsku(row: Rsku) {
       <div class="panel-header">
         <span class="panel-title">{{ selectedLabel }}的工厂报价（{{ filteredRskus.length }}）</span>
         <span v-if="canCreateRsku" class="panel-actions">
-          <n-button size="small" type="primary" @click="emit('create-rsku')">新增报价</n-button>
-          <n-button size="small" type="info" @click="emit('batch-create-rsku')">批量新增</n-button>
+          <n-button size="small" type="primary" @click="emit('create-rsku', selectedId)">新增报价</n-button>
+          <n-button size="small" @click="emit('batch-create-rsku', selectedId)">批量新增</n-button>
         </span>
       </div>
 
@@ -191,7 +204,8 @@ function handleOpenRsku(row: Rsku) {
             role="button"
             tabindex="0"
             @click="handleOpenRsku(row)"
-            @keydown.enter="handleOpenRsku(row)"
+            @keydown.enter.self="handleOpenRsku(row)"
+            @keydown.space.self.prevent="handleOpenRsku(row)"
           >
             <div class="rsku-main">
               <div class="rsku-factory-group">
@@ -201,7 +215,7 @@ function handleOpenRsku(row: Rsku) {
                 </span>
               </div>
               <span class="rsku-price">
-                {{ row.factoryPrice != null ? `出厂价 ¥${Number(row.factoryPrice).toFixed(2)}` : '—' }}
+                {{ row.factoryPrice != null ? `出厂价 ${priceText(row.factoryPrice)}` : '—' }}
               </span>
             </div>
             <div class="rsku-code">{{ row.rskuCode || row.rskuId }}</div>
@@ -234,14 +248,15 @@ function handleOpenRsku(row: Rsku) {
 <style scoped>
 .vr-layout {
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
-  gap: 16px;
+  grid-template-columns: minmax(300px, 32%) minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  gap: 26px;
   align-items: start;
 }
 
 @media (max-width: 960px) {
   .vr-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -250,7 +265,8 @@ function handleOpenRsku(row: Rsku) {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
 }
 
 .panel-title {
@@ -278,11 +294,12 @@ function handleOpenRsku(row: Rsku) {
   flex-direction: column;
   gap: 4px;
   width: 100%;
-  padding: 10px 12px;
+  padding: 14px 16px;
+  font: inherit;
   text-align: left;
   background: var(--rsdp-card-bg);
   border: 1px solid var(--rsdp-border);
-  border-radius: var(--rsdp-radius);
+  border-radius: 10px;
   cursor: pointer;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
@@ -292,8 +309,9 @@ function handleOpenRsku(row: Rsku) {
 }
 
 .variant-item.active {
-  border-color: var(--rsdp-primary);
-  box-shadow: 0 0 0 1px var(--rsdp-primary);
+  border-color: #6c8b7a;
+  background: #f3f7f4;
+  box-shadow: inset 3px 0 #547260;
 }
 
 .variant-name-row {
@@ -303,7 +321,7 @@ function handleOpenRsku(row: Rsku) {
 }
 
 .variant-name {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--rsdp-text);
 }
@@ -330,7 +348,15 @@ function handleOpenRsku(row: Rsku) {
   color: var(--rsdp-text-secondary);
 }
 
+.variant-row { position: relative; }
+.variant-row .variant-stats { padding-right: 46px; }
 .merge-link {
+  position: absolute;
+  right: 12px;
+  bottom: 11px;
+  background: transparent;
+  border: 0;
+  padding: 4px;
   font-size: 12px;
   color: var(--rsdp-text-secondary);
   cursor: pointer;
@@ -350,10 +376,10 @@ function handleOpenRsku(row: Rsku) {
 
 .rsku-item {
   position: relative;
-  padding: 10px 14px;
+  padding: 16px 18px;
   background: var(--rsdp-card-bg);
   border: 1px solid var(--rsdp-border);
-  border-radius: var(--rsdp-radius);
+  border-radius: 10px;
   cursor: pointer;
   transition: border-color 0.15s;
 }
@@ -365,6 +391,7 @@ function handleOpenRsku(row: Rsku) {
 .rsku-main {
   display: flex;
   align-items: baseline;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 12px;
 }
@@ -372,6 +399,7 @@ function handleOpenRsku(row: Rsku) {
 .rsku-factory-group {
   display: flex;
   align-items: baseline;
+  flex-wrap: wrap;
   gap: 8px;
   min-width: 0;
 }
@@ -389,11 +417,13 @@ function handleOpenRsku(row: Rsku) {
 
 .rsku-price {
   flex-shrink: 0;
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 700;
   font-family: var(--rsdp-font-mono);
   color: var(--rsdp-price);
 }
+
+.rsku-code, .rsku-meta, .rsku-notes { padding-right: 48px; }
 
 .rsku-code {
   margin-top: 2px;
@@ -422,7 +452,7 @@ function handleOpenRsku(row: Rsku) {
 
 .rsku-delete {
   position: absolute;
-  right: 10px;
-  bottom: 8px;
+  right: 14px;
+  bottom: 12px;
 }
 </style>

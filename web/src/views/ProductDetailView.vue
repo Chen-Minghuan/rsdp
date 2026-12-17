@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
-import { useRoute, useRouter, onBeforeRouteUpdate } from 'vue-router'
+import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
   NAlert,
   NButton,
@@ -16,11 +16,15 @@ import {
   NSelect,
   NSpace,
   NSpin,
-  NTag,
+  NTabs,
+  NTabPane,
   useDialog,
   useMessage,
   type DropdownOption
 } from 'naive-ui'
+import { categoryPathText, displayTime, priceText } from '@/utils/productDetail'
+import ProductDescription from '@/components/product/ProductDescription.vue'
+import '@/styles/productDialogs.css'
 import PageContainer from '@/components/PageContainer.vue'
 import HoverZoomImage from '@/components/HoverZoomImage.vue'
 import ProductPicker from '@/components/ProductPicker.vue'
@@ -43,7 +47,7 @@ import { useUserStore } from '@/stores/user'
 import { PERMISSIONS, ROLES } from '@/utils/constants'
 import SixDimFields from '@/components/product/SixDimFields.vue'
 import { sixDimValues } from '@/utils/sixDimLabels'
-import { SIX_DIM_KEYS } from '@/composables/useSixDimCatalog'
+import { invalidateSixDimCatalog, SIX_DIM_KEYS } from '@/composables/useSixDimCatalog'
 import type { ProductDetail, ProductSummary, ProductUpdateRequest } from '@/types/product'
 import { entryActorLabel, hasVerifiedFactoryOwner, sourceLabel } from '@/utils/catalogSource'
 import type { DictItem } from '@/types/dict'
@@ -59,6 +63,7 @@ const route = useRoute()
 const signal = useRequestAbort()
 const router = useRouter()
 const dialog = useDialog()
+let confirmation: ReturnType<typeof dialog.warning> | undefined
 const message = useMessage()
 const userStore = useUserStore()
 const rspuId = ref(route.params.rspuId as string)
@@ -81,8 +86,9 @@ const selectedFavoriteFolderId = ref<string | null>(null)
 
 async function refreshFavoriteStatus() {
   try {
-    const ids = await checkFavorites([rspuId.value])
-    isFavorited.value = ids.includes(rspuId.value)
+    const id = rspuId.value
+    const ids = await checkFavorites([id])
+    if (id === rspuId.value) isFavorited.value = ids.includes(id)
   } catch (e) {
     console.error('加载收藏状态失败', e)
   }
@@ -115,11 +121,11 @@ async function toggleFavorite() {
 
   favoriteLoading.value = true
   try {
-    const result = await addFavorite({ rspuId: rspuId.value })
+    await addFavorite({ rspuId: rspuId.value })
     isFavorited.value = true
-    message.success(`已收藏（${result.favoriteId}）`)
+    message.success('已加入收藏')
   } catch (e) {
-    errorMessage.value = e instanceof Error ? e.message : '收藏操作失败'
+    message.error(e instanceof Error ? e.message : '收藏操作失败')
   } finally {
     favoriteLoading.value = false
   }
@@ -128,15 +134,15 @@ async function toggleFavorite() {
 async function confirmAddFavorite() {
   favoriteLoading.value = true
   try {
-    const result = await addFavorite({
+    await addFavorite({
       rspuId: rspuId.value,
       folderId: selectedFavoriteFolderId.value || undefined
     })
     isFavorited.value = true
     showFavoriteFolderModal.value = false
-    message.success(`已收藏（${result.favoriteId}）`)
+    message.success('已加入收藏')
   } catch (e) {
-    errorMessage.value = e instanceof Error ? e.message : '收藏操作失败'
+    message.error(e instanceof Error ? e.message : '收藏操作失败')
   } finally {
     favoriteLoading.value = false
   }
@@ -293,6 +299,14 @@ const batchRskuProductLevel = computed(() => {
 const quoteConfidenceOptions = ref<DictItem[]>([])
 
 const variantList = ref<RspuVariant[]>([])
+const variantOptions = computed(() => {
+  const counts = new Map<string, number>()
+  for (const v of variantList.value) counts.set(v.displayName, (counts.get(v.displayName) || 0) + 1)
+  return variantList.value.map(v => ({
+    value: v.variantId,
+    label: counts.get(v.displayName) === 1 && v.displayName ? v.displayName : [v.displayName, v.variantId].filter(Boolean).join(' · ')
+  }))
+})
 const variantLoading = ref(false)
 const showVariantModal = ref(false)
 const submittingVariant = ref(false)
@@ -408,17 +422,41 @@ const pageTitle = computed(() => {
   return r?.productName || r?.rspuCode || rspuId.value
 })
 
-function resolveStyleName(code: string) {
-  return positioningOptions.value.find(s => s.dictCode === code)?.dictName || code
-}
-
-/** 副标题：品类路径 · 主风格 · 创建时间。 */
-const pageSubtitle = computed(() => {
-  const r = detail.value?.rspu
-  if (!r) return ''
-  const parts = [r.categoryPath, resolveStyleName(r.positioningLabel), `创建于 ${r.createdAt || '-'}`]
-  return parts.filter(Boolean).join(' · ')
+const sourceName = computed(() => {
+  const d = detail.value
+  return d && sourceLabel(d.rspu.sourceChannel, d.sourceFactoryName || d.ownerFactoryName || d.rspu.ownerFactoryCode,
+    Boolean(d.sourceFactoryName) || d.rspu.ownerVerified)
 })
+
+const sourceRows = computed(() => {
+  if (!detail.value) return []
+  const { rspu: r, entrySource: entry } = detail.value
+  const actor = entry && entryActorLabel(entry.actorName, entry.actorUsername, entry.actorKind)
+  return [
+    { label: '业务编码', value: r.rspuCode, copy: true },
+    { label: 'RSPU ID', value: r.rspuId, copy: true },
+    { label: '历史外部编码', value: r.externalCode, copy: true },
+    { label: '一级品类编码', value: r.categoryCode },
+    { label: '二级品类编码', value: r.productTypeCode },
+    { label: '主色 HSV', value: r.colorPrimaryHsv?.join(', ') },
+    { label: '录入渠道', value: sourceName.value },
+    { label: '录入人', value: entry?.actorKind === 'SERVICE_ACCOUNT' ? (actor || '服务账号') + ' · 个人录入人未记录' : entry && (actor || '待核验') },
+    { label: '录入时间', value: displayTime(entry?.recordedAt) },
+    { label: '导入批次', value: entry?.batchId, copy: true },
+    { label: '来源模型', value: r.sourceAgentVersion },
+    { label: '创建时间', value: displayTime(r.createdAt) },
+    { label: '更新时间', value: displayTime(r.updatedAt) }
+  ].filter(row => row.value)
+})
+
+async function copyText(value: string) {
+  try {
+    await navigator.clipboard.writeText(value)
+    message.success('已复制')
+  } catch {
+    message.error('复制失败')
+  }
+}
 
 /** 全部 RSKU 中的最低出厂价。 */
 const minFactoryPrice = computed(() => {
@@ -478,24 +516,28 @@ async function loadDetail() {
   if (!validateRspuId()) return
   loading.value = true
   errorMessage.value = ''
+  const id = rspuId.value
   try {
-    detail.value = await getProductDetail(rspuId.value, { signal })
+    const result = await getProductDetail(id, { signal })
+    if (id === rspuId.value) detail.value = result
   } catch (e) {
-    errorMessage.value = e instanceof Error ? e.message : '加载产品详情失败'
+    if (id === rspuId.value) errorMessage.value = e instanceof Error ? e.message : '加载产品详情失败'
   } finally {
-    loading.value = false
+    if (id === rspuId.value) loading.value = false
   }
 }
 
 async function loadRskuList() {
   if (!validateRspuId()) return
   rskuLoading.value = true
+  const id = rspuId.value
   try {
-    rskuList.value = await listRskuByRspu(rspuId.value, { signal })
+    const result = await listRskuByRspu(id, { signal })
+    if (id === rspuId.value) rskuList.value = result
   } catch (e) {
-    errorMessage.value = e instanceof Error ? e.message : '加载报价失败'
+    if (id === rspuId.value) errorMessage.value = e instanceof Error ? e.message : '加载报价失败'
   } finally {
-    rskuLoading.value = false
+    if (id === rspuId.value) rskuLoading.value = false
   }
 }
 
@@ -531,6 +573,7 @@ async function confirmVariantMerge() {
     showVariantMergeModal.value = false
     await loadVariants()
     await loadRskuList()
+    await loadDetail()
   } catch (e) {
     // 同厂同配置报价冲突等由后端阻断并返回明细，原样展示给用户
     message.error(e instanceof Error ? e.message : '变体归并失败')
@@ -542,12 +585,14 @@ async function confirmVariantMerge() {
 async function loadVariants() {
   if (!validateRspuId()) return
   variantLoading.value = true
+  const id = rspuId.value
   try {
-    variantList.value = await listVariantsByRspu(rspuId.value, { signal })
+    const result = await listVariantsByRspu(id, { signal })
+    if (id === rspuId.value) variantList.value = result
   } catch (e) {
-    errorMessage.value = e instanceof Error ? e.message : '加载变体失败'
+    if (id === rspuId.value) errorMessage.value = e instanceof Error ? e.message : '加载变体失败'
   } finally {
-    variantLoading.value = false
+    if (id === rspuId.value) variantLoading.value = false
   }
 }
 
@@ -636,11 +681,11 @@ async function handleCreateDict() {
   const code = dictCreateForm.value.dictCode.trim()
   const name = dictCreateForm.value.dictName.trim()
   if (!code) {
-    errorMessage.value = '请输入字典编码'
+    message.error('请输入字典编码')
     return
   }
   if (!name) {
-    errorMessage.value = '请输入字典名称'
+    message.error('请输入字典名称')
     return
   }
 
@@ -673,12 +718,13 @@ async function handleCreateDict() {
       }
     }
 
+    if (dictCreateType.value !== 'scene') invalidateSixDimCatalog()
     const dictTypeLabel = dictCreateType.value === 'material' ? '材质' : dictCreateType.value === 'fabric' ? '面料' : '场景'
     successMessage.value = `已新增${dictTypeLabel}标签：${name}`
     showDictCreateModal.value = false
   } catch (e) {
     successMessage.value = ''
-    errorMessage.value = e instanceof Error ? e.message : '创建标签失败'
+    message.error(e instanceof Error ? e.message : '创建标签失败')
   } finally {
     submittingDictCreate.value = false
   }
@@ -712,7 +758,7 @@ async function handleUpdateProduct() {
   const styles = editForm.value.styleCodes ?? []
   const preserveGrade = currentGrade.value && JSON.stringify(styles) === JSON.stringify(originalStyles.value)
   if (!styles.length && !preserveGrade) {
-    errorMessage.value = '请选择风格/定位标签'
+    message.error('请选择风格/定位标签')
     return
   }
 
@@ -727,7 +773,7 @@ async function handleUpdateProduct() {
       keySpecs = JSON.parse(editForm.value.keySpecsJson.trim())
     }
   } catch {
-    errorMessage.value = '关键规格 JSON 格式不正确'
+    message.error('关键规格 JSON 格式不正确')
     return
   }
 
@@ -757,23 +803,24 @@ async function handleUpdateProduct() {
   successMessage.value = ''
 
   try {
-    await updateProduct(rspuId.value, request)
-    successMessage.value = '产品元数据已更新'
+    const warning = await updateProduct(rspuId.value, request)
+    if (warning) message.warning(warning, { duration: 9000 })
+    else successMessage.value = '产品元数据已更新'
     showEditModal.value = false
     await loadDetail()
   } catch (e) {
     successMessage.value = ''
-    errorMessage.value = e instanceof Error ? e.message : '更新失败'
+    message.error(e instanceof Error ? e.message : '更新失败')
   } finally {
     submittingEdit.value = false
   }
 }
 
-function openRskuModal() {
+function openRskuModal(variantId?: string) {
   const factories = selectableFactories.value
   rskuForm.value = {
     factoryCode: factories.length === 1 ? factories[0].factoryCode : '',
-    variantId: '',
+    variantId: variantId || '',
     factorySku: '',
     factoryPrice: 0,
     materialCode: '',
@@ -793,20 +840,20 @@ function openRskuModal() {
 async function handleCreateRsku() {
   if (!rskuForm.value.factoryCode || !rskuForm.value.variantId || !rskuForm.value.factoryPrice || rskuForm.value.factoryPrice <= 0) {
     successMessage.value = ''
-    errorMessage.value = '请选择工厂、变体并填写有效的出厂价'
+    message.error('请选择工厂、变体并填写有效的出厂价')
     return
   }
 
   const level = rskuProductLevel.value
   if (!level) {
     successMessage.value = ''
-    errorMessage.value = '请先为产品或变体设置产品等级'
+    message.error('请先为产品或变体设置产品等级')
     return
   }
 
   if (rskuForm.value.factorySku && rskuForm.value.factorySku.length > 64) {
     successMessage.value = ''
-    errorMessage.value = '工厂SKU 长度不能超过 64 个字符'
+    message.error('工厂SKU 长度不能超过 64 个字符')
     return
   }
 
@@ -821,16 +868,16 @@ async function handleCreateRsku() {
     await loadRskuList()
   } catch (e) {
     successMessage.value = ''
-    errorMessage.value = e instanceof Error ? e.message : '添加报价失败'
+    message.error(e instanceof Error ? e.message : '添加报价失败')
   } finally {
     submittingRsku.value = false
   }
 }
 
-function openBatchRskuModal() {
+function openBatchRskuModal(variantId?: string) {
   batchRskuResult.value = null
   batchRskuForm.value = {
-    variantIds: variantList.value.length > 0 ? [variantList.value[0].variantId] : [],
+    variantIds: variantId ? [variantId] : variantList.value.length > 0 ? [variantList.value[0].variantId] : [],
     factoryQuotes: [],
     productLevel: undefined,
     autoExtendCapability: false
@@ -864,18 +911,18 @@ function getBatchVariantLabel(variantId?: string): string {
 async function handleBatchCreateRsku() {
   if (batchRskuForm.value.variantIds.length === 0) {
     successMessage.value = ''
-    errorMessage.value = '请至少选择一个变体'
+    message.error('请至少选择一个变体')
     return
   }
   if (batchRskuForm.value.factoryQuotes.length === 0) {
     successMessage.value = ''
-    errorMessage.value = '请至少选择一个工厂'
+    message.error('请至少选择一个工厂')
     return
   }
   for (const quote of batchRskuForm.value.factoryQuotes) {
     if (!quote.factoryPrice || quote.factoryPrice <= 0) {
       successMessage.value = ''
-      errorMessage.value = `请为 ${getBatchFactoryName(quote.factoryCode)} 填写有效的出厂价`
+      message.error(`请为 ${getBatchFactoryName(quote.factoryCode)} 填写有效的出厂价`)
       return
     }
   }
@@ -883,12 +930,12 @@ async function handleBatchCreateRsku() {
   const level = batchRskuProductLevel.value
   if (!level) {
     successMessage.value = ''
-    errorMessage.value = '请先为产品或变体设置产品等级，或在下方选择产品等级'
+    message.error('请先为产品或变体设置产品等级，或在下方选择产品等级')
     return
   }
   if (batchRskuTotalCount.value > BATCH_RSKU_LIMIT) {
     successMessage.value = ''
-    errorMessage.value = `单次最多创建 ${BATCH_RSKU_LIMIT} 条报价，当前组合为 ${batchRskuTotalCount.value} 条，请减少变体或工厂数量`
+    message.error(`单次最多创建 ${BATCH_RSKU_LIMIT} 条报价，当前组合为 ${batchRskuTotalCount.value} 条，请减少变体或工厂数量`)
     return
   }
 
@@ -904,14 +951,14 @@ async function handleBatchCreateRsku() {
       successMessage.value = `成功创建 ${result.successCount} 条报价`
       showBatchRskuModal.value = false
     } else if (result.successCount === 0) {
-      errorMessage.value = '所有报价创建失败，请查看失败明细'
+      message.error('所有报价创建失败，请查看失败明细')
     } else {
       successMessage.value = `成功 ${result.successCount} 条，失败 ${result.failedCount} 条`
     }
     await loadRskuList()
   } catch (e) {
     successMessage.value = ''
-    errorMessage.value = e instanceof Error ? e.message : '批量添加报价失败'
+    message.error(e instanceof Error ? e.message : '批量添加报价失败')
   } finally {
     submittingBatchRsku.value = false
   }
@@ -935,7 +982,7 @@ function openVariantModal() {
 async function handleCreateVariant() {
   if (!variantForm.value.displayName.trim() || !variantForm.value.materialCode) {
     successMessage.value = ''
-    errorMessage.value = '请填写变体显示名称并选择主材质'
+    message.error('请填写变体显示名称并选择主材质')
     return
   }
 
@@ -950,7 +997,7 @@ async function handleCreateVariant() {
     await loadVariants()
   } catch (e) {
     successMessage.value = ''
-    errorMessage.value = e instanceof Error ? e.message : '添加变体失败'
+    message.error(e instanceof Error ? e.message : '添加变体失败')
   } finally {
     submittingVariant.value = false
   }
@@ -979,7 +1026,7 @@ function handleRelationPicked(products: ProductSummary[]) {
 
 async function handleCreateRelation() {
   if (!relationForm.value.relatedRspuId) {
-    errorMessage.value = '请选择要关联的产品'
+    message.error('请选择要关联的产品')
     return
   }
 
@@ -994,16 +1041,19 @@ async function handleCreateRelation() {
     await loadDetail()
   } catch (e) {
     successMessage.value = ''
-    errorMessage.value = e instanceof Error ? e.message : '添加搭配关系失败'
+    message.error(e instanceof Error ? e.message : '添加搭配关系失败')
   } finally {
     submittingRelation.value = false
   }
 }
 
 function handleDeleteRelation(relationId: string) {
-  dialog.warning({
+  const target = detail.value?.officialMatches?.find(item => item.relationId === relationId)
+  confirmation = dialog.warning({
+    class: 'product-confirm',
+    positiveButtonProps: { type: 'error' },
     title: '确认删除搭配关系',
-    content: '确定要删除该搭配关系吗？删除后可在数据库中恢复。',
+    content: `确定解除「${pageTitle.value}」与「${target?.targetDisplayName || target?.targetRspuId || '所选商品'}」的搭配关系吗？`,
     positiveText: '确认删除',
     negativeText: '取消',
     onPositiveClick: () => {
@@ -1022,16 +1072,18 @@ function handleDeleteRelation(relationId: string) {
 }
 
 function handleDeleteProduct() {
-  dialog.warning({
+  confirmation = dialog.warning({
+    class: 'product-confirm',
+    positiveButtonProps: { type: 'error' },
     title: '确认删除产品',
-    content: `确定要删除产品「${detail.value?.rspu.positioningLabel || rspuId.value}」吗？删除后可在数据库中恢复。`,
+    content: `确定要删除产品「${pageTitle.value}」吗？删除后可在数据库中恢复。`,
     positiveText: '确认删除',
     negativeText: '取消',
     onPositiveClick: () => {
       return deleteProduct(rspuId.value)
         .then(() => {
-          dialog.success({ title: '删除成功', content: '产品已删除', positiveText: '确定' })
-          router.push('/products')
+          message.success('产品已删除')
+          if (!signal.aborted) router.push('/products')
         })
         .catch((e) => {
           errorMessage.value = e instanceof Error ? e.message : '删除产品失败'
@@ -1040,14 +1092,16 @@ function handleDeleteProduct() {
   })
 }
 
-function handleDeleteRsku(rskuId: string) {
-  dialog.warning({
+function handleDeleteRsku(row: Rsku) {
+  confirmation = dialog.warning({
+    class: 'product-confirm',
+    positiveButtonProps: { type: 'error' },
     title: '确认删除报价',
-    content: '确定要删除该工厂报价吗？删除后可在数据库中恢复。',
+    content: `确定要删除「${row.factoryName || row.factoryCode}」的报价 ${row.rskuCode || row.rskuId} 吗？删除后可在数据库中恢复。`,
     positiveText: '确认删除',
     negativeText: '取消',
     onPositiveClick: () => {
-      return deleteRsku(rskuId)
+      return deleteRsku(row.rskuId)
         .then(() => {
           successMessage.value = '报价已删除'
           return loadRskuList()
@@ -1068,185 +1122,129 @@ onMounted(() => {
   refreshFavoriteStatus()
 })
 
-onBeforeRouteUpdate((to, from) => {
-  const nextId = (to.params.rspuId as string)?.trim()
-  if (!nextId) {
-    errorMessage.value = '缺少产品 ID'
-    return
-  }
-  if (nextId !== from.params.rspuId) {
-    rspuId.value = nextId
-    loadDetail()
-    loadRskuList()
-    loadVariants()
-    loadFactories()
-    loadDicts()
-    refreshFavoriteStatus()
-  }
-})
+// 确认框由全局 DialogProvider 托管，需要随当前商品一起关闭。
+onBeforeUnmount(() => confirmation?.destroy())
 </script>
 
 <template>
-  <PageContainer :title="pageTitle" :subtitle="pageSubtitle">
-    <template #actions>
-      <n-space>
-        <n-button size="small" @click="router.push('/products')">返回列表</n-button>
-        <n-button
-          size="small"
-          :type="isFavorited ? 'error' : 'default'"
-          :loading="favoriteLoading"
-          @click="toggleFavorite"
-        >
+  <PageContainer class="product-detail">
+    <header class="toolbar">
+      <nav>
+        <n-button text @click="router.push('/products')">← 返回列表</n-button>
+        <span v-if="detail">{{ categoryPathText(detail.rspu.categoryPath) || detail.rspu.categoryCode }}</span>
+      </nav>
+      <n-space v-if="detail">
+        <n-button :type="isFavorited ? 'error' : 'default'" :loading="favoriteLoading" @click="toggleFavorite">
           {{ isFavorited ? '♥ 已收藏' : '♡ 收藏' }}
         </n-button>
-        <template v-if="detail">
-          <n-button
-            v-if="canUpdateProduct && canManageProduct"
-            size="small"
-            type="primary"
-            @click="openEditModal"
-          >
-            编辑元数据
-          </n-button>
-          <n-dropdown
-            v-if="moreActionOptions.length"
-            trigger="click"
-            :options="moreActionOptions"
-            @select="handleMoreAction"
-          >
-            <n-button size="small" :loading="reRecognizing">更多操作 ▾</n-button>
-          </n-dropdown>
-        </template>
+        <n-button v-if="canUpdateProduct && canManageProduct" type="primary" @click="openEditModal">
+          编辑元数据
+        </n-button>
+        <n-dropdown v-if="moreActionOptions.length" trigger="click" :options="moreActionOptions" @select="handleMoreAction">
+          <n-button :loading="reRecognizing">更多操作 ▾</n-button>
+        </n-dropdown>
       </n-space>
-    </template>
-
-    <n-space vertical :size="16">
-      <n-alert v-if="errorMessage" type="error" :show-icon="true">
-        {{ errorMessage }}
-      </n-alert>
-
-      <n-alert v-if="successMessage" type="success" :show-icon="true">
-        {{ successMessage }}
-      </n-alert>
-
-      <n-alert v-if="isReadOnly" type="info" :show-icon="true">
-        当前为全库只读视图，此产品仅支持查看详情，不能进行编辑、复核、删除等操作。
-      </n-alert>
-
-      <n-spin :show="loading">
-        <template v-if="detail">
-          <div class="detail-layout">
-            <aside class="detail-side">
-              <ProductSidePanel
-                :detail="detail"
-                :style-options="positioningOptions"
-                :material-options="materialOptions"
-                :fabric-options="fabricOptions"
-                :scene-options="sceneOptions"
-              />
-            </aside>
-
-            <div class="detail-main">
-              <div class="status-row">
+    </header>
+    <n-alert v-if="errorMessage" type="error">{{ errorMessage }}</n-alert>
+    <n-alert v-if="successMessage" type="success">{{ successMessage }}</n-alert>
+    <n-alert v-if="isReadOnly" type="info">当前为全库只读视图，仅支持查看商品详情。</n-alert>
+    <n-spin :show="loading">
+      <template v-if="detail">
+        <article class="profile">
+          <div class="hero">
+            <ProductSidePanel :detail="detail" :variants="variantList" />
+            <section class="summary">
+              <div class="name-row">
+                <h1>{{ pageTitle }}</h1>
                 <StatusPill :value="statusText(detail.rspu.status)" />
-                <n-tag size="small" :bordered="false">
-                  {{ sourceLabel(detail.rspu.sourceChannel, detail.sourceFactoryName || detail.ownerFactoryName || detail.rspu.ownerFactoryCode, Boolean(detail.sourceFactoryName) || detail.rspu.ownerVerified) }}
-                </n-tag>
-                <span v-if="detail.entrySource">
-                  {{ detail.entrySource.actorKind === 'SERVICE_ACCOUNT' ? '' : '录入人 ' }}{{ entryActorLabel(detail.entrySource.actorName, detail.entrySource.actorUsername, detail.entrySource.actorKind) || '待核验' }} · {{ detail.entrySource.recordedAt }}
-                  <template v-if="detail.entrySource.actorKind === 'SERVICE_ACCOUNT'"> · 个人录入人未记录</template>
-                  <template v-if="detail.entrySource.batchId"> · 批次 {{ detail.entrySource.batchId }}</template>
-                </span>
-                <StatusPill
-                  :value="detail.rspu.aestheticsConfidence"
-                  :label="confidenceText(detail.rspu.aestheticsConfidence)"
-                />
-                <n-tag v-if="detail.rspu.productLevel" type="info" size="small">
+                <span v-if="detail.rspu.productLevel" class="level">
                   {{ detail.rspu.productLevel }} 级
-                </n-tag>
+                </span>
               </div>
-
-              <div class="metric-strip">
-                <div class="metric">
-                  <span class="metric-label">最低出厂价</span>
-                  <span class="metric-value metric-price">
-                    {{ minFactoryPrice != null ? `¥${Number(minFactoryPrice).toFixed(2)}` : '-' }}
-                  </span>
-                </div>
-                <div class="metric">
-                  <span class="metric-label">销售价</span>
-                  <span class="metric-value">
-                    {{ detail.rspu.retailPrice != null ? `¥${Number(detail.rspu.retailPrice).toFixed(2)}` : '-' }}
-                  </span>
-                </div>
-                <div class="metric">
-                  <span class="metric-label">工厂报价</span>
-                  <span class="metric-value">{{ rskuList.length }} 条</span>
-                </div>
-                <div class="metric">
-                  <span class="metric-label">变体</span>
-                  <span class="metric-value">{{ variantList.length }} 个</span>
-                </div>
+              <div class="subtitle">
+                <button v-if="detail.rspu.rspuCode" type="button" title="复制业务编码" @click="copyText(detail.rspu.rspuCode)">
+                  {{ detail.rspu.rspuCode }}
+                  <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                    <rect x="6" y="6" width="11" height="11" rx="2" /><path d="M3 13V4q0-2 2-2h8" />
+                  </svg>
+                </button>
+                <span v-else>业务编码未发放</span>
+                <span>{{ sourceName }}</span>
+                <span v-if="detail.rspu.aestheticsConfidence">{{ confidenceText(detail.rspu.aestheticsConfidence) }}</span>
               </div>
-
-              <section class="detail-section">
-                <h2 class="section-title">概览</h2>
-                <BasicInfoTab :detail="detail" />
-              </section>
-
-              <section class="detail-section">
-                <h2 class="section-title">变体与报价</h2>
-                <VariantRskuTab
-                  :variant-list="variantList"
-                  :product-sale-price="detail.rspu.retailPrice"
-                  :variant-loading="variantLoading"
-                  :rsku-list="rskuList"
-                  :rsku-loading="rskuLoading"
-                  :can-create-variant="canUpdateProduct && canManageProduct"
-                  :can-create-rsku="canCreateRskuForProduct"
-                  :can-delete-rsku-row="canDeleteRskuRow"
-                  @create-variant="openVariantModal"
-                  @create-rsku="openRskuModal"
-                  @batch-create-rsku="openBatchRskuModal"
-                  @delete-rsku="(row: Rsku) => handleDeleteRsku(row.rskuId)"
-                  @open-rsku="(row: Rsku) => router.push(`/products/${rspuId}/rsku/${row.rskuId}`)"
-                  @merge-variant="openVariantMergeModal"
-                />
-              </section>
-
-              <section class="detail-section">
-                <h2 class="section-title">搭配关系</h2>
-                <RelationTab
-                  :official-matches="detail.officialMatches || []"
-                  :matched-by="detail.matchedBy || []"
-                  :can-add-relation="canUpdateProduct && canManageProduct"
-                  :can-delete-relation="canUpdateProduct && canManageProduct"
-                  @add-relation="openRelationModal"
-                  @delete-relation="handleDeleteRelation"
-                  @open-product="(id: string) => router.push(`/products/${id}`)"
-                />
-              </section>
-
-              <section v-if="isPlatformStaff" class="detail-section">
-                <h2 class="section-title">AI 识别</h2>
-                <AiInsightTab
-                  :style-matches="detail.styleMatches || []"
-                  :recognitions="detail.recognitions || []"
-                />
-              </section>
-            </div>
+              <div class="metrics">
+                <div><span>销售价</span><strong>{{ priceText(detail.rspu.retailPrice) }}</strong></div>
+                <div><span>最低出厂价</span><strong>{{ priceText(minFactoryPrice) }}</strong></div>
+                <div><span>变体</span><strong>{{ variantLoading ? '—' : variantList.length }}</strong></div>
+                <div><span>工厂报价</span><strong>{{ rskuLoading ? '—' : rskuList.length }}</strong></div>
+              </div>
+              <BasicInfoTab
+                :key="rspuId" :detail="detail"
+                :style-options="positioningOptions" :material-options="materialOptions"
+                :fabric-options="fabricOptions" :scene-options="sceneOptions"
+                :color-options="colorOptions" :price-band-options="priceBandOptions"
+              />
+            </section>
           </div>
-        </template>
-      </n-spin>
-    </n-space>
+          <ProductDescription :detail="detail" />
+        </article>
+        <n-tabs :key="rspuId" class="workspace" type="line" animated>
+          <n-tab-pane name="supply" tab="变体与报价" display-directive="show:lazy">
+            <VariantRskuTab
+              :size-options="sizeOptions" :material-options="materialOptions" :color-options="colorOptions"
+              :confidence-options="quoteConfidenceOptions"
+              :variant-list="variantList"
+              :product-sale-price="detail.rspu.retailPrice"
+              :variant-loading="variantLoading"
+              :rsku-list="rskuList"
+              :rsku-loading="rskuLoading"
+              :can-create-variant="canUpdateProduct && canManageProduct"
+              :can-create-rsku="canCreateRskuForProduct"
+              :can-delete-rsku-row="canDeleteRskuRow"
+              @create-variant="openVariantModal"
+              @create-rsku="openRskuModal"
+              @batch-create-rsku="openBatchRskuModal"
+              @delete-rsku="handleDeleteRsku"
+              @open-rsku="(row: Rsku) => router.push(`/products/${rspuId}/rsku/${row.rskuId}`)"
+              @merge-variant="openVariantMergeModal"
+            />
+          </n-tab-pane>
+          <n-tab-pane name="relations" tab="搭配关系">
+            <RelationTab
+              :official-matches="detail.officialMatches || []"
+              :matched-by="detail.matchedBy || []"
+              :can-add-relation="canUpdateProduct && canManageProduct"
+              :can-delete-relation="canUpdateProduct && canManageProduct"
+              @add-relation="openRelationModal"
+              @delete-relation="handleDeleteRelation"
+              @open-product="(id: string) => router.push(`/products/${id}`)"
+            />
+          </n-tab-pane>
+          <n-tab-pane v-if="isPlatformStaff" name="ai" tab="AI 识别">
+            <AiInsightTab :style-matches="detail.styleMatches || []" :recognitions="detail.recognitions || []" />
+          </n-tab-pane>
+          <n-tab-pane name="origin" tab="编码与来源">
+            <dl class="origin">
+              <div v-for="item in sourceRows" :key="item.label">
+                <dt>{{ item.label }}</dt>
+                <dd>
+                  {{ item.value }}
+                  <n-button v-if="item.copy && item.value" text size="tiny" @click="copyText(item.value)">复制</n-button>
+                </dd>
+              </div>
+            </dl>
+          </n-tab-pane>
+        </n-tabs>
+      </template>
+    </n-spin>
 
     <n-modal
       v-model:show="showRskuModal"
       title="新增工厂报价"
       preset="card"
-      style="width: 600px;"
+      class="product-dialog product-dialog--medium"
     >
-      <n-form label-placement="left" label-width="100">
+      <n-form label-placement="top" class="product-form">
         <n-form-item label="工厂" required>
           <n-select
             v-model:value="rskuForm.factoryCode"
@@ -1257,7 +1255,7 @@ onBeforeRouteUpdate((to, from) => {
         <n-form-item label="变体" required>
           <n-select
             v-model:value="rskuForm.variantId"
-            :options="variantList.map(v => ({ label: `${v.displayName} (${v.variantId})`, value: v.variantId }))"
+            :options="variantOptions"
             placeholder="选择变体"
           />
         </n-form-item>
@@ -1277,17 +1275,18 @@ onBeforeRouteUpdate((to, from) => {
         >
           工厂 {{ selectedFactory?.factoryName }} 未声明 {{ rskuProductLevel }} 级能力，无法录入该等级报价。
         </n-alert>
-        <n-form-item v-if="rskuForm.factoryCode && rskuProductLevel && !isFactoryCapable">
+        <n-form-item class="span-all" v-if="rskuForm.factoryCode && rskuProductLevel && !isFactoryCapable">
           <n-checkbox v-model:checked="rskuForm.autoExtendCapability">
             同时将 {{ rskuProductLevel }} 级加入该工厂能力等级
           </n-checkbox>
         </n-form-item>
-        <n-form-item label="工厂SKU">
+        <n-form-item label="工厂 SKU">
           <n-input
             v-model:value="rskuForm.factorySku"
             placeholder="如 A001-CH-2024-07（工厂内部型号）"
           />
         </n-form-item>
+        <h3 class="form-heading">报价与交付</h3>
         <n-form-item label="含税出厂价" required>
           <!-- 金额以 JS number 提交：JSON.stringify 输出可精确往返的十进制文本，后端 Jackson 反序列化为 BigDecimal；
                ≤ 999,999,999.99（两位小数以内）全链路精确，超限需改字符串传输 -->
@@ -1305,20 +1304,17 @@ onBeforeRouteUpdate((to, from) => {
         <n-form-item label="材质说明">
           <n-input v-model:value="rskuForm.materialDescription" placeholder="材质说明" />
         </n-form-item>
-        <n-form-item label="交期(天)">
+        <n-form-item label="交期（天）">
           <n-input-number v-model:value="rskuForm.leadTimeDays" :min="0" placeholder="交期天数" />
         </n-form-item>
-        <n-form-item label="MOQ">
+        <n-form-item label="最小起订量">
           <n-input-number v-model:value="rskuForm.moq" :min="1" placeholder="最小起订量" />
         </n-form-item>
-        <n-form-item label="质保(年)">
+        <n-form-item label="质保（年）">
           <n-input-number v-model:value="rskuForm.warrantyYears" :min="0" placeholder="质保年限" />
         </n-form-item>
         <n-form-item label="发货地">
           <n-input v-model:value="rskuForm.shippingFrom" placeholder="发货地" />
-        </n-form-item>
-        <n-form-item label="差异备注">
-          <n-input v-model:value="rskuForm.diffNotes" type="textarea" placeholder="差异备注" />
         </n-form-item>
         <n-form-item label="报价置信度">
           <n-select
@@ -1328,32 +1324,37 @@ onBeforeRouteUpdate((to, from) => {
             clearable
           />
         </n-form-item>
+        <n-form-item label="差异备注" class="span-all">
+          <n-input v-model:value="rskuForm.diffNotes" type="textarea" placeholder="差异备注" />
+        </n-form-item>
       </n-form>
 
-      <n-space justify="end">
-        <n-button @click="showRskuModal = false">取消</n-button>
-        <n-button type="primary" :loading="submittingRsku" @click="handleCreateRsku">
-          提交报价
-        </n-button>
-      </n-space>
+      <template #footer>
+        <n-space justify="end">
+          <n-button @click="showRskuModal = false">取消</n-button>
+          <n-button type="primary" :loading="submittingRsku" @click="handleCreateRsku">
+            提交报价
+          </n-button>
+        </n-space>
+      </template>
     </n-modal>
 
     <n-modal
       v-model:show="showBatchRskuModal"
       title="批量新增工厂报价"
       preset="card"
-      style="width: 650px;"
+      class="product-dialog product-dialog--wide"
     >
       <n-alert v-if="variantList.length === 0" type="warning" :show-icon="true" style="margin-bottom: 16px;">
         当前产品暂无变体，请先添加变体，或等待 AI 识别完成后自动创建默认变体。
       </n-alert>
 
-      <n-form label-placement="left" label-width="100">
-        <n-form-item label="变体" required>
+      <n-form label-placement="top" class="product-form">
+        <n-form-item label="变体" required class="span-all">
           <n-select
             v-model:value="batchRskuForm.variantIds"
             multiple
-            :options="variantList.map(v => ({ label: `${v.displayName} (${v.variantId})`, value: v.variantId }))"
+            :options="variantOptions"
             placeholder="选择要录入报价的变体（可多选）"
           />
         </n-form-item>
@@ -1376,17 +1377,17 @@ onBeforeRouteUpdate((to, from) => {
         </n-form-item>
       </n-form>
 
-      <n-divider style="margin: 16px 0;" />
+      <n-divider title-placement="left">统一报价模板</n-divider>
 
       <n-alert type="info" :show-icon="true" style="margin-bottom: 12px;">
-        先统一填写下方报价模板，选择工厂时会自动带入；也可在下方点击「应用到所有已选工厂」覆盖已选工厂的报价。
+        新选的工厂会带入模板值。修改模板后，点击「应用到所有已选工厂」可覆盖已填报价。
       </n-alert>
 
-      <n-form label-placement="left" label-width="100">
+      <n-form label-placement="top" class="product-form">
         <n-form-item label="统一含税出厂价">
           <n-input-number v-model:value="batchUniformQuote.factoryPrice" :min="0.01" placeholder="统一含税出厂价" style="width: 100%;" />
         </n-form-item>
-        <n-form-item label="工厂SKU模板">
+        <n-form-item label="工厂 SKU 模板">
           <n-input v-model:value="batchUniformQuote.factorySku" placeholder="各家工厂默认型号（可选）" />
         </n-form-item>
         <n-form-item label="材质编码">
@@ -1401,19 +1402,19 @@ onBeforeRouteUpdate((to, from) => {
         <n-form-item label="材质说明">
           <n-input v-model:value="batchUniformQuote.materialDescription" placeholder="材质说明" />
         </n-form-item>
-        <n-form-item label="交期(天)">
+        <n-form-item label="交期（天）">
           <n-input-number v-model:value="batchUniformQuote.leadTimeDays" :min="0" placeholder="交期天数" style="width: 100%;" />
         </n-form-item>
-        <n-form-item label="MOQ">
+        <n-form-item label="最小起订量">
           <n-input-number v-model:value="batchUniformQuote.moq" :min="1" placeholder="最小起订量" style="width: 100%;" />
         </n-form-item>
-        <n-form-item label="质保(年)">
+        <n-form-item label="质保（年）">
           <n-input-number v-model:value="batchUniformQuote.warrantyYears" :min="0" placeholder="质保年限" style="width: 100%;" />
         </n-form-item>
         <n-form-item label="发货地">
           <n-input v-model:value="batchUniformQuote.shippingFrom" placeholder="发货地" />
         </n-form-item>
-        <n-form-item label="差异备注">
+        <n-form-item label="差异备注" class="span-all">
           <n-input v-model:value="batchUniformQuote.diffNotes" type="textarea" placeholder="差异备注" />
         </n-form-item>
         <n-form-item label="报价置信度">
@@ -1454,8 +1455,8 @@ onBeforeRouteUpdate((to, from) => {
         size="small"
         style="margin-bottom: 12px;"
       >
-        <n-form label-placement="left" label-width="90">
-          <n-form-item label="工厂SKU">
+        <n-form label-placement="top" class="product-form">
+          <n-form-item label="工厂 SKU">
             <n-input v-model:value="quote.factorySku" placeholder="工厂内部型号" />
           </n-form-item>
           <n-form-item label="含税出厂价" required>
@@ -1473,19 +1474,19 @@ onBeforeRouteUpdate((to, from) => {
           <n-form-item label="材质说明">
             <n-input v-model:value="quote.materialDescription" placeholder="材质说明" />
           </n-form-item>
-          <n-form-item label="交期(天)">
+          <n-form-item label="交期（天）">
             <n-input-number v-model:value="quote.leadTimeDays" :min="0" placeholder="交期天数" style="width: 100%;" />
           </n-form-item>
-          <n-form-item label="MOQ">
+          <n-form-item label="最小起订量">
             <n-input-number v-model:value="quote.moq" :min="1" placeholder="最小起订量" style="width: 100%;" />
           </n-form-item>
-          <n-form-item label="质保(年)">
+          <n-form-item label="质保（年）">
             <n-input-number v-model:value="quote.warrantyYears" :min="0" placeholder="质保年限" style="width: 100%;" />
           </n-form-item>
           <n-form-item label="发货地">
             <n-input v-model:value="quote.shippingFrom" placeholder="发货地" />
           </n-form-item>
-          <n-form-item label="差异备注">
+          <n-form-item label="差异备注" class="span-all">
             <n-input v-model:value="quote.diffNotes" type="textarea" placeholder="差异备注" />
           </n-form-item>
           <n-form-item label="报价置信度">
@@ -1513,21 +1514,23 @@ onBeforeRouteUpdate((to, from) => {
         </ul>
       </n-alert>
 
-      <n-space justify="end">
-        <n-button @click="showBatchRskuModal = false">取消</n-button>
-        <n-button type="primary" :loading="submittingBatchRsku" @click="handleBatchCreateRsku">
-          批量提交
-        </n-button>
-      </n-space>
+      <template #footer>
+        <n-space justify="end">
+          <n-button @click="showBatchRskuModal = false">取消</n-button>
+          <n-button type="primary" :loading="submittingBatchRsku" @click="handleBatchCreateRsku">
+            批量提交
+          </n-button>
+        </n-space>
+      </template>
     </n-modal>
 
     <n-modal
       v-model:show="showVariantModal"
       title="新增变体"
       preset="card"
-      style="width: 600px;"
+      class="product-dialog product-dialog--medium"
     >
-      <n-form label-placement="left" label-width="100">
+      <n-form label-placement="top" class="product-form">
         <n-form-item label="显示名称" required>
           <n-input
             v-model:value="variantForm.displayName"
@@ -1537,6 +1540,7 @@ onBeforeRouteUpdate((to, from) => {
         <n-form-item label="变体编码">
           <n-input v-model:value="variantForm.variantCode" placeholder="如：单人位 / S / M / L" />
         </n-form-item>
+        <h3 class="form-heading">尺寸与外观</h3>
         <n-form-item label="尺寸码">
           <n-select
             v-model:value="variantForm.sizeCode"
@@ -1545,9 +1549,6 @@ onBeforeRouteUpdate((to, from) => {
             clearable
           />
         </n-form-item>
-        <n-form-item label="具体尺寸">
-          <DimsEditor v-model="variantForm.dimensions" />
-        </n-form-item>
         <n-form-item label="颜色码">
           <n-select
             v-model:value="variantForm.colorCode"
@@ -1555,6 +1556,9 @@ onBeforeRouteUpdate((to, from) => {
             placeholder="选择颜色码"
             clearable
           />
+        </n-form-item>
+        <n-form-item label="具体尺寸" class="span-all">
+          <DimsEditor v-model="variantForm.dimensions" />
         </n-form-item>
         <n-form-item label="主材质" required>
           <n-select
@@ -1581,31 +1585,25 @@ onBeforeRouteUpdate((to, from) => {
         </n-form-item>
       </n-form>
 
-      <n-space justify="end">
-        <n-button @click="showVariantModal = false">取消</n-button>
-        <n-button type="primary" :loading="submittingVariant" @click="handleCreateVariant">
-          提交变体
-        </n-button>
-      </n-space>
+      <template #footer>
+        <n-space justify="end">
+          <n-button @click="showVariantModal = false">取消</n-button>
+          <n-button type="primary" :loading="submittingVariant" @click="handleCreateVariant">
+            提交变体
+          </n-button>
+        </n-space>
+      </template>
     </n-modal>
 
     <n-modal
       v-model:show="showEditModal"
       title="编辑产品元数据"
       preset="card"
-      style="width: 640px;"
+      class="product-dialog product-dialog--wide"
     >
-      <n-form label-placement="left" label-width="100">
+      <n-form label-placement="top" class="product-form">
         <n-form-item label="商品名称">
           <n-input v-model:value="editForm.productName" placeholder="如：兰卡三人位沙发" maxlength="256" />
-        </n-form-item>
-        <n-form-item label="产品描述">
-          <n-input
-            v-model:value="editForm.description"
-            type="textarea"
-            placeholder="如材质解析、配置说明等，支持多行文本"
-            :autosize="{ minRows: 3, maxRows: 8 }"
-          />
         </n-form-item>
         <n-form-item label="风格/定位" :required="!currentGrade">
           <n-select
@@ -1616,54 +1614,64 @@ onBeforeRouteUpdate((to, from) => {
           />
           <template v-if="currentGrade" #feedback>变更风格会以首选风格替换当前职级（{{ currentGrade.dictName }}），已发编码保留。</template>
         </n-form-item>
+        <h3 class="form-heading">品类与六维特征</h3>
+        <p class="span-all category-context">所属品类 · {{ categoryPathText(detail?.rspu.categoryPath) || detail?.rspu.categoryCode }}</p>
+        <div class="span-all">
+          <SixDimFields
+            :category-code="detail?.rspu.categoryCode"
+            v-model:product-type-code="editForm.productTypeCode"
+            v-model="editForm.sixDimTagsEdit"
+            :disabled="submittingEdit"
+            with-product-type
+          />
+        </div>
+        <h3 class="form-heading">外观与应用</h3>
         <n-form-item label="主色名">
           <n-input v-model:value="editForm.colorPrimaryName" placeholder="如：原木色" />
         </n-form-item>
         <n-form-item label="材质标签">
-          <n-space align="center" style="width: 100%;">
+          <div class="dict-select">
             <n-select
               v-model:value="editForm.materialTags"
               :options="materialOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
               placeholder="选择材质"
               multiple
               filterable
-              style="width: 420px;"
             />
-            <n-button v-if="canCreateDict && !isReadOnly" type="primary" ghost size="small" @click="openDictCreateModal('material')">
+            <n-button v-if="canCreateDict && !isReadOnly" text size="small" @click="openDictCreateModal('material')">
               + 新增材质
             </n-button>
-          </n-space>
+          </div>
         </n-form-item>
         <n-form-item label="面料标签">
-          <n-space align="center" style="width: 100%;">
+          <div class="dict-select">
             <n-select
               v-model:value="editForm.fabricTags"
               :options="fabricOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
               placeholder="选择面料"
               multiple
               filterable
-              style="width: 420px;"
             />
-            <n-button v-if="canCreateDict && !isReadOnly" type="primary" ghost size="small" @click="openDictCreateModal('fabric')">
+            <n-button v-if="canCreateDict && !isReadOnly" text size="small" @click="openDictCreateModal('fabric')">
               + 新增面料
             </n-button>
-          </n-space>
+          </div>
         </n-form-item>
         <n-form-item label="场景标签">
-          <n-space align="center" style="width: 100%;">
+          <div class="dict-select">
             <n-select
               v-model:value="editForm.sceneTags"
               :options="sceneOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
               placeholder="选择场景"
               multiple
               filterable
-              style="width: 420px;"
             />
-            <n-button v-if="canCreateDict && !isReadOnly" type="primary" ghost size="small" @click="openDictCreateModal('scene')">
+            <n-button v-if="canCreateDict && !isReadOnly" text size="small" @click="openDictCreateModal('scene')">
               + 新增场景
             </n-button>
-          </n-space>
+          </div>
         </n-form-item>
+        <h3 class="form-heading">价格与质保</h3>
         <n-form-item label="参考价格带">
           <n-select
             v-model:value="editForm.referencePriceBand"
@@ -1693,16 +1701,16 @@ onBeforeRouteUpdate((to, from) => {
         <n-form-item label="保修年限">
           <n-input-number v-model:value="editForm.warrantyYears" :min="0" placeholder="保修年限" />
         </n-form-item>
-        <n-form-item label="六维标签">
-          <SixDimFields
-            :category-code="detail?.rspu.categoryCode"
-            v-model:product-type-code="editForm.productTypeCode"
-            v-model="editForm.sixDimTagsEdit"
-            :disabled="submittingEdit"
-            with-product-type
+        <h3 class="form-heading">产品说明与规格</h3>
+        <n-form-item class="span-all" label="产品描述">
+          <n-input
+            v-model:value="editForm.description"
+            type="textarea"
+            placeholder="如材质解析、配置说明等，支持多行文本"
+            :autosize="{ minRows: 3, maxRows: 8 }"
           />
         </n-form-item>
-        <n-form-item label="关键规格">
+        <n-form-item class="span-all" label="关键规格（JSON）">
           <n-input
             v-model:value="editForm.keySpecsJson"
             type="textarea"
@@ -1711,21 +1719,23 @@ onBeforeRouteUpdate((to, from) => {
         </n-form-item>
       </n-form>
 
-      <n-space justify="end">
-        <n-button @click="showEditModal = false">取消</n-button>
-        <n-button type="primary" :loading="submittingEdit" @click="handleUpdateProduct">
-          保存
-        </n-button>
-      </n-space>
+      <template #footer>
+        <n-space justify="end">
+          <n-button @click="showEditModal = false">取消</n-button>
+          <n-button type="primary" :loading="submittingEdit" @click="handleUpdateProduct">
+            保存
+          </n-button>
+        </n-space>
+      </template>
     </n-modal>
 
     <n-modal
       v-model:show="showDictCreateModal"
       :title="dictCreateModalTitle"
       preset="card"
-      style="width: 480px;"
+      class="product-dialog product-dialog--small"
     >
-      <n-form label-placement="left" label-width="100">
+      <n-form label-placement="top" class="product-form">
         <n-form-item label="编码" required>
           <n-input
             v-model:value="dictCreateForm.dictCode"
@@ -1749,23 +1759,25 @@ onBeforeRouteUpdate((to, from) => {
         </n-form-item>
       </n-form>
 
-      <n-space justify="end">
-        <n-button @click="showDictCreateModal = false">取消</n-button>
-        <n-button type="primary" :loading="submittingDictCreate" @click="handleCreateDict">
-          创建
-        </n-button>
-      </n-space>
+      <template #footer>
+        <n-space justify="end">
+          <n-button @click="showDictCreateModal = false">取消</n-button>
+          <n-button type="primary" :loading="submittingDictCreate" @click="handleCreateDict">
+            创建
+          </n-button>
+        </n-space>
+      </template>
     </n-modal>
 
     <n-modal
       v-model:show="showRelationModal"
       title="添加搭配关系"
       preset="card"
-      style="width: 600px;"
+      class="product-dialog product-dialog--small"
     >
-      <n-form label-placement="left" label-width="100">
+      <n-form label-placement="top" class="product-form">
         <n-form-item label="关联产品" required>
-          <n-space align="center">
+          <div class="relation-choice">
             <template v-if="relationPickedProduct">
               <HoverZoomImage
                 :src="relationPickedProduct.primaryImageUrl"
@@ -1773,13 +1785,13 @@ onBeforeRouteUpdate((to, from) => {
                 :height="40"
                 object-fit="contain"
               />
-              <span>{{ relationPickedProduct.productName || relationPickedProduct.categoryPath }}（{{ relationPickedProduct.rspuId }}）</span>
+              <span>{{ relationPickedProduct.productName || categoryPathText(relationPickedProduct.categoryPath) }}（{{ relationPickedProduct.rspuId }}）</span>
             </template>
             <span v-else style="color: #999;">未选择</span>
             <n-button size="small" @click="showRelationPicker = true">
               {{ relationPickedProduct ? '重新选择' : '选择产品' }}
             </n-button>
-          </n-space>
+          </div>
         </n-form-item>
 
         <n-form-item label="关系类型">
@@ -1802,12 +1814,14 @@ onBeforeRouteUpdate((to, from) => {
         </n-form-item>
       </n-form>
 
-      <n-space justify="end">
-        <n-button @click="showRelationModal = false">取消</n-button>
-        <n-button type="primary" :loading="submittingRelation" @click="handleCreateRelation">
-          添加
-        </n-button>
-      </n-space>
+      <template #footer>
+        <n-space justify="end">
+          <n-button @click="showRelationModal = false">取消</n-button>
+          <n-button type="primary" :loading="submittingRelation" @click="handleCreateRelation">
+            添加
+          </n-button>
+        </n-space>
+      </template>
     </n-modal>
 
     <!-- 关联产品选品弹窗（ProductPicker 单选，排除当前产品自身） -->
@@ -1815,10 +1829,11 @@ onBeforeRouteUpdate((to, from) => {
       v-model:show="showRelationPicker"
       title="选择关联产品"
       preset="card"
-      style="width: 960px; max-width: 95vw;"
+      class="product-dialog product-dialog--picker"
     >
       <ProductPicker
         v-if="showRelationPicker"
+        initial-view="card"
         :multiple="false"
         :disabled-ids="[rspuId]"
         @confirm="handleRelationPicked"
@@ -1831,7 +1846,7 @@ onBeforeRouteUpdate((to, from) => {
       v-model:show="showFavoriteFolderModal"
       preset="card"
       title="选择收藏文件夹"
-      style="width: 420px;"
+      class="product-dialog product-dialog--small"
     >
       <p style="margin-bottom: 12px; color: var(--rsdp-text-secondary);">
         选择要放入的文件夹，不选则归入「未归类」。
@@ -1855,11 +1870,11 @@ onBeforeRouteUpdate((to, from) => {
       v-model:show="showVariantMergeModal"
       preset="card"
       title="归并变体"
-      style="width: 480px;"
+      class="product-dialog product-dialog--small"
     >
       <p style="margin-bottom: 12px; color: var(--rsdp-text-secondary);">
         将「{{ variantMergeSource?.displayName || variantMergeSource?.variantId }}」的报价与图片并入目标变体，
-        源变体随后进入回收站；同工厂同配置的报价冲突需在合并后逐条处理时会阻断并提示。
+        源变体随后进入回收站。如果同厂同配置的报价冲突，系统会阻止归并并列出冲突。
       </p>
       <n-select
         v-model:value="variantMergeTargetId"
@@ -1885,111 +1900,61 @@ onBeforeRouteUpdate((to, from) => {
 </template>
 
 <style scoped>
-/* 左图右文双栏：左栏回答"这是什么产品"，右栏承载业务数据与操作 */
-.detail-layout {
-  display: grid;
-  grid-template-columns: 340px minmax(0, 1fr);
-  gap: 24px;
-  align-items: start;
+.product-detail {
+  --rsdp-page-max-width: 1560px;
+  --inset: clamp(16px, 2vw, 32px);
+  overflow-wrap: anywhere;
+  color: var(--rsdp-text);
 }
-
-.detail-side {
-  position: sticky;
-  top: 16px;
-}
-
-.detail-main {
-  min-width: 0;
-}
-
-.status-row {
+.toolbar, nav, .name-row, .subtitle {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: 12px;
 }
-
-.metric-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 1px;
-  margin-bottom: 16px;
-  background: var(--rsdp-border);
-  border: 1px solid var(--rsdp-border);
-  border-radius: var(--rsdp-radius);
-  overflow: hidden;
-}
-
-.metric {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px 16px;
+.toolbar { justify-content: space-between; margin-bottom: 20px; }
+nav span { border-left: 1px solid var(--rsdp-border); padding-left: 14px; color: #626c68; }
+.product-detail :deep(.n-alert) { margin-bottom: 14px; }
+.profile, .workspace {
   background: var(--rsdp-card-bg);
+  padding: var(--inset);
+  border-radius: 16px;
+  border: 1px solid var(--rsdp-border);
+  box-sizing: border-box;
 }
-
-.metric-label {
-  font-size: 12px;
-  color: var(--rsdp-text-secondary);
+.hero { display: grid; grid-template-columns: 41% minmax(0, 1fr); gap: clamp(22px, 3vw, 50px); }
+.summary { min-width: 0; }
+h1 { font-size: clamp(26px, 2vw, 34px); line-height: 1.3; margin: 0; letter-spacing: .02em; }
+.level { background: #f3f1ea; color: #776034; font-size: 12px; padding: 2px 8px; border-radius: 5px; }
+.subtitle { margin-top: 6px; color: #68706d; font-size: 13px; gap: 5px 16px; }
+.subtitle button { display: flex; align-items: center; gap: 6px; cursor: pointer; font-family: var(--rsdp-font-mono); color: inherit; border: 0; padding: 0; background: transparent; }
+.subtitle button:hover { color: var(--rsdp-primary); }
+.metrics { display: grid; grid-template-columns: 1.45fr 1.45fr 1fr 1fr; margin: 20px 0; padding: 16px 0; background: #f3f6f4; border-radius: 10px; }
+.metrics div { padding: 0 clamp(10px, 1.25vw, 24px); display: grid; gap: 4px; }
+.metrics div + div { border-left: 1px solid #dce4df; }
+.metrics span { font-size: 13px; color: #56665d; }
+.metrics strong { font: 600 clamp(17px, 1.45vw, 23px)/1.3 var(--rsdp-font-body); font-variant-numeric: tabular-nums; }
+.metrics div:first-child strong { color: #285542; }
+.workspace { margin-top: 20px; padding-top: 6px; }
+.workspace :deep(.n-tabs-tab) { font-size: 16px; font-weight: 600; padding: 15px 0; }
+.workspace :deep(.n-tab-pane) { padding-top: 20px; }
+.origin { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 36px; }
+.origin div { display: flex; gap: 12px; border-bottom: 1px solid var(--rsdp-border); padding: 14px 0; }
+.origin dt { flex: 0 0 100px; color: #68706d; }
+.origin dd { margin: 0; }
+.origin button { margin-left: 6px; }
+@media (max-width: 1100px) {
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 12px; }
+  .metrics div:nth-child(3) { border-left: 0; }
 }
-
-.metric-value {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--rsdp-text);
-}
-
-.metric-price {
-  color: var(--rsdp-price);
-  font-family: var(--rsdp-font-mono);
-  font-weight: 700;
-}
-
-.detail-section {
-  padding: 16px 0;
-  border-top: 1px solid var(--rsdp-border);
-}
-
-.detail-section:first-of-type {
-  padding-top: 0;
-  border-top: none;
-}
-
-.section-title {
-  margin: 0 0 12px;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--rsdp-text);
-}
-
 @media (max-width: 900px) {
-  .detail-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .detail-side {
-    position: static;
-  }
+  .hero, .origin { grid-template-columns: minmax(0, 1fr); }
+  .hero :deep(.gallery) { width: min(100%, 520px); margin: auto; }
 }
-
-.six-dim-edit-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px 16px;
-  width: 100%;
-}
-
-.six-dim-edit-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.six-dim-edit-label {
-  flex-shrink: 0;
-  min-width: 96px;
-  font-size: 13px;
-  color: #606266;
+@media (max-width: 600px) {
+  .product-detail { --rsdp-page-padding: 12px; }
+  .toolbar { margin-bottom: 14px; }
+  .workspace :deep(.n-tabs-tab) { font-size: 13px; }
+  .workspace :deep(.n-tabs-tab-pad) { width: 14px !important; }
 }
 </style>

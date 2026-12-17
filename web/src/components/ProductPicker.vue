@@ -28,6 +28,8 @@ import type { ProductListParams, ProductSort, ProductSummary } from '@/types/pro
  * 供报价构建器、搭配关系、锚点推荐等「挑产品」场景复用；宿主自行决定放在弹窗或内联。
  */
 const props = withDefaults(defineProps<{
+  /** 进入选品时的默认展示方式 */
+  initialView?: 'card' | 'table'
   /** 是否多选（默认 true；false 时单选，新选择替换旧选择） */
   multiple?: boolean
   /** 禁选的产品 ID（如已在构建器中的产品），置灰不可选 */
@@ -37,6 +39,7 @@ const props = withDefaults(defineProps<{
   /** 预置筛选条件（可选，组件内显式筛选值优先） */
   defaultFilters?: Partial<ProductListParams>
 }>(), {
+  initialView: 'table',
   multiple: true,
   disabledIds: () => [],
   showSpaceTag: false,
@@ -83,7 +86,7 @@ const page = ref(1)
 const PAGE_SIZE = 10
 
 // ---------- 视图切换（表格 / 卡片） ----------
-const viewMode = ref<'table' | 'card'>('table')
+const viewMode = ref(props.initialView)
 
 // ---------- 选中状态（跨分页保留，Map 为数据源） ----------
 const selectedMap = reactive(new Map<string, ProductSummary>())
@@ -342,7 +345,7 @@ onMounted(() => {
     </template>
 
     <!-- 底部：分页 + 已选数量 + 确认/取消 -->
-    <n-space justify="space-between" align="center">
+    <n-space class="picker-footer" justify="space-between" align="center">
       <n-pagination
         v-model:page="page"
         :item-count="total"

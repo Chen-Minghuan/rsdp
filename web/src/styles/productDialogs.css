@@ -1,0 +1,83 @@
+/* Naive UI 将弹窗挂载到 body，限定到商品详情弹窗与同款合并向导。 */
+.n-card.product-dialog {
+  --dialog-width: 740px;
+  --dialog-padding: 26px;
+  width: min(var(--dialog-width), calc(100vw - 28px));
+  max-height: 90dvh;
+  border-radius: 16px;
+  border: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.n-card.product-dialog--wide { --dialog-width: 940px; }
+.n-card.product-dialog--small { --dialog-width: 490px; }
+.n-card.product-dialog--picker { --dialog-width: 1080px; }
+.n-card.product-dialog > .n-card-header {
+  padding: 20px var(--dialog-padding);
+  border-bottom: 1px solid var(--rsdp-border);
+}
+.n-card.product-dialog > .n-card-header .n-card-header__main { font-size: 20px; font-weight: 600; }
+.n-card.product-dialog > .n-card-content {
+  padding: 22px var(--dialog-padding);
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.n-card.product-dialog > .n-card__footer {
+  padding: 15px var(--dialog-padding);
+  background: #f7f9f8;
+  border-top: 1px solid var(--rsdp-border);
+}
+.product-dialog > .n-card__footer .n-button { min-width: 86px; }
+.product-dialog .product-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 22px;
+}
+.product-dialog--small .product-form { grid-template-columns: minmax(0, 1fr); }
+.product-form .n-form-item, .product-form .n-form-item-blank, .product-form .n-select { min-width: 0; }
+.product-form .n-input-number { width: 100%; }
+.product-form .span-all, .product-form .n-alert, .product-form .form-heading { grid-column: 1 / -1; }
+.product-form .form-heading {
+  margin: 6px 0 16px;
+  border-top: 1px solid var(--rsdp-border);
+  padding-top: 18px;
+  font-size: 16px;
+}
+.product-form .category-context { margin: -8px 0 12px; color: #5b6a63; font-size: 13px; }
+.product-dialog .product-form .six-dim-fields {
+  box-sizing: border-box;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: #f3f6f4;
+  padding: 16px;
+  border-radius: 10px;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.product-dialog .product-form .six-dim-fields > div:first-child { grid-column: 1 / -1; }
+.product-dialog .product-form .six-dim-fields label, .product-form .n-form-item-label { font-size: 13px; font-weight: 500; }
+.product-dialog .product-form .six-dim-fields small { color: #67736c; }
+.product-form .dict-select, .product-form .relation-choice { display: flex; gap: 12px; align-items: center; width: 100%; }
+.product-form .relation-choice { background: #f3f6f4; border-radius: 8px; padding: 16px; flex-wrap: wrap; }
+.product-form .dict-select .n-button, .product-form .relation-choice .n-button { flex: none; color: #35634c; }
+.n-dialog.product-confirm { border-radius: 14px; width: min(440px, calc(100vw - 32px)); }
+.n-dialog.product-confirm .n-dialog__content { line-height: 1.8; padding: 6px 0; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .product-dialog .product-form .six-dim-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .n-card.product-dialog { --dialog-padding: 16px; max-height: 94dvh; }
+}
+@media (max-width: 600px) {
+  .product-dialog .product-form, .product-dialog .product-form .six-dim-fields { grid-template-columns: minmax(0, 1fr); }
+  .product-dialog--picker .n-data-table { min-width: 680px; }
+}
+
+.product-dialog--picker div:has(> .picker-footer) {
+  position: sticky;
+  bottom: -22px;
+  z-index: 2;
+  background: white;
+  padding: 14px 0;
+  border-top: 1px solid var(--rsdp-border);
+}
+.product-dialog--picker .n-pagination { max-width: 100%; overflow-x: auto; }
+.product-dialog--wide .n-table { min-width: 580px; }

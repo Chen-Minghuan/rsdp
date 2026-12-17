@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { NButton, NEmpty, NTag } from 'naive-ui'
+import { categoryPathText, priceText } from '@/utils/productDetail'
 import HoverZoomImage from '@/components/HoverZoomImage.vue'
 import { useUserStore } from '@/stores/user'
 import type { RelatedProduct } from '@/types/product'
@@ -60,7 +61,7 @@ function handleDelete(relationId: string, event: MouseEvent) {
       </div>
       <n-empty
         v-if="!officialMatches.length"
-        description="暂无官方搭配，点击“添加搭配”建立关系"
+        :description="canAddRelation ? '暂无官方搭配，点击“添加搭配”建立关系' : '暂无官方搭配'"
         style="padding: 32px 0;"
       />
       <div v-else class="relation-grid">
@@ -68,6 +69,8 @@ function handleDelete(relationId: string, event: MouseEvent) {
           v-for="item in officialMatches"
           :key="item.relationId"
           class="relation-card"
+          role="link" tabindex="0"
+          @keydown.enter.self="emit('open-product', item.targetRspuId)"
           @click="emit('open-product', item.targetRspuId)"
         >
           <HoverZoomImage
@@ -79,13 +82,13 @@ function handleDelete(relationId: string, event: MouseEvent) {
           />
           <div class="relation-card-body">
             <div class="relation-card-name">{{ item.targetDisplayName || item.targetRspuId }}</div>
-            <div class="relation-card-category">{{ item.targetCategoryPath || '-' }}</div>
+            <div class="relation-card-category">{{ categoryPathText(item.targetCategoryPath) || '-' }}</div>
             <div class="relation-card-footer">
               <n-tag size="small" :type="relationTypeTagType(item.relationType)">
                 {{ relationTypeText(item.relationType) }}
               </n-tag>
               <span v-if="isPlatformStaff" class="relation-card-price">
-                {{ item.targetMinPrice != null ? `¥${item.targetMinPrice}` : '' }}
+                {{ item.targetMinPrice != null ? priceText(item.targetMinPrice) : '' }}
               </span>
             </div>
             <div v-if="item.reason" class="relation-card-reason">{{ item.reason }}</div>
@@ -118,6 +121,8 @@ function handleDelete(relationId: string, event: MouseEvent) {
           v-for="item in matchedBy"
           :key="item.relationId"
           class="relation-card"
+          role="link" tabindex="0"
+          @keydown.enter.self="emit('open-product', item.targetRspuId)"
           @click="emit('open-product', item.targetRspuId)"
         >
           <HoverZoomImage
@@ -129,13 +134,13 @@ function handleDelete(relationId: string, event: MouseEvent) {
           />
           <div class="relation-card-body">
             <div class="relation-card-name">{{ item.targetDisplayName || item.targetRspuId }}</div>
-            <div class="relation-card-category">{{ item.targetCategoryPath || '-' }}</div>
+            <div class="relation-card-category">{{ categoryPathText(item.targetCategoryPath) || '-' }}</div>
             <div class="relation-card-footer">
               <n-tag size="small" :type="relationTypeTagType(item.relationType)">
                 {{ relationTypeText(item.relationType) }}
               </n-tag>
               <span v-if="isPlatformStaff" class="relation-card-price">
-                {{ item.targetMinPrice != null ? `¥${item.targetMinPrice}` : '' }}
+                {{ item.targetMinPrice != null ? priceText(item.targetMinPrice) : '' }}
               </span>
             </div>
             <div v-if="item.reason" class="relation-card-reason">{{ item.reason }}</div>
@@ -171,7 +176,7 @@ function handleDelete(relationId: string, event: MouseEvent) {
 
 .relation-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   gap: 12px;
 }
 
@@ -179,11 +184,11 @@ function handleDelete(relationId: string, event: MouseEvent) {
   position: relative;
   display: flex;
   gap: 12px;
-  padding: 12px;
+  padding: 16px;
   cursor: pointer;
   background: var(--rsdp-card-bg);
   border: 1px solid var(--rsdp-border);
-  border-radius: var(--rsdp-radius);
+  border-radius: 12px;
   transition: box-shadow 0.2s;
 }
 
@@ -197,6 +202,7 @@ function handleDelete(relationId: string, event: MouseEvent) {
 }
 
 .relation-card-name {
+  padding-right: 42px;
   font-size: 14px;
   font-weight: 600;
   color: var(--rsdp-text);
