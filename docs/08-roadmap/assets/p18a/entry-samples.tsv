@@ -1,0 +1,16 @@
+categoryCode	productTypeCode	sample	source	sixDimTags	review
+BS	BAR_CHAIR	BS-TBD-0003	local	{"B":["BS-低靠背"],"C":["BS-前横杆踏脚","BS-无扶手"]}	后腿被遮挡时保留底座待核，不推断升降
+FS	STOOL	FS-TBD-0214	local	{"A":["FS-方片座"],"B":["FS-无靠背"],"C":["FS-无扶手"]}	底边有围框，单看木纹不判实木，也不排除边几用途
+OF	TRAINING_CHAIR	FS-TBD-0281	local	{"B":["OF-张拉网背"],"D":["OF-四脚底座"],"F":["OF-移动"]}	可见轮脚和侧板，后仰及侧板翻转需动作证据
+SF	STRAIGHT_SOFA	SF-TBD-0256	local	{"C":["SF-斜面/梯形扶手"]}	单座与一字组合需核对出售单元，不据色泽判断面料
+BD	STORAGE_BED	MALM	https://www.ikea.com/us/en/p/malm-storage-bed-white-10404816/	{"F":["BD-上掀储物"]}	未指明助力结构时不补气压，不等同侧抽
+CW	CURTAIN_TRACK	VIDGA	https://www.ikea.com/se/en/customer-service/knowledge/articles/3010c9ed-82g1-4846-8f9g-d75c8f3d4g7f.html	{"A":["CW-L形"]}	限单轨转角方案，三轨不能套用，不补帘布开向
+DK	CORNER_DESK	MICKE	https://www.ikea.com/us/en/p/micke-corner-workstation-white-50250713/	{"A":["DK-上架一体"],"F":["DK-上置书架"]}	转角不直接推断 L 形外轮廓，需台面尺寸图
+DT	EXTENDABLE_DINING_TABLE	EKEDALEN	https://www.ikea.com/us/en/cat/ekedalen-series-38609/	{"F":["DT-伸缩式"]}	收拢与展开尺寸单列，未判增板数量和藏板位置
+FC	BOOKCASE	BILLY / OXBERG	https://www.ikea.com/us/en/p/billy-oxberg-bookcase-with-doors-white-clear-glass-s99581561/	{"B":["FC-玻璃门"]}	双门不代表长虹玻璃，开门净空另核
+LT	FLOOR_LAMP	Arco FU030000	https://professional.flos.com/en-US/us/product/arco-fu030000/	{"D":["LT-落地立式"]}	灯头悬挑不等于吊装，不推断调光或投影半径
+MR	WALL_MIRROR	LINDBYN	https://www.ikea.com/jp/en/p/lindbyn-mirror-white-20493708/	{"A":["MR-圆形"],"D":["MR-壁挂"]}	限白框 80 cm 款，不迁移同名长镜安装方式
+MT	SPLIT_MATTRESS	Split King	https://help.tempurpedic.com/hc/en-us/articles/22674795859351-How-do-I-order-a-split-mattress-and-or-base	{"A":["MT-分体组合型"],"C":["MT-全长两片分缝"]}	限双 Twin XL 床垫，不从分体床基或局部开缝推断
+PD	SLIDING_PARTITION	Glide	https://loftwall.com/resources/files/glide-install-guide.pdf	{"C":["PD-轨道连接"],"D":["PD-顶轨吊挂"],"F":["PD-滑移"]}	滑车接顶轨，未判相邻片连接、地轨、片数与收叠方向
+RG	ROUND_RUG	STOENSE	https://www.ikea.com/in/en/p/stoense-rug-low-pile-off-white-80426805/	{"A":["RG-圆形"],"D":["RG-短绒"]}	同系列矩形款不能复用圆形，未判防滑底
+TB	NESTING_TABLE	VITTSJÖ	https://www.ikea.com/us/en/p/vittsjoe-nesting-tables-set-of-2-black-brown-glass-80215332/	{"A":["TB-组合套几"]}	限两件套，单件与叠放外廓分开核对

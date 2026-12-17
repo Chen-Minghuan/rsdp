@@ -17,6 +17,7 @@ import {
 } from 'naive-ui'
 import type { UploadFileInfo, FormRules } from 'naive-ui'
 import SixDimFields from '@/components/product/SixDimFields.vue'
+import { changeEntryType } from '@/utils/entrySixDim'
 import { manualEntry } from '@/api/product'
 import { listDicts } from '@/api/dict'
 import { useEntryPositioning } from '@/composables/useEntryPositioning'
@@ -29,6 +30,7 @@ const submitting = ref(false)
 const errorMessage = ref('')
 const showSuccessModal = ref(false)
 const createdRspuId = ref('')
+const sixDimWarning = ref('')
 
 const MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
@@ -233,6 +235,7 @@ async function handleSubmit() {
     const result = await manualEntry(formData)
     createdRspuId.value = result.rspuId
     showSuccessModal.value = true
+    sixDimWarning.value = result.sixDimWarning ?? ''
     message.success(`录入成功：RSPU ${result.rspuId}`)
     resetForm()
   } catch (err: unknown) {
@@ -338,10 +341,12 @@ function viewCreatedProduct() {
         <n-form-item v-if="form.categoryCode" label="六维标签">
           <SixDimFields
             :category-code="form.categoryCode"
-            v-model:product-type-code="form.productTypeCode"
+            :product-type-code="form.productTypeCode"
+            @update:product-type-code="changeEntryType(form, $event)"
             v-model="form.sixDimTags"
             :disabled="submitting"
             with-product-type
+            reset-on-type-change
           />
         </n-form-item>
         <n-form-item label="材质标签">
@@ -447,6 +452,7 @@ function viewCreatedProduct() {
       <div style="margin-bottom: 16px;">
         产品已录入成功，RSPU ID：{{ createdRspuId }}
       </div>
+      <n-alert v-if="sixDimWarning" type="warning">{{ sixDimWarning }}</n-alert>
       <template #action>
         <n-space>
           <n-button @click="continueEntry">继续录入</n-button>

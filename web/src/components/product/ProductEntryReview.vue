@@ -42,6 +42,8 @@ const writable = computed(() => user.hasPermission(PERMISSIONS.PRODUCT_UPDATE) &
 const changes = computed(() => master.value && draft.value ? reviewChanges(master.value, draft.value) : null)
 const warnings = computed(() => {
   const notes = [...sizes.value.warnings]
+  const warning = props.task.result?.sixDimWarning
+  if (typeof warning === 'string' && warning) notes.push(`识别建议需复核。${warning}`)
   if (!draft.value?.productTypeCode) notes.push('尚未选择二级类型，请结合实际用途判断。')
   if (props.task.result?.categoryCode && props.task.result.categoryCode !== master.value?.categoryCode) {
     notes.push('识别时的一级品类与当前主档不同，请以实际商品为准。')
@@ -94,9 +96,10 @@ async function save() {
   saving.value = true
   error.value = ''
   try {
-    await updateProduct(master.value.rspuId, changes.value)
+    const warning = await updateProduct(master.value.rspuId, changes.value)
     if (!signal.aborted) {
-      message.success('商品修改已保存，识别任务记录保留原值')
+      if (warning) message.warning(warning, { duration: 9000 })
+      else message.success('商品修改已保存，识别任务记录保留原值')
       emit('close')
     }
   } catch (e) {

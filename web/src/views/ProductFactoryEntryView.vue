@@ -19,6 +19,8 @@ import {
 } from 'naive-ui'
 import type { UploadFileInfo, FormRules } from 'naive-ui'
 import { factoryEntry } from '@/api/product'
+import SixDimFields from '@/components/product/SixDimFields.vue'
+import { changeEntryType, entrySixDimPayload } from '@/utils/entrySixDim'
 import { listDicts } from '@/api/dict'
 import { useEntryPositioning } from '@/composables/useEntryPositioning'
 import { useUserStore } from '@/stores/user'
@@ -34,6 +36,7 @@ const submitting = ref(false)
 const errorMessage = ref('')
 const showSuccessModal = ref(false)
 const createdRspuId = ref('')
+const sixDimWarning = ref('')
 
 const MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
@@ -51,6 +54,8 @@ let lastSubmission: { signature: string; requestId: string } | undefined
 const form = ref({
   // RSPU
   categoryCode: null as string | null,
+  productTypeCode: '',
+  sixDimTags: {} as Record<string, string[]>,
   positioningLabel: null as string | null,
   productName: '',
   externalCode: '',
@@ -281,6 +286,7 @@ async function handleSubmit() {
 
   const request = {
     categoryCode: form.value.categoryCode!,
+    ...entrySixDimPayload(form.value),
     positioningLabel: form.value.positioningLabel!,
     productName: form.value.productName.trim(),
     externalCode: form.value.externalCode.trim(),
@@ -324,6 +330,7 @@ async function handleSubmit() {
     const result = await factoryEntry(formData, lastSubmission.requestId)
     createdRspuId.value = result.rspuId
     showSuccessModal.value = true
+    sixDimWarning.value = result.sixDimWarning ?? ''
     message.success(`录入成功：RSPU ${result.rspuId}`)
     resetForm()
   } catch (err: unknown) {
@@ -338,6 +345,8 @@ async function handleSubmit() {
 function resetForm() {
   form.value = {
     categoryCode: null,
+    productTypeCode: '',
+    sixDimTags: {},
     positioningLabel: null,
     productName: '',
     externalCode: '',
@@ -413,6 +422,7 @@ function viewCreatedProduct() {
         <n-form-item label="品类" path="categoryCode">
           <n-select
             v-model:value="form.categoryCode"
+            @update:value="() => { form.productTypeCode = ''; form.sixDimTags = {} }"
             :options="categoryOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
             placeholder="请选择品类"
             clearable
@@ -439,6 +449,17 @@ function viewCreatedProduct() {
           <n-input v-model:value="form.colorPrimaryName" placeholder="如：深咖色" />
         </n-form-item>
 
+        <n-form-item v-if="form.categoryCode" label="六维标签">
+          <SixDimFields
+            :category-code="form.categoryCode"
+            :product-type-code="form.productTypeCode"
+            v-model="form.sixDimTags"
+            :disabled="submitting"
+            with-product-type
+            reset-on-type-change
+            @update:product-type-code="changeEntryType(form, $event)"
+          />
+        </n-form-item>
         <n-form-item label="材质标签">
           <n-select
             v-model:value="form.materialTags"
@@ -606,6 +627,7 @@ function viewCreatedProduct() {
       <div style="margin-bottom: 16px;">
         产品已录入成功，RSPU ID：{{ createdRspuId }}
       </div>
+      <n-alert v-if="sixDimWarning" type="warning">{{ sixDimWarning }}</n-alert>
       <template #action>
         <n-space>
           <n-button @click="continueEntry">继续录入</n-button>

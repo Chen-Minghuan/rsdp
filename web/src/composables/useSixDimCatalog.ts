@@ -115,5 +115,5 @@ export function useSixDimCatalog(category: Ref<string | null | undefined>, type?
     return choices.filter(option => scope.has(option.value))
   }
 
-  return { types, profiles, options, scopedOptions, error, loading, typesLoading }
+  return { types, profiles, options, scopedOptions, error, loading, typesLoading, dicts }
 }
