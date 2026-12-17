@@ -36,7 +36,7 @@ final class ProductVisionBlindRun {
     private record Sample(String code, String category, String type, String tags, String path, ProductVisionContext context) {}
     private record Image(String hash, byte[] bytes) {}
     private record Prediction(CategoryShadowPrediction classification, Map<String,List<String>> raw,
-                              Map<String,List<String>> tags) {}
+                              Map<String,List<String>> tags, Map<String,String> certainty) {}
 
     private final JdbcTemplate jdbc;
     private final VisionService vision;
@@ -114,11 +114,67 @@ final class ProductVisionBlindRun {
         blank.setProductTypeCode(prediction.productType());
         var labels = vision.recognizeTypedImage(new ByteArrayInputStream(bytes), null,
             prediction.categoryCode(), prediction.productType(), context);
-        return new Prediction(prediction, labels.getSixDimTags(), selection.predict(blank, labels).tags());
+        var selected = selection.predict(blank, labels);
+        return new Prediction(prediction, labels.getSixDimTags(), selected.tags(), selected.certainty());
     }
 
-    /** 本轮缓存名、起止序号（1–48），第四参数 joint 为图文模式，其他名称表示复用对应轮次的分类。 */
+    // 先核对整批指纹和坐标。只在内存中取框选区域，永不覆盖商品图。
+    private static byte[] subject(byte[] bytes, List<Integer> box) throws Exception {
+        if (box.size() != 4) throw new IllegalArgumentException("框选须给 x,y,w,h");
+        var image = javax.imageio.ImageIO.read(new ByteArrayInputStream(bytes));
+        var crop = image.getSubimage(box.get(0), box.get(1), box.get(2), box.get(3));
+        var out = new java.io.ByteArrayOutputStream();
+        if (!javax.imageio.ImageIO.write(crop, "png", out)) throw new IllegalStateException("PNG");
+        return out.toByteArray();
+    }
+
+    record Input(String code, String hash, List<Integer> box) {}
+
+    private void compare(Path manifest, Path output, int limit) throws Exception {
+        var inputs = JSON.readValue(manifest.toFile(), Input[].class);
+        if (inputs.length == 0 || inputs.length > 48 || inputs.length * 2 != limit) {
+            throw new IllegalArgumentException("请求上限必须等于输入数的两倍");
+        }
+        var source = candidates().stream().collect(Collectors.toMap(Sample::code, s -> s));
+        var root = Path.of(env("RSDP_ROOT"), "data", "uploads", "images").toRealPath();
+        var images = new LinkedHashMap<Input,byte[]>();
+        var unique = new HashSet<String>();
+        for (var input : inputs) {
+            var row = Objects.requireNonNull(source.get(input.code()), input.code());
+            var path = root.getParent().resolve(row.path()).toRealPath();
+            if (!path.startsWith(root)) throw new IllegalArgumentException("非法主图路径");
+            var bytes = Files.readAllBytes(path);
+            var hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+            if (!hash.equals(input.hash()) || !unique.add(hash + "/" + input.box())) {
+                throw new IllegalArgumentException("主图已变更或重复 " + row.code());
+            }
+            images.put(input, input.box() == null ? bytes : subject(bytes, input.box()));
+        }
+        Files.createFile(output);
+        for (var item : images.entrySet()) {
+            var key = item.getKey();
+            var row = source.get(key.code());
+            var record = new LinkedHashMap<String,Object>(Map.of("model", MODEL, "code", row.code(),
+                "hash", key.hash(), "category", row.category(), "type", row.type(),
+                "expected", JSON.readTree(row.tags()), "mode", key.box() == null ? "whole" : "subject"));
+            try {
+                var result = predict(item.getValue(), null, ProductVisionContext.EMPTY);
+                if (result == null) record.put("failure", "no_valid_category");
+                else record.put("result", result);
+            } catch (com.rsdp.exception.ExternalServiceException ex) {
+                record.put("failure", ex.getClass().getSimpleName());
+            }
+            Files.writeString(output, JSON.writeValueAsString(record) + System.lineSeparator(), StandardOpenOption.APPEND);
+            if (record.containsKey("failure")) throw new IllegalStateException("盲测中断，请先检查服务及剩余额度");
+        }
+    }
+
+    /** 配对模式 --compare 清单 新输出 请求上限。常规模式为缓存名、起止序号（1–48）、可选分类轮次或 joint。 */
     public static void main(String[] args) throws Exception {
+        if (args.length == 4 && "--compare".equals(args[0])) {
+            new ProductVisionBlindRun().compare(Path.of(args[1]), Path.of(args[2]), Integer.parseInt(args[3]));
+            return;
+        }
         if (args.length < 3 || args.length > 4 || !args[0].matches("[a-z0-9-]+")) {
             throw new IllegalArgumentException("round first last [classification-round]");
         }

@@ -1,0 +1,20 @@
+组别	E输入	本机新增	本机AI	本机等级	全新库新增	全新库AI	全新库等级
+来源	{"E":["material:FABRIC"]}	{"E":["material:FABRIC"]}	{"E":["material:FABRIC"]}	{"E":"clear"}	拒绝 E 维「material:FABRIC」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{}	{"E":"unknown"}
+配对	{"E":["布艺=material:FABRIC"]}	拒绝 E 维「布艺=material:FABRIC」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{"E":["material:FABRIC"]}	{"E":"clear"}	拒绝 E 维「布艺=material:FABRIC」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{}	{"E":"unknown"}
+来源	{"E":["material:MESH"]}	{"E":["material:MESH"]}	{"E":["material:MESH"]}	{"E":"clear"}	拒绝 E 维「material:MESH」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{}	{"E":"unknown"}
+配对	{"E":["网布=material:MESH"]}	拒绝 E 维「网布=material:MESH」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{"E":["material:MESH"]}	{"E":"clear"}	拒绝 E 维「网布=material:MESH」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{}	{"E":"unknown"}
+来源	{"E":["material:PB"]}	{"E":["material:PB"]}	{"E":["material:PB"]}	{"E":"clear"}	拒绝 E 维「material:PB」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{}	{"E":"unknown"}
+配对	{"E":["人造板/板式覆膜=material:PB"]}	拒绝 E 维「人造板/板式覆膜=material:PB」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{"E":["material:PB"]}	{"E":"clear"}	拒绝 E 维「人造板/板式覆膜=material:PB」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{}	{"E":"unknown"}
+来源	{"E":["material:PLASTIC"]}	{"E":["material:PLASTIC"]}	{"E":["material:PLASTIC"]}	{"E":"clear"}	拒绝 E 维「material:PLASTIC」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{}	{"E":"unknown"}
+配对	{"E":["塑料=material:PLASTIC"]}	拒绝 E 维「塑料=material:PLASTIC」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{"E":["material:PLASTIC"]}	{"E":"clear"}	拒绝 E 维「塑料=material:PLASTIC」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{}	{"E":"unknown"}
+裸词	{"E":["网布"]}	拒绝 E 维「网布」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{}	{"E":"unknown"}	{"E":["fabric:WB"]}	{"E":["fabric:WB"]}	{"E":"clear"}
+裸词	{"E":["布艺"]}	{"E":["material:FABRIC"]}	{"E":["material:FABRIC"]}	{"E":"clear"}	拒绝 E 维「布艺」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{}	{"E":"unknown"}
+裸词	{"E":["FABRIC"]}	{"E":["material:FABRIC"]}	{"E":["material:FABRIC"]}	{"E":"clear"}	拒绝 E 维「FABRIC」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{}	{"E":"unknown"}
+裸词	{"E":["MESH"]}	{"E":["material:MESH"]}	{"E":["material:MESH"]}	{"E":"clear"}	拒绝 E 维「MESH」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{}	{"E":"unknown"}
+裸词	{"E":["人造板/板式覆膜"]}	{"E":["material:PB"]}	{"E":["material:PB"]}	{"E":"clear"}	拒绝 E 维「人造板/板式覆膜」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{}	{"E":"unknown"}
+裸词	{"E":["PB"]}	{"E":["material:PB"]}	{"E":["material:PB"]}	{"E":"clear"}	拒绝 E 维「PB」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{}	{"E":"unknown"}
+裸词	{"E":["塑料"]}	{"E":["material:PLASTIC"]}	{"E":["material:PLASTIC"]}	{"E":"clear"}	拒绝 E 维「塑料」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{}	{"E":"unknown"}
+裸词	{"E":["PLASTIC"]}	{"E":["material:PLASTIC"]}	{"E":["material:PLASTIC"]}	{"E":"clear"}	拒绝 E 维「PLASTIC」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{}	{"E":"unknown"}
+组合	{"E":["material:MESH","fabric:WB"]}	{"E":["material:MESH","fabric:WB"]}	{"E":["material:MESH","fabric:WB"]}	{"E":"clear"}	拒绝 E 维「material:MESH」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{"E":["fabric:WB"]}	{"E":"inferred"}
+组合	{"E":["fabric:PP","material:PLASTIC"]}	{"E":["fabric:PP","material:PLASTIC"]}	{"E":["fabric:PP","material:PLASTIC"]}	{"E":"clear"}	拒绝 E 维「material:PLASTIC」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{"E":["fabric:PP"]}	{"E":"inferred"}
+组合	{"E":["fabric:WB","网布"]}	拒绝 E 维「网布」材质或面料未识别或重名，请使用 material:编码 或 fabric:编码	{"E":["fabric:WB"]}	{"E":"inferred"}	{"E":["fabric:WB"]}	{"E":["fabric:WB"]}	{"E":"clear"}
