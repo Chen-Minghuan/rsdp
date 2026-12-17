@@ -762,6 +762,43 @@ class ProductServiceTest {
         verify(auditLogService, never()).logUpdate(eq("rspu_scene"), anyString(), any(), any(), any());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"PD,A,单片直立,C,片间铰链", "DK,C,无明显侧件,D,板式落地侧板"})
+    void manualAndFactoryEntriesReportWarningsInSuccessfulResults(
+            String category, String dim, String first, String otherDim, String second) throws Exception {
+        var selection = new SixDimSelectionService(new DictResolverService(dictService, objectMapper), null, objectMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(productService, "sixDimSelectionService", selection);
+        when(dictService.listByType("category")).thenReturn(List.of(createDict("category", category, "测试品类")));
+        for (var term : Map.of(dim, first, otherDim, second).entrySet()) {
+            String type = "six_dim_" + term.getKey();
+            var item = createDict(type, category + "-" + term.getValue(), term.getValue());
+            item.setParentCode(category);
+            when(dictService.listByType(type)).thenReturn(List.of(item));
+        }
+        when(userFactoryService.getFactoryCodesByUsername(anyString())).thenReturn(List.of("A004"));
+        var variant = new com.rsdp.dto.response.RspuVariantResponse();
+        variant.setVariantId("VAR-PD");
+        when(rspuVariantService.createVariantForEntry(anyString(), any())).thenReturn(variant);
+        when(rskuService.createRsku(any())).thenReturn("RSKU-PD");
+        var manual = new com.rsdp.dto.request.ManualProductEntryRequest();
+        manual.setCategoryCode(category);
+        manual.setProductLevel("A");
+        manual.setPositioningLabel("TBD");
+        manual.setSixDimTags(Map.of(dim, first, otherDim, second));
+        var factory = new com.rsdp.dto.request.FactoryProductEntryRequest();
+        factory.setCategoryCode(category);
+        factory.setProductLevel("A");
+        factory.setPositioningLabel("TBD");
+        factory.setFactoryCode("A004");
+        factory.setFactoryPrice(java.math.BigDecimal.TEN);
+        factory.setSixDimTags(manual.getSixDimTags());
+        var manualResult = productService.createManualEntry(manual, null);
+        var factoryResult = productService.createFactoryEntry(factory, null);
+        assertThat(manualResult.get("sixDimWarning")).asString().contains(first, second);
+        assertThat(factoryResult).containsEntry("sixDimWarning", manualResult.get("sixDimWarning"))
+            .containsEntry("rskuId","RSKU-PD");
+    }
+
     @Test
     void createFactoryEntry_shouldWriteStyleAndSceneAssociations() throws Exception {
         // 2.6：工厂录入与手工录入共用 insertRspuForEntry，关联表补写自动覆盖

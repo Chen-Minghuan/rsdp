@@ -4,6 +4,7 @@ import com.rsdp.common.Result;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -72,6 +73,13 @@ public class GlobalExceptionHandler {
         // 外部依赖（AI/向量库/存储）故障返回真实 503，便于前端与监控区分业务错误与系统故障
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
             .body(Result.error(e.getCode(), e.getMessage()));
+    }
+
+    /** 对已通过身份认证但被方法权限校验拒绝的请求返回统一的 403。 */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<Result<Void>> handleAccessDenied(AccessDeniedException e) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+            .body(Result.error(HttpStatus.FORBIDDEN.value(), "权限不足，无法执行该操作"));
     }
 
     @ExceptionHandler(Exception.class)

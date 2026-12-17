@@ -2,6 +2,7 @@
  * 工厂单条录入结果。
  */
 export interface FactoryProductEntryResult {
+  sixDimWarning?: string
   rspuId: string
   variantId: string
   rskuId: string
@@ -12,6 +13,7 @@ export interface FactoryProductEntryResult {
  * 手工录入结果。
  */
 export interface ManualProductEntryResult {
+  sixDimWarning?: string
   rspuId: string
   variantId: string
   imageIds: string[]

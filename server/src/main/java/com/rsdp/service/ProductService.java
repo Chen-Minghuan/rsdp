@@ -359,6 +359,7 @@ public class ProductService {
         result.put("imageIds", imageIds);
         result.put("rspuCode", rspuCode);
         result.put("message", "工厂产品录入成功");
+        addSixDimWarning(result, rspu);
         return result;
     }
 
@@ -395,7 +396,14 @@ public class ProductService {
         result.put("imageIds", imageIds);
         result.put("rspuCode", rspuCode);
         result.put("message", "手工录入产品成功");
+        addSixDimWarning(result, rspu);
         return result;
+    }
+
+    private void addSixDimWarning(Map<String, Object> result, RspuMaster rspu) {
+        if (!StringUtils.hasText(rspu.getSixDimTags())) return;
+        String warning = sixDimSelectionService.reviewWarning(rspu);
+        if (warning != null) result.put("sixDimWarning", warning);
     }
 
     record ReviewedOfficeEntry(String workspaceId, UUID batchId, String actorId, String actorName) {}

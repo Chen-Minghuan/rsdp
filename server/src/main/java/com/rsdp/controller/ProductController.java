@@ -413,8 +413,7 @@ public class ProductController {
     @PutMapping("/{rspuId}")
     public Result<Void> update(@PathVariable @NotBlank(message = "RSPU ID 不能为空") String rspuId,
                                @Valid @RequestBody ProductUpdateRequest request) {
-        productQueryService.updateProduct(rspuId, request);
-        return Result.ok();
+        return savedProduct(productQueryService.updateProduct(rspuId, request));
     }
 
     /**
@@ -453,8 +452,13 @@ public class ProductController {
     @PatchMapping("/{rspuId}/six-dim-tags")
     public Result<Void> patchSixDimTag(@PathVariable @NotBlank(message = "RSPU ID 不能为空") String rspuId,
                                        @Valid @RequestBody SixDimTagPatchRequest request) {
-        productQueryService.updateSixDimTag(rspuId, request.getDimKey(), request.getValue());
-        return Result.ok();
+        return savedProduct(productQueryService.updateSixDimTag(rspuId, request.getDimKey(), request.getValue()));
+    }
+
+    private static Result<Void> savedProduct(String warning) {
+        Result<Void> result = Result.ok();
+        if (warning != null) result.setMessage("已保存。" + warning);
+        return result;
     }
 
     /**

@@ -1535,6 +1535,25 @@ class ProductQueryServiceTest {
     }
 
     @Test
+    void partitionPatchChecksTheOtherStoredDimensionAndClearingRemovesTheWarning() {
+        var product = new RspuMaster();
+        product.setRspuId("RSPU-TEST01");
+        product.setCategoryCode("PD");
+        product.setSixDimTags("{\"A\":\"PD-单片直立\"}");
+        when(rspuMapper.selectForUpdate("RSPU-TEST01")).thenReturn(product);
+        var connector = new com.rsdp.entity.CategoryDict();
+        connector.setParentCode("PD");
+        connector.setDictCode("PD-片间铰链");
+        connector.setDictName("片间铰链");
+        when(dictService.listByType("six_dim_C")).thenReturn(List.of(connector));
+        assertThat(productQueryService.updateSixDimTag("RSPU-TEST01", "C", List.of("片间铰链")))
+            .contains("单片直立", "片间铰链");
+        assertThat(product.getSixDimTags()).contains("PD-单片直立", "PD-片间铰链");
+        assertThat(productQueryService.updateSixDimTag("RSPU-TEST01", "A", List.of())).isNull();
+        assertThat(product.getSixDimTags()).doesNotContain("单片直立").contains("PD-片间铰链");
+    }
+
+    @Test
     void updateSixDimTag_shouldNormalizeLowerCaseDimKey() {
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-TEST01");

@@ -305,8 +305,9 @@ export async function mergeVariants(
  * @param rspuId RSPU ID
  * @param request 更新请求
  */
-export async function updateProduct(rspuId: string, request: ProductUpdateRequest): Promise<void> {
-  await apiClient.put<ApiResult<void>>(`/v1/products/${rspuId}`, request)
+export async function updateProduct(rspuId: string, request: ProductUpdateRequest): Promise<string | undefined> {
+  const { data } = await apiClient.put<ApiResult<void>>(`/v1/products/${rspuId}`, request)
+  return data.message === 'success' ? undefined : data.message
 }
 
 /**
@@ -316,8 +317,9 @@ export async function updateProduct(rspuId: string, request: ProductUpdateReques
  * @param dimKey 维度键（A/B/C/D/E/F）
  * @param value  维度值；null 表示清除该维度
  */
-export async function patchProductSixDimTag(rspuId: string, dimKey: string, value: string[]): Promise<void> {
-  await apiClient.patch<ApiResult<void>>(`/v1/products/${rspuId}/six-dim-tags`, { dimKey, value })
+export async function patchProductSixDimTag(rspuId: string, dimKey: string, value: string[]): Promise<string | undefined> {
+  const { data } = await apiClient.patch<ApiResult<void>>(`/v1/products/${rspuId}/six-dim-tags`, { dimKey, value })
+  return data.message === 'success' ? undefined : data.message
 }
 
 /**

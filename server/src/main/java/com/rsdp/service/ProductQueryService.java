@@ -1172,9 +1172,10 @@ public class ProductQueryService {
      *
      * @param rspuId  RSPU ID
      * @param request 更新请求
+     * @return 六维复核提示，无需复核时返回 null
      */
     @Transactional
-    public void updateProduct(String rspuId, ProductUpdateRequest request) {
+    public String updateProduct(String rspuId, ProductUpdateRequest request) {
         RspuMaster rspu = rspuMapper.selectForUpdate(rspuId);
         if (rspu == null) {
             throw new ResourceNotFoundException("产品不存在: " + rspuId);
@@ -1246,8 +1247,8 @@ public class ProductQueryService {
             throw new BusinessException("请提交六维全量值或维度变更之一");
         }
         boolean typeChanged = !java.util.Objects.equals(oldSnapshot.getProductTypeCode(), rspu.getProductTypeCode());
-        if (request.getSixDimTags() != null || typeChanged ||
-                hasSixDimChanges(request)) {
+        boolean checkTags = request.getSixDimTags() != null || typeChanged || hasSixDimChanges(request);
+        if (checkTags) {
             var tags = request.getSixDimTags() != null ? new LinkedHashMap<>(request.getSixDimTags())
                 : SixDimTags.input(SixDimTags.parse(rspu.getSixDimTags()));
             if (request.getSixDimTagChanges() != null) {
@@ -1315,6 +1316,7 @@ public class ProductQueryService {
         }
 
         auditLogService.logUpdate("rspu_master", rspuId, oldSnapshot, rspu, SecurityOperatorContext.currentUsername());
+        return checkTags ? sixDimSelectionService.reviewWarning(rspu) : null;
     }
 
     /**
@@ -1533,9 +1535,10 @@ public class ProductQueryService {
 
     /**
      * Replace one A–F dimension while holding the RSPU row lock. An empty input clears its values.
+     * @return 六维复核提示，无需复核时返回 null
      */
     @Transactional
-    public void updateSixDimTag(String rspuId, String dimKey, List<String> values) {
+    public String updateSixDimTag(String rspuId, String dimKey, List<String> values) {
         String key = dimKey == null ? "" : dimKey.trim().toUpperCase(java.util.Locale.ROOT);
         if (!SIX_DIM_KEYS.contains(key)) {
             throw new BusinessException("非法的六维维度键: " + dimKey);
@@ -1557,6 +1560,7 @@ public class ProductQueryService {
         rspu.setUpdatedAt(LocalDateTime.now());
         rspuMapper.updateById(rspu);
         auditLogService.logUpdate("rspu_master", rspuId, oldSnapshot, rspu, SecurityOperatorContext.currentUsername());
+        return sixDimSelectionService.reviewWarning(rspu);
     }
 
     private void updatePrimaryStyle(String rspuId, String styleCode) {
