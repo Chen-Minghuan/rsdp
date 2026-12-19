@@ -17,6 +17,10 @@ import type { DictItem } from '@/types/dict'
 import type { Factory } from '@/types/factory'
 import type { ExcelAiImportFailure, CategoryMappingItem, PriceColumnImportMode, ExcelImportRow, UnmappedColumnInfo } from '@/types/product'
 
+import EntryConfirmation from '@/components/excel-import/EntryConfirmation.vue'
+import { useEntryTask } from '@/stores/entryTask'
+
+const entry = useEntryTask()
 const router = useRouter()
 const message = useMessage()
 
@@ -323,7 +327,7 @@ async function loadFactories() {
 }
 
 function handleBeforeUnload(e: BeforeUnloadEvent) {
-  if (uploading.value || pendingTaskCount.value > 0) {
+  if (entry.dirty || entry.busy || uploading.value || pendingTaskCount.value > 0) {
     e.preventDefault()
     e.returnValue = ''
   }
@@ -334,6 +338,7 @@ onMounted(() => {
   loadProductLevelDicts()
   loadMaterialDicts()
   loadFactories()
+  void entry.refresh()
   // 刷新后按持久化的 batchId 恢复导入进度（无持久化时为空操作）
   void store.restoreFromStorage()
   // 从其他页面返回时，如仍有进行中的识别任务，恢复轮询展示进度
@@ -640,13 +645,23 @@ function handleUpdatePreviewEdit(payload: { rowIndex: number; header: string; va
 }
 
 const confirmingCleanReview = ref(false)
+const cleanGroups = computed(() => previewGroups.value.filter(g => !entry.locked.has(g.representativeRowIndex)))
+const cleanRows = computed(() => previewData.value.filter(r => !entry.locked.has(r.rowIndex)))
+watch(currentStep, step => { if (step === 1) void entry.refresh() })
+watch(() => fileList.value[0]?.file, (file, previous) => {
+  if (previous && file !== previous && !factoryOnly.value) defaultFactoryCode.value = ''
+})
 
 /** 数据清洗 → 确认导入：先物化品类编辑命令为新 Revision；被拦截（仍有未确定品类行）时自动切到「只看未确定商品」 */
 async function goToConfirmStep() {
   if (confirmingCleanReview.value) return
   confirmingCleanReview.value = true
   try {
-    if (!(await handleGoToConfirmStep()) && undeterminedCategoryRowIndexes.value.length > 0) {
+    if (mappingResponse.value?.entryTask) {
+      if (!await handleGoToConfirmStep()) return
+      await entry.save()
+      if (errorMessage.value) currentStep.value = 3
+    } else if (!(await handleGoToConfirmStep()) && undeterminedCategoryRowIndexes.value.length > 0) {
       showOnlyUndetermined.value = true
     }
   } finally {
@@ -743,10 +758,10 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
 <template>
   <n-space vertical :size="24" style="padding: 24px;">
     <n-steps :current="currentStep" status="process">
-      <n-step title="上传 Excel" description="选择归属工厂与报价册文件" />
-      <n-step title="确认字段映射" description="模板/AI 建议，可手动调整" />
+      <n-step title="上传 Excel" description="读取报价表并匹配工厂" />
+      <n-step title="确认字段映射" description="模板与表头规则，可手动调整" />
       <n-step title="数据清洗" description="预览并编辑原始数据" />
-      <n-step title="执行导入" description="生成 RSPU/变体/RSKU 报价，有主图产品异步识别" />
+      <n-step title="确认入库" description="仅执行勾选的未完成商品" />
     </n-steps>
 
     <n-alert v-if="errorMessage" type="error" closable @close="errorMessage = ''">
@@ -755,6 +770,19 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
         <br>该批次可能已在导入中或已完成，可刷新页面后查看导入结果。
       </template>
     </n-alert>
+
+    <n-card v-if="currentStep === 1 && entry.records.length" title="录入记录" size="small">
+      <n-list>
+        <n-list-item v-for="record in entry.records" :key="record.id">
+          <n-space align="center" justify="space-between">
+            <span>{{ record.name }} · 第 {{ record.sheet + 1 }} 张表，从第 {{ record.first_row }} 行开始 · {{ record.factory }} · 已入库 {{ record.done }} / {{ record.total }}</span>
+            <n-button :loading="entry.busy" @click="entry.resume(record.id)">
+              {{ record.remaining ? '继续处理 ' + record.remaining + ' 件' : '查看结果' }}
+            </n-button>
+          </n-space>
+        </n-list-item>
+      </n-list>
+    </n-card>
 
     <!-- 步骤 1：上传 -->
     <n-card v-if="currentStep === 1" title="上传 Excel 产品目录">
@@ -765,11 +793,11 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
       </template>
       <n-space vertical :size="16">
         <p style="color: #666;">
-          支持 .xlsx / .xls / .csv（最大 500MB，单次最多 500 行数据）。系统会自动识别表头语义，并提取 Excel 内嵌图片作为主图。
-          建议先下载「标准导入模板」按格式整理工厂报价表；首次导入时把映射保存为模板，之后同结构表格免 AI 识别直接导入。
+          支持 .xlsx / .xls / .csv（默认请求上限 200 MB，每个工作表最多 3000 行数据）。自动读取表头和内嵌图片。
+          可使用「标准导入模板」整理报价。首次确认时可保存字段映射，之后同结构表格自动套用，核对后再入库。
         </p>
         <n-space align="center" wrap>
-          <span><span class="required-star">*</span>报价归属工厂</span>
+          <span>文件工厂（可留空）</span>
           <n-select
             v-model:value="defaultFactoryCode"
             :options="factorySelectOptions"
@@ -779,7 +807,7 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
             style="width: 360px;"
           />
           <n-text depth="3" style="font-size: 12px;">
-            导入的产品身份与出厂价报价都归到该工厂下；同厂同型号再次导入会自动识别为同一产品
+            每份文件对应一家工厂。优先匹配文件内厂名或编码，无法确定时手动选择。
           </n-text>
         </n-space>
         <n-upload
@@ -799,7 +827,7 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
             :loading="uploading"
             @click="handlePreview"
           >
-            下一步：AI 识别字段
+            读取文件并匹配工厂
           </n-button>
         </n-space>
       </n-space>
@@ -823,6 +851,25 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
             切换工作表将重新识别字段映射，当前确认内容会被重置；每个工作表导入为独立批次。
           </n-alert>
 
+          <n-alert v-if="mappingResponse?.sections && mappingResponse.sections.length > 1" type="warning">
+            <n-space vertical>
+              <strong>表头发生变化，检测到 {{ mappingResponse.sections.length }} 个区段</strong>
+              相同表头的区段已合并。每次仅处理所选区段，切换后请重新核对字段和价格列。已保存的任务可从录入记录继续。
+              <n-select
+                :value="mappingResponse.sectionIndex" :disabled="uploading" filterable
+                :options="mappingResponse.sections.map((part, index) => ({ label: '从第 ' + part.headerRow + ' 行起 · 同表头共 ' + part.sourceRows + ' 行', value: index }))"
+                @update:value="(value: number) => store.switchSection(value)"
+              />
+            </n-space>
+          </n-alert>
+          <n-space v-if="mappingResponse?.entryTask" align="center">
+            <strong>{{ mappingResponse.suggestedFactoryCode ? '已匹配工厂' : '请选择文件工厂' }}</strong>
+            <n-select
+              v-model:value="defaultFactoryCode" :options="factorySelectOptions"
+              :disabled="!!mappingResponse.suggestedFactoryCode || !!entry.task" filterable
+              :filter="factorySelectFilter" placeholder="搜索厂名或编码" style="width: 320px"
+            />
+          </n-space>
           <n-space v-if="currentSheetName" align="center">
             <span>当前 Sheet：</span>
             <n-tag type="info" :bordered="false">{{ currentSheetName }}</n-tag>
@@ -832,7 +879,7 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
             已套用映射模板「{{ mappingResponse.templateName }}」（表头结构匹配，未调用 AI 识别）。请检查映射是否符合预期。
           </n-alert>
           <n-alert v-else type="info" :show-icon="false">
-            AI 已根据表头和样例数据推荐字段映射。请检查并调整；品类通过下方「导入方式」确定：单一品类整批默认一个品类，混合品类由 AI 在你选的候选品类中逐行预填。
+            请核对表头匹配结果。单一品类可批量填充，混合品类按字典匹配，存疑商品可暂存。
           </n-alert>
 
           <!-- 原表预览：原始表格前 5 行（含内嵌图），供录入人确认每列映射去向 -->
@@ -877,7 +924,7 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
               style="width: 260px;"
             />
             <n-text depth="3" style="font-size: 12px;">
-              行内类别列可识别的行以行内值为准，默认品类只补空值行；单一品类导入不进行品类 AI 识别
+              行内类别列可识别的行以行内值为准，默认品类只补空值行；请在清洗时核对异常行
             </n-text>
           </n-space>
           <n-space v-if="categoryMode === 'MIXED'" align="center">
@@ -891,14 +938,14 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
               style="width: 420px; max-width: 100%;"
             />
             <n-text depth="3" style="font-size: 12px;">
-              AI 只会在候选品类中逐行识别，无法判断时留空由你在数据清洗页选择
+              未匹配的品类留空，可在数据清洗页批量选择
             </n-text>
           </n-space>
 
-          <n-checkbox v-model:checked="updateIfExists">
+          <n-checkbox v-if="!mappingResponse?.entryTask" v-model:checked="updateIfExists">
             当外部编码已存在时更新已有产品
           </n-checkbox>
-          <p style="color: #999; font-size: 12px; margin: 0;">
+          <p v-if="!mappingResponse?.entryTask" style="color: #999; font-size: 12px; margin: 0;">
             关闭 = 跳过已存在的产品；开启 = 更新已存在的产品信息与工厂报价。
           </p>
 
@@ -913,7 +960,7 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
 
           <n-card v-if="mappingResponse?.unmappedColumns && mappingResponse.unmappedColumns.length > 0" title="未映射列（工厂自定义列）" size="small">
             <n-alert type="warning" :show-icon="false" style="margin-bottom: 12px;">
-              以下列未被 AI 自动识别为系统字段。你可以选择忽略，或手动映射到标准字段；不处理时这些列的数据将不会入库。
+              下列字段尚未映射，请核对是否需要保留。忽略的列不会入库。
             </n-alert>
             <n-data-table
               :columns="unmappedColumnsColumns"
@@ -939,7 +986,7 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
             <n-button @click="currentStep = 1">
               上一步
             </n-button>
-            <n-button type="primary" :loading="uploading" @click="handleGoToCleanStep">
+            <n-button type="primary" :loading="uploading" :disabled="!defaultFactoryCode" @click="handleGoToCleanStep">
               下一步：数据清洗
             </n-button>
           </n-space>
@@ -950,17 +997,17 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
     <!-- 步骤 3：数据清洗 -->
     <n-card v-if="currentStep === 3" title="数据清洗">
       <n-spin :show="uploading || confirmingCleanReview">
-        <n-space vertical :size="16" :inert="uploading || confirmingCleanReview">
+        <n-space vertical :size="16" :inert="uploading || confirmingCleanReview || entry.busy">
           <n-alert type="info" :show-icon="false">
-            左侧选择商品，右侧检查商品字段与变体信息。编辑结果会应用到本次导入。
+            左侧选择商品，右侧核对字段与图片。保存后可从录入记录续办，下一步选择本次入库范围。
           </n-alert>
 
           <ExcelCleanReviewView
             v-model:show-only-undetermined="showOnlyUndetermined"
             v-model:show-only-failed="showOnlyFailed"
             :failed-row-indexes="failedRowIndexes"
-            :preview-data="previewData"
-            :preview-groups="previewGroups"
+            :preview-data="cleanRows"
+            :preview-groups="cleanGroups"
             :product-headers="productHeaders"
             :variant-headers="variantHeaders"
             :preview-edits="previewEdits"
@@ -987,11 +1034,14 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
           />
 
           <n-space>
-            <n-button :disabled="confirmingCleanReview" @click="currentStep = 2">
+            <n-button v-if="mappingResponse?.entryTask" :loading="entry.busy" @click="entry.save">
+              {{ entry.savedAt && !entry.dirty ? '已保存 ' + entry.savedAt : '保存草稿' }}
+            </n-button>
+            <n-button :disabled="confirmingCleanReview || entry.busy || !!entry.done.length" @click="currentStep = 2">
               上一步
             </n-button>
-            <n-button type="primary" :loading="confirmingCleanReview" @click="goToConfirmStep">
-              下一步：确认导入
+            <n-button type="primary" :loading="confirmingCleanReview" :disabled="entry.busy" @click="goToConfirmStep">
+              下一步：核对入库清单
             </n-button>
           </n-space>
         </n-space>
@@ -999,10 +1049,10 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
     </n-card>
 
     <!-- 步骤 4：价格/工厂配置与导入 -->
-    <n-card v-if="currentStep === 4 && !importResult && !batchRecovering" title="价格与工厂配置">
+    <n-card v-if="currentStep === 4 && !importResult && !batchRecovering" title="价格与工厂配置" :inert="entry.busy">
       <n-space vertical :size="16">
         <n-alert type="info" :show-icon="false">
-          确认价格列角色与默认工厂信息，然后点击「开始导入」。
+          核对文件工厂、价格列与默认值，保存草稿后勾选本次入库的商品。
         </n-alert>
 
         <n-card v-if="mappingResponse?.priceColumns && mappingResponse.priceColumns.length > 0" title="含税出厂价" size="small">
@@ -1043,6 +1093,7 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
               </span>
               <n-select
                 v-model:value="defaultFactoryCode"
+                :disabled="!!entry.task"
                 :options="factorySelectOptions"
                 placeholder="搜索工厂名称 / 编码 / 地区"
                 clearable
@@ -1051,7 +1102,7 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
                 style="width: 320px;"
               />
               <n-text v-if="factoryRequired" depth="3" style="font-size: 12px;">
-                上传时已选定，可在此修改；存在出厂价价格列时必填（用于生成工厂报价 RSKU）
+                文件工厂已确定，全部商品和报价均归属此厂
               </n-text>
             </n-space>
             <n-space align="center" wrap>
@@ -1090,7 +1141,7 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
         <n-card title="映射模板" size="small">
           <n-space align="center">
             <n-checkbox v-model:checked="saveAsTemplate">
-              保存为映射模板（下次同结构表头直接套用，跳过 AI 识别）
+              保存为映射模板（下次同结构表头自动套用）
             </n-checkbox>
             <n-input
               v-if="saveAsTemplate"
@@ -1103,18 +1154,20 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
         </n-card>
 
         <n-space>
-          <n-button :disabled="uploading" @click="currentStep = 3">
+          <n-button :disabled="uploading || entry.busy || !!entry.task?.active" @click="currentStep = 3">
             上一步
           </n-button>
           <n-button
             type="primary"
             :loading="uploading"
+            v-if="!mappingResponse?.entryTask"
             :disabled="unconfirmedPriceColumns.length > 0 || (missingProductLevelRowCount > 0 && !defaultProductLevel)"
             @click="handleImport"
           >
             开始导入
           </n-button>
         </n-space>
+        <EntryConfirmation v-if="mappingResponse?.entryTask" />
       </n-space>
     </n-card>
 

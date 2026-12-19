@@ -2,7 +2,7 @@ import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
 import axios from 'axios'
 import type { UploadFileInfo } from 'naive-ui'
-import { previewExcelAiImport, confirmExcelAiImport, getExcelAiImportStatus, getExcelAiPreviewData, uploadExcelAiPreviewImage, setExcelAiRowImageOverrides, cloneExcelAiRowImages, classifyExcelAiRowCategories, applyExcelAiCategoryRevision } from '@/api/product'
+import { previewExcelAiImport, previewWorkbookSection, confirmExcelAiImport, getExcelAiImportStatus, getExcelAiPreviewData, uploadExcelAiPreviewImage, setExcelAiRowImageOverrides, cloneExcelAiRowImages, classifyExcelAiRowCategories, applyExcelAiCategoryRevision } from '@/api/product'
 import { ApiError } from '@/api/client'
 import { useTaskPolling } from '@/composables/useTaskPolling'
 import { useUserStore } from './user'
@@ -212,8 +212,6 @@ export const useExcelImportStore = defineStore('excelImport', () => {
   }
 
   const MAX_FILE_SIZE_BYTES = 500 * 1024 * 1024
-  /** 单次导入数据行上限（与后端 ExcelAiImportService.MAX_ROWS 保持一致） */
-  const MAX_IMPORT_ROWS = 500
 
   function isExcelFile(file: File): boolean {
     const name = file.name.toLowerCase()
@@ -234,45 +232,49 @@ export const useExcelImportStore = defineStore('excelImport', () => {
       errorMessage.value = 'Excel 文件大小不能超过 500MB'
       return
     }
-    // 报价归属工厂在上传时确定（按厂录入流程）：产品身份（supplier_product_ref）
-    // 与报价（RSKU）都归到该工厂下，同厂同型号再导入才能命中查重复用
-    if (!defaultFactoryCode.value) {
-      errorMessage.value = '请先选择本次导入的报价归属工厂'
-      return
-    }
-
     await runPreview(file, 0)
   }
+
+  const previewSource = computed(() => mappingResponse.value?.reusableWorkbook
+    ? mappingResponse.value.batchId : selectedFile.value)
 
   /**
    * 用同一文件按指定 sheet 重新预览，并重建映射确认状态。
    * 切换 sheet 时调用：原 sheet 的确认状态不保留，导入按当前 sheet 建独立批次。
    */
   async function handleSwitchSheet(sheetIndex: number) {
-    const file = selectedFile.value
-    if (!file || uploading.value || sheetIndex === currentSheetIndex.value) {
+    const source = previewSource.value
+    if (!source || uploading.value || sheetIndex === currentSheetIndex.value) {
       return
     }
-    await runPreview(file, sheetIndex)
+    await runPreview(source, sheetIndex)
+  }
+
+  async function switchSection(index: number) {
+    const source = previewSource.value
+    if (!source || uploading.value || index === mappingResponse.value?.sectionIndex) return
+    await runPreview(source, currentSheetIndex.value, index)
   }
 
   /**
    * 预览指定 sheet 并按响应重建全部映射确认状态（字段映射/品类归一/价格列角色）。
    */
-  async function runPreview(file: File, sheetIndex: number) {
+  async function runPreview(source: File | string, sheetIndex: number, sectionIndex = 0) {
     errorMessage.value = ''
     uploading.value = true
     uploadAbortController = new AbortController()
 
     try {
-      const result = await previewExcelAiImport(file, sheetIndex, uploadAbortController.signal)
-      // 行数前置拦截（与后端 MAX_ROWS=500 一致）：预览响应 sheets[].rowCount 为
-      // 含表头的近似物理行数，超限直接拦截，不进入映射/清洗步骤
-      const resolvedSheetIndex = result.sheetIndex ?? sheetIndex
-      const rowCount = result.sheets?.find(s => s.index === resolvedSheetIndex)?.rowCount
-      if (rowCount != null && rowCount > MAX_IMPORT_ROWS) {
-        errorMessage.value = `单次最多导入 ${MAX_IMPORT_ROWS} 行，当前 ${rowCount} 行`
-        return
+      const result = typeof source === 'string'
+        ? await previewWorkbookSection(source, sheetIndex, sectionIndex, uploadAbortController.signal)
+        : await previewExcelAiImport(source, sheetIndex, uploadAbortController.signal, sectionIndex)
+      if (result.entryTask) {
+        if (result.suggestedFactoryCode && defaultFactoryCode.value && result.suggestedFactoryCode !== defaultFactoryCode.value) {
+          errorMessage.value = '文件内工厂与所选工厂不一致，请核对后重新上传'
+          return
+        }
+        defaultFactoryCode.value = result.suggestedFactoryCode || defaultFactoryCode.value
+        updateIfExists.value = false
       }
       mappingResponse.value = result
       sheets.value = result.sheets ?? []
@@ -742,7 +744,7 @@ export const useExcelImportStore = defineStore('excelImport', () => {
   }
 
   async function handleImport() {
-    if (uploading.value || batchRecovering.value) return
+    if (uploading.value || batchRecovering.value || mappingResponse.value?.entryTask) return
     uploading.value = true
     try {
       await submitImport()
@@ -944,7 +946,7 @@ export const useExcelImportStore = defineStore('excelImport', () => {
       if (!ok) return false
     }
     const undetermined = undeterminedCategoryRowIndexes.value
-    if (undetermined.length > 0) {
+    if (undetermined.length > 0 && !mappingResponse.value?.entryTask) {
       errorMessage.value = `仍有 ${undetermined.length} 行商品品类未确定，请完成数据清洗后再执行导入`
       return false
     }
@@ -1205,11 +1207,14 @@ export const useExcelImportStore = defineStore('excelImport', () => {
     batchRecovering,
     handlePreview,
     handleSwitchSheet,
+    switchSection,
     handleImport,
     handleReimportWithUpdate,
     handleGoToCleanStep,
     handleGoToConfirmStep,
     loadPreviewData,
+    setPreviewLayout,
+    userEditedCategoryRows,
     updatePreviewEdit,
     toggleSkipRow,
     setRowsSkipped,

@@ -131,7 +131,7 @@ export const navGroups: NavGroup[] = [
       },
       {
         key: 'excel-ai-import',
-        label: 'Excel AI 导入',
+        label: 'Excel 批量导入',
         path: '/products/excel-ai-import',
         permission: PERMISSIONS.PRODUCT_IMPORT
       }

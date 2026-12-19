@@ -449,17 +449,28 @@ export async function getDocumentImportBatch(batchId: string, signal?: AbortSign
  * @param sheetIndex 可选，预览的工作表索引（默认 0），多 sheet 文件切换时使用
  * @param signal 可选的 AbortSignal，用于取消请求
  */
-export async function previewExcelAiImport(file: File, sheetIndex?: number, signal?: AbortSignal): Promise<ExcelAiMappingResponse> {
+export async function previewExcelAiImport(file: File, sheetIndex?: number, signal?: AbortSignal, sectionIndex = 0): Promise<ExcelAiMappingResponse> {
   const formData = new FormData()
   formData.append('file', file)
+  formData.append('sectionIndex', String(sectionIndex))
   if (sheetIndex !== undefined) {
     formData.append('sheetIndex', String(sheetIndex))
   }
 
   const { data: result } = await uploadClient.post<ApiResult<ExcelAiMappingResponse>>(
-    '/v1/products/excel-ai-import/preview',
+    '/v1/products/entry-tasks/excel',
     formData,
     { signal }
+  )
+  return result.data
+}
+
+/** 原件已在服务端，切换工作表或区段只提交来源批次和物理位置。 */
+export async function previewWorkbookSection(batchId: string, sheetIndex: number, sectionIndex: number, signal?: AbortSignal): Promise<ExcelAiMappingResponse> {
+  const { data: result } = await uploadClient.post<ApiResult<ExcelAiMappingResponse>>(
+    `/v1/products/entry-tasks/excel/${encodeURIComponent(batchId)}/sections`,
+    null,
+    { params: { sheetIndex, sectionIndex }, signal }
   )
   return result.data
 }

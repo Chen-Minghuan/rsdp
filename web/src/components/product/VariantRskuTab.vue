@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { NButton, NEmpty, NSpin, NTag } from 'naive-ui'
 import { dictLabel, priceText } from '@/utils/productDetail'
 import type { DictItem } from '@/types/dict'
+import type { ProductDetail } from '@/types/product'
 import type { Rsku } from '@/types/rsku'
 import type { RspuVariant } from '@/types/variant'
 import { formatDimensions } from '@/utils/jsonDisplay'
@@ -16,6 +17,8 @@ import { formatDimensions } from '@/utils/jsonDisplay'
  * 交互行为：新增变体、归并、新增/批量新增报价、删除报价、点击报价卡片跳 RSKU 详情。
  */
 const props = defineProps<{
+  bindings?: ProductDetail['imageBindings']
+  bundleParts?: ProductDetail['bundleParts']
   variantList: RspuVariant[]
   materialOptions: DictItem[]
   colorOptions: DictItem[]
@@ -74,6 +77,29 @@ const selectedLabel = computed(() => {
   return variant ? `「${variant.displayName}」` : '全部变体'
 })
 
+const roleLabels: Record<string, string> = {
+  style: '款式图', variant: '规格图', module: '模块图', bundle: '组合图',
+  scene: '场景图', dimension: '尺寸图', factory: '工厂实拍'
+}
+const bundles = computed(() => {
+  const result = new Map<string, { factory: string; pricing: string; items: string[] }>()
+  for (const part of props.bundleParts ?? []) {
+    if (part.variantId !== selectedId.value) continue
+    const item = result.get(part.factoryCode) ?? {
+      factory: part.factoryCode, pricing: part.pricingMode === 'whole' ? '工厂整套报价' : '按模块计价', items: [] as string[]
+    }
+    if (part.moduleVariantId) {
+      const v = props.variantList.find(v => v.variantId === part.moduleVariantId)
+      const label = [v?.structureLabel, v?.directionLabel].filter(Boolean).join(' · ')
+      item.items.push((label || v?.displayName || part.moduleVariantId) + ' × ' + part.quantity)
+    }
+    result.set(part.factoryCode, item)
+  }
+  return [...result.values()]
+})
+const variantImages = computed(() => props.bindings?.filter(item =>
+  selectedId.value ? item.variantId === selectedId.value : !item.variantId) ?? [])
+
 function variantRskus(variantId: string): Rsku[] {
   return props.rskuList.filter(r => r.variantId === variantId)
 }
@@ -89,6 +115,8 @@ function variantMinPrice(variantId: string): number | null {
 function variantMeta(v: RspuVariant): string {
   const dim = formatDimensions(v.dimensions)
   const parts = [
+    v.variantKind === 'module' ? '模块' : v.variantKind === 'bundle' ? '整套' : '',
+    v.structureLabel, v.directionLabel,
     dim !== '-' ? dim : dictLabel(props.sizeOptions, v.sizeCode, v.sizeText),
     dictLabel(props.colorOptions, v.colorCode, v.colorText),
     dictLabel(props.materialOptions, v.materialCode, v.materialText)
@@ -195,6 +223,15 @@ function handleOpenRsku(row: Rsku) {
         </span>
       </div>
 
+      <n-alert v-for="bundle in bundles" :key="bundle.factory" type="info" :show-icon="false">
+        {{ bundle.factory }} · {{ bundle.pricing }} · {{ bundle.items.join('，') || '未提供模块明细' }}
+      </n-alert>
+      <n-space v-if="variantImages.length" style="padding: 12px" align="center">
+        <div v-for="image in variantImages" :key="image.imageId + image.role">
+          <n-image :src="'/api/v1/images/' + image.imageId" :alt="roleLabels[image.role]" :width="84" :height="72" object-fit="contain" />
+          <div>{{ image.primary ? '主图 · ' : '' }}{{ roleLabels[image.role] }}</div>
+        </div>
+      </n-space>
       <n-spin :show="rskuLoading">
         <div v-if="filteredRskus.length" class="rsku-list">
           <div

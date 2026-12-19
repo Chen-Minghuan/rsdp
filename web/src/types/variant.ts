@@ -2,6 +2,9 @@
  * RSPU 变体。
  */
 export interface RspuVariant {
+  variantKind?: 'single' | 'module' | 'bundle'
+  structureLabel?: string
+  directionLabel?: string
   retailPrice?: number | null
   variantId: string
   rspuId: string

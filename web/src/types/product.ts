@@ -233,6 +233,8 @@ export interface ProductStyleMatch {
  * 产品详情。
  */
 export interface ProductDetail {
+  bundleParts?: Array<{ variantId: string; factoryCode: string; pricingMode: 'whole' | 'components'; moduleVariantId?: string; quantity?: number }>
+  imageBindings?: Array<{ imageId: string; variantId?: string; role: string; primary: boolean }>
   ownerFactoryName?: string
   sourceFactoryName?: string
   entrySource?: {
@@ -524,6 +526,11 @@ export interface UnmappedColumnInfo {
 }
 
 export interface ExcelAiMappingResponse {
+  entryTask?: boolean
+  reusableWorkbook?: boolean
+  sectionIndex?: number
+  sections?: { headerRow: number; lastRow: number; sourceRows: number }[]
+  suggestedFactoryCode?: string
   batchId: string
   headers: string[]
   suggestedMapping: Record<string, string | null>
@@ -725,6 +732,7 @@ export interface ExcelImportRow {
  * externalCode 与 productName）编辑时产生歧义。
  */
 export interface PreviewRowImage {
+  contentHash?: string
   /** 图片唯一键，格式 sheetIndex,physicalRowIndex,colIndex,imageIndex */
   imageKey: string
   /** 图片所在原始表头列 */

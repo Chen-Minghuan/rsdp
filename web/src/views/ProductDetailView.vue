@@ -1191,6 +1191,8 @@ onBeforeUnmount(() => confirmation?.destroy())
         <n-tabs :key="rspuId" class="workspace" type="line" animated>
           <n-tab-pane name="supply" tab="变体与报价" display-directive="show:lazy">
             <VariantRskuTab
+              :bindings="detail.imageBindings"
+              :bundle-parts="detail.bundleParts"
               :size-options="sizeOptions" :material-options="materialOptions" :color-options="colorOptions"
               :confidence-options="quoteConfidenceOptions"
               :variant-list="variantList"
