@@ -40,9 +40,23 @@ public final class VariantKeys {
      * @return 属性 key
      */
     public static String attrKey(RspuVariant variant) {
-        return attrKey(variant.getSizeCode(), variant.getSizeText(),
+        String key = attrKey(variant.getSizeCode(), variant.getSizeText(),
             variant.getColorCode(), variant.getColorText(),
             variant.getMaterialCode(), variant.getMaterialText());
+        if (sameStructure(variant,null,null,null)) return key;
+        return key + "|" + part(variant.getVariantKind()==null ? "single" : variant.getVariantKind())
+            + part(variant.getStructureLabel()) + part(variant.getDirectionLabel());
+    }
+
+    private static String part(String value) {
+        return value == null ? "0:" : value.length()+":"+value;
+    }
+
+    /** 比较结构维度，旧变体对应无结构与方向的普通单件。 */
+    public static boolean sameStructure(RspuVariant v, String kind, String structure, String direction) {
+        return (kind==null ? "single" : kind).equals(v.getVariantKind()==null ? "single" : v.getVariantKind())
+            && part(structure).equals(part(v.getStructureLabel()))
+            && part(direction).equals(part(v.getDirectionLabel()));
     }
 
     /**

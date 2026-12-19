@@ -14,6 +14,10 @@ import java.time.LocalDateTime;
 @Data
 @TableName("rspu_master")
 public class RspuMaster {
+    private String seriesId;
+    @TableField(typeHandler = JsonbTypeHandler.class)
+    private String defaultPlanPreset;
+
     @TableId
     private String rspuId;
     /**

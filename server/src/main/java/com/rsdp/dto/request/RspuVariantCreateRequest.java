@@ -12,6 +12,13 @@ import java.util.List;
  */
 @Data
 public class RspuVariantCreateRequest {
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String variantKind;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String structureLabel;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String directionLabel;
+
 
     @NotBlank(message = "变体显示名称不能为空")
     private String displayName;

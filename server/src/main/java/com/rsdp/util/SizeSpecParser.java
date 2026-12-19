@@ -1,6 +1,8 @@
 package com.rsdp.util;
 
 import com.rsdp.dto.Dimensions;
+import com.rsdp.exception.BusinessException;
+import java.math.BigDecimal;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
@@ -146,6 +148,47 @@ public final class SizeSpecParser {
             result.add(new SizeSpec(seg, dim));
         }
         return result;
+    }
+
+    /** 统一录入按确认单位解释原始数值。小数米、厘米先换算毫米，避免先取整损失精度。 */
+    public static SizeSpec forEntry(SizeSpec spec, String chosen) {
+        if (!StringUtils.hasText(chosen)) chosen = null;
+        if (chosen != null && !Set.of("mm", "cm", "m").contains(chosen))
+            throw new BusinessException("尺寸单位仅支持 mm、cm、m");
+        if (spec == null) return null;
+        var original = spec.dimensions();
+        var single = SINGLE_SIZE_PATTERN.matcher(spec.sizeText());
+        boolean widthOnly = single.matches();
+        if (original == null && !widthOnly) return spec;
+        String stated = widthOnly ? parseUnit(spec.sizeText()) : original.getUnit();
+        if (chosen != null && stated != null && !chosen.equals(stated))
+            throw new BusinessException("选择的单位与规格原文冲突，请核对尺寸");
+        String unit = chosen == null ? stated : chosen;
+        if (unit == null || !Set.of("mm", "cm", "m").contains(unit)) return spec;
+        Matcher values = widthOnly ? single : WHD_PATTERN.matcher(spec.sizeText());
+        if (!widthOnly && !values.find()) return spec;
+        boolean round = spec.sizeText().startsWith("Φ");
+        int scale = values.group().contains(".") ? switch (unit) {
+            case "m" -> 3;
+            case "cm" -> 1;
+            default -> 0;
+        } : 0;
+        Dimensions dim = new Dimensions();
+        dim.setUnit(scale > 0 ? "mm" : unit);
+        dim.setW(exactDimension(values.group(1), scale));
+        if (!widthOnly) {
+            dim.setD(round ? dim.getW() : exactDimension(values.group(2), scale));
+            if (original.getH() != null) dim.setH(exactDimension(values.group(round ? 2 : 3), scale));
+        }
+        return new SizeSpec(spec.sizeText(), dim);
+    }
+
+    private static int exactDimension(String text, int scale) {
+        try {
+            return new BigDecimal(text).movePointRight(scale).intValueExact();
+        } catch (ArithmeticException ex) {
+            throw new BusinessException("尺寸超出范围或不足整毫米，请核对");
+        }
     }
 
     private SizeSpecParser() {

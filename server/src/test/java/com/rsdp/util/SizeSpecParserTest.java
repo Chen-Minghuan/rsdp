@@ -17,6 +17,31 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class SizeSpecParserTest {
 
+    @Test
+    void entryPreservesOriginalTextAndUsesConfirmedUnitsForEachSize() {
+        var specs = SizeSpecParser.parse("180.5*80*90/200*85*95");
+        var first = SizeSpecParser.forEntry(specs.getFirst(),"cm");
+        assertEquals("180.5*80*90",first.sizeText());
+        assertEquals("mm",first.dimensions().getUnit());
+        assertEquals(1805,first.dimensions().getW());
+        assertEquals(800,first.dimensions().getD());
+        var second = SizeSpecParser.forEntry(specs.getLast(),"cm");
+        assertEquals("cm",second.dimensions().getUnit());
+        assertEquals(95,second.dimensions().getH());
+        var round = SizeSpecParser.forEntry(SizeSpecParser.parseFirst("Φ1.2×0.75m"),null);
+        assertEquals(1200,round.dimensions().getD());
+        assertEquals(750,round.dimensions().getH());
+    }
+
+    @Test
+    void entryRefusesUnitConflictsAndFractionalMillimetres() {
+        var spec = SizeSpecParser.parseFirst("180*80*90厘米");
+        org.junit.jupiter.api.Assertions.assertThrows(com.rsdp.exception.BusinessException.class,
+            () -> SizeSpecParser.forEntry(spec,"mm"));
+        org.junit.jupiter.api.Assertions.assertThrows(com.rsdp.exception.BusinessException.class,
+            () -> SizeSpecParser.forEntry(SizeSpecParser.parseFirst("1.0001*2*3"),"m"));
+    }
+
     // ---------- 多组三维/二维尺寸 ----------
 
     @Test

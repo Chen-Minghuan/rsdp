@@ -919,6 +919,9 @@ public class ProductQueryService {
             if (showEntrySource) response.setEntrySource(entrySource);
         }
         response.setImages(images);
+        response.setImageBindings(imageAssetsMapper.bindings(rspuId));
+        response.setBundleParts(rspuVariantMapper.bundleParts(rspuId).stream()
+            .filter(part -> dataScopeHelper.canAccessFactory(part.factoryCode())).toList());
         response.setRecognitions(recognitions);
         response.setStyleMatches(styleMatches);
         response.setStyleCodes(listStyleCodes(rspuId, rspu.getPositioningLabel()));
@@ -1122,6 +1125,9 @@ public class ProductQueryService {
         productPurgeMapper.deleteDuplicateSuspects(rspuId);
         // ④ 变体/RSKU 的子表
         productPurgeMapper.deletePriceHistory(rspuId);
+        productPurgeMapper.deleteSupplyBundles(rspuId);
+        productPurgeMapper.deleteImageBindings(rspuId);
+        productPurgeMapper.deleteImageOccurrences(rspuId);
         // ⑤ 图片（引用 RSKU/变体）→ RSKU（引用变体）→ 变体
         imageAssetsMapper.physicalDeleteByRspuId(rspuId);
         rskuSupplyMapper.physicalDeleteByRspuId(rspuId);

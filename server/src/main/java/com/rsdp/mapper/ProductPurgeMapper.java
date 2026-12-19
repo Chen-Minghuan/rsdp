@@ -104,6 +104,18 @@ public interface ProductPurgeMapper {
     @Delete("DELETE FROM rspu_duplicate_suspect WHERE rspu_id = #{rspuId} OR matched_rspu_id = #{rspuId}")
     int deleteDuplicateSuspects(String rspuId);
 
+    /** 彻底删除款式前解除该款图片的业务绑定。 */
+    @Delete("DELETE FROM product_image_binding WHERE rspu_id = #{rspuId}")
+    int deleteImageBindings(String rspuId);
+
+    /** 清除待删除资源的来源定位，保留草稿和执行结果。 */
+    @Delete("DELETE FROM image_occurrence WHERE image_id IN (SELECT image_id FROM image_assets WHERE rspu_id = #{rspuId})")
+    int deleteImageOccurrences(String rspuId);
+
+    /** 先清除本款整套及级联明细，再删除报价和变体。 */
+    @Delete("DELETE FROM supply_bundle WHERE variant_id IN (SELECT variant_id FROM rspu_variant WHERE rspu_id = #{rspuId})")
+    int deleteSupplyBundles(String rspuId);
+
     /**
      * 物理删除该 RSPU 全部 RSKU 的价格历史。
      *

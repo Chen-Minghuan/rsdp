@@ -21,6 +21,41 @@ public interface ImageAssetsMapper extends BaseMapper<ImageAssets> {
      */
     int insertBatch(@Param("list") List<ImageAssets> assets);
 
+    /** 按迁移清单转移绑定，款式图的变体为空。整体改挂已由外键级联的行无需重写。 */
+    @Update("""
+        <script>
+        UPDATE product_image_binding SET rspu_id=#{target}, variant_id=#{newVariant,jdbcType=VARCHAR}
+        WHERE rspu_id=#{source} AND variant_id IS NOT DISTINCT FROM #{oldVariant,jdbcType=VARCHAR}
+        AND image_id IN
+        <foreach item="id" collection="ids" open="(" close=")" separator=",">#{id}</foreach>
+        </script>
+        """)
+    int moveBindings(@Param("source") String source, @Param("target") String target,
+                     @Param("oldVariant") String oldVariant, @Param("newVariant") String newVariant,
+                     @Param("ids") List<String> ids);
+
+    /** 款内合并时，同一资源同一用途仅保留一条，优先保留主图标记。 */
+    @Delete("""
+        DELETE FROM product_image_binding b USING product_image_binding other
+        WHERE b.rspu_id=#{rspu} AND other.rspu_id=b.rspu_id
+          AND b.image_id=other.image_id AND b.role=other.role
+          AND ((b.variant_id=#{source} AND other.variant_id=#{target} AND (NOT b.is_primary OR other.is_primary))
+            OR (b.variant_id=#{target} AND other.variant_id=#{source} AND NOT b.is_primary AND other.is_primary))
+        """)
+    int collapseSharedBindings(@Param("rspu") String rspu, @Param("source") String source, @Param("target") String target);
+
+    /** 款内变体归并同时移动共用图，资源自身可能没有 variant_id。 */
+    @Update("UPDATE product_image_binding SET variant_id=#{target} WHERE rspu_id=#{rspu} AND variant_id=#{source}")
+    int mergeBindings(@Param("rspu") String rspu, @Param("source") String source, @Param("target") String target);
+
+    /** 已确认绑定仅在同款、未删除图片范围内生效。 */
+    @Select("""
+        SELECT b.image_id,b.variant_id,b.role,b.is_primary
+        FROM product_image_binding b JOIN image_assets i ON i.image_id=b.image_id AND i.rspu_id=b.rspu_id
+        WHERE b.rspu_id=#{id} AND i.deleted_at IS NULL ORDER BY b.is_primary DESC,b.image_id
+        """)
+    List<com.rsdp.dto.response.ProductDetailResponse.ImageBinding> bindings(@Param("id") String id);
+
     /**
      * 查询指定 RSPU 的全部图片资产（含已软删除，彻底删除时收集存储文件用）。
      *

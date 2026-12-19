@@ -583,6 +583,12 @@ public class RspuMergeService {
         }
 
         // 图片改挂（@TableLogic 口径：仅未删除行；已删图片随源变体留档，不影响展示与检索）
+        imageAssetsMapper.collapseSharedBindings(rspuId, sourceId, targetId);
+        try {
+            imageAssetsMapper.mergeBindings(rspuId, sourceId, targetId);
+        } catch (org.springframework.dao.DuplicateKeyException ex) {
+            throw new BusinessException("两个规格均设有主图，请先核对主图再合并");
+        }
         int movedImages = imageAssetsMapper.update(null, new UpdateWrapper<ImageAssets>()
             .eq("variant_id", sourceId)
             .set("variant_id", targetId));
@@ -950,7 +956,22 @@ public class RspuMergeService {
             imageAssetsMapper.updateById(image);
             movedIds.add(image.getImageId());
         }
+        moveImageBindings(sourceId, targetId, variantIdMap, movedIds);
         return movedIds;
+    }
+
+    private void moveImageBindings(String source, String target, Map<String,String> variants, List<String> images) {
+        if (images.isEmpty()) return;
+        try {
+            imageAssetsMapper.moveBindings(source, target, null, null, images);
+            for (var pair : variants.entrySet()) {
+                if (!pair.getKey().equals(pair.getValue())) {
+                    imageAssetsMapper.moveBindings(source, target, pair.getKey(), pair.getValue(), images);
+                }
+            }
+        } catch (org.springframework.dao.DuplicateKeyException ex) {
+            throw new BusinessException("合并后同款或同规格存在图片绑定或主图冲突，请先核对图片");
+        }
     }
 
     /** 引用表改指：先按约束去重再改指；搭配关系改指后清理自环与重复。 */
@@ -1184,6 +1205,8 @@ public class RspuMergeService {
         // 3. 变体：整体改挂的移回副本；映射到目标既有变体的副本变体（随副本软删过）恢复
         for (String variantId : movedVariantIds) {
             rspuMergeMapper.repointVariantTo(variantId, sourceId);
+            rspuMergeMapper.repointArchivedVariantRskus(targetId, sourceId, variantId);
+            rspuMergeMapper.repointArchivedVariantImages(targetId, sourceId, variantId);
         }
         for (Map.Entry<String, String> entry : variantIdMap.entrySet()) {
             if (!entry.getKey().equals(entry.getValue())) {
@@ -1214,7 +1237,6 @@ public class RspuMergeService {
         for (String rskuId : keepSourceReplacedIds) {
             rspuMergeMapper.restoreRskuRow(rskuId);
         }
-        rspuMergeMapper.checkVariantOwnershipConstraints();
 
         // 5. 图片改挂回副本（变体归属按逆映射修正）
         for (String imageId : movedImageIds) {
@@ -1226,6 +1248,9 @@ public class RspuMergeService {
                 : inverseVariantMap.getOrDefault(image.getVariantId(), image.getVariantId());
             rspuMergeMapper.repointImageTo(imageId, sourceId, originalVariantId);
         }
+
+        moveImageBindings(targetId, sourceId, inverseVariantMap, movedImageIds);
+        rspuMergeMapper.checkVariantOwnershipConstraints();
 
         // 6. 供应商身份改挂回副本（仅当前仍在目标上的行；撞键删除行不重建）
         for (Long refId : supplierRefIds) {

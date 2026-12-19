@@ -12,6 +12,16 @@ import java.util.List;
 @Mapper
 public interface RspuVariantMapper extends BaseMapper<RspuVariant> {
 
+    /** 读取有效整套及组成，调用方仍需按工厂范围过滤。 */
+    @Select("""
+        SELECT b.variant_id,b.factory_code,b.pricing_mode,i.variant_id AS module_variant_id,i.quantity
+        FROM supply_bundle b JOIN rspu_variant v ON v.variant_id=b.variant_id
+        LEFT JOIN supply_bundle_item i ON i.bundle_id=b.bundle_id
+        WHERE v.rspu_id=#{rspuId} AND v.deleted_at IS NULL
+        ORDER BY b.variant_id,b.factory_code,i.position
+        """)
+    List<com.rsdp.dto.response.ProductDetailResponse.BundlePart> bundleParts(String rspuId);
+
     /**
      * 恢复指定 RSPU 下被级联软删的变体（回收站还原用）。
      *

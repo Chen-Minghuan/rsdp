@@ -14,7 +14,7 @@ import java.util.Map;
  * 审计日志实体。
  */
 @Data
-@TableName("audit_log")
+@TableName(value = "audit_log", autoResultMap = true)
 public class AuditLog {
 
     @TableId(type = IdType.AUTO)
@@ -60,5 +60,6 @@ public class AuditLog {
     /**
      * 创建时间。
      */
+    @TableField(typeHandler = com.rsdp.config.typehandler.PgLocalDateTimeTypeHandler.class)
     private LocalDateTime createdAt;
 }

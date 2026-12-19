@@ -15,6 +15,15 @@ import java.time.LocalDateTime;
 @Data
 @TableName("rspu_variant")
 public class RspuVariant {
+    private String variantKind;
+    private String structureLabel;
+    private String directionLabel;
+
+    @TableField(typeHandler = JsonbTypeHandler.class)
+    private String planEvidence;
+    @TableField(typeHandler = JsonbTypeHandler.class)
+    private String planPresetOverride;
+
 
     private java.math.BigDecimal retailPrice;
 

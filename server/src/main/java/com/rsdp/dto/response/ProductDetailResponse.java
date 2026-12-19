@@ -18,6 +18,15 @@ public class ProductDetailResponse {
     private String sourceFactoryName;
     private com.fasterxml.jackson.databind.JsonNode entrySource;
     private List<ImageAssets> images;
+    private List<ImageBinding> imageBindings;
+    private List<BundlePart> bundleParts;
+
+    /** 按真实工厂过滤的整套组成。只有整套报价时模块和数量为空。 */
+    public record BundlePart(String variantId, String factoryCode, String pricingMode,
+                             String moduleVariantId, Integer quantity) {}
+
+    /** 授权图片的业务用途，不下发原件和证据路径。 */
+    public record ImageBinding(String imageId, String variantId, String role, boolean primary) {}
     private List<AiRecognition> recognitions;
     private List<ProductStyleMatchResponse> styleMatches;
 

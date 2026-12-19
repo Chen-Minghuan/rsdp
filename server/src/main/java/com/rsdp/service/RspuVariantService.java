@@ -109,6 +109,9 @@ public class RspuVariantService {
         variant.setVariantId(variantId);
         variant.setRspuId(rspuId);
         variant.setDisplayName(request.getDisplayName().trim());
+        variant.setVariantKind(request.getVariantKind()==null ? "single" : request.getVariantKind());
+        variant.setStructureLabel(request.getStructureLabel());
+        variant.setDirectionLabel(request.getDirectionLabel());
         variant.setVariantCode(request.getVariantCode());
         variant.setSizeCode(request.getSizeCode());
         variant.setSizeText(request.getSizeText());
@@ -158,6 +161,7 @@ public class RspuVariantService {
         List<RspuVariant> existing = variantMapper.selectList(
             new QueryWrapper<RspuVariant>().eq("rspu_id", rspuId));
         boolean duplicate = existing.stream().anyMatch(v -> !v.getVariantId().equals(ignoreVariantId)
+                && VariantKeys.sameStructure(v,request.getVariantKind(),request.getStructureLabel(),request.getDirectionLabel())
                 && effectiveSize.equals(VariantKeys.effectiveOf(v.getSizeCode(), v.getSizeText()))
                 && effectiveColor.equals(VariantKeys.effectiveOf(v.getColorCode(), v.getColorText()))
                 && effectiveMaterial.equals(VariantKeys.effectiveOf(v.getMaterialCode(), v.getMaterialText())));
@@ -171,6 +175,9 @@ public class RspuVariantService {
         RspuVariant previous = variantMapper.selectById(id);
         if (previous == null || !rspuId.equals(previous.getRspuId())) throw new BusinessException("已关联的规格不存在");
         validateVariantCodes(request);
+        request.setVariantKind(previous.getVariantKind());
+        request.setStructureLabel(previous.getStructureLabel());
+        request.setDirectionLabel(previous.getDirectionLabel());
         assertNoDuplicateDimensions(rspuId, id, request);
         variantMapper.update(null, new LambdaUpdateWrapper<RspuVariant>()
             .eq(RspuVariant::getRspuId, rspuId).eq(RspuVariant::getVariantId, id)
@@ -484,6 +491,9 @@ public class RspuVariantService {
         RspuVariantResponse response = new RspuVariantResponse();
         response.setRetailPrice(variant.getRetailPrice());
         response.setVariantId(variant.getVariantId());
+        response.setVariantKind(variant.getVariantKind());
+        response.setStructureLabel(variant.getStructureLabel());
+        response.setDirectionLabel(variant.getDirectionLabel());
         response.setRspuId(variant.getRspuId());
         response.setDisplayName(variant.getDisplayName());
         response.setVariantCode(variant.getVariantCode());
