@@ -181,7 +181,7 @@ import com.rsdp.util.IdGenerator;
 @RequiredArgsConstructor
 public class ExcelAiImportService {
 
-    private static final int MAX_ROWS = 500;
+    private static final int MAX_ROWS = 3000;
     private static final long MAX_FILE_SIZE = 500 * 1024 * 1024; // 500 MB
     private static final int PREVIEW_ROW_COUNT = 5;
     private static final int MAX_CATEGORY_SUGGESTIONS = 50;
@@ -377,10 +377,108 @@ public class ExcelAiImportService {
      * @return 映射预览响应
      */
     public ExcelAiMappingResponse previewMapping(MultipartFile file, int sheetIndex) {
+        return previewMapping(file, sheetIndex, false);
+    }
+
+    ExcelAiMappingResponse previewMapping(MultipartFile file, int sheetIndex, boolean entryTask) {
+        return previewMapping(file,sheetIndex,entryTask,0);
+    }
+
+    // 同结构的重复页眉仍在原任务内。改变列用途时保留物理行号，单独确定映射和价格角色。
+    List<List<IndexedRow>> entrySections(List<IndexedRow> rows) {
+        rows = normalizeModelHeaders(rows);
+        var values = valuesOf(rows);
+        var layout = detectHeaderLayout(values);
+        var result = new ArrayList<List<IndexedRow>>();
+        int start = 0;
+        var headers = sectionHeaders(values,layout);
+        for (int i=layout.dataStartIndex(); i+1<rows.size(); i++) {
+            var cells = values.get(i);
+            if (!cells.values().stream().filter(Objects::nonNull).map(ExcelHeaderNormalizer::clean)
+                    .anyMatch(v -> v.matches("(产品|商品|工厂)?(型号|货号|品名|编码|产品名称|商品名称|款号)"))) continue;
+            if (ExcelHeaderNormalizer.countHeaderKeywordHits(cells)<HEADER_KEYWORD_THRESHOLD
+                    && !isRepeatedHeaderRow(convertRowToKeyMap(cells,headers))) continue;
+            var tail = values.subList(i,values.size());
+            var next = detectHeaderLayout(tail);
+            if (next.headerStartIndex()!=0 || next.dataStartIndex()>=tail.size()) continue;
+            var current = sectionHeaders(tail,next);
+            if (!current.equals(headers)) {
+                result.add(rows.subList(start,i));
+                start=i;
+                headers=current;
+            }
+            i+=next.headerRowCount()-1;
+        }
+        result.add(rows.subList(start,rows.size()));
+        // 相同列定义的非连续区段只需要核对一次。保留各段重复表头，隔开向下填充及型号分组。
+        var grouped = new LinkedHashMap<Map<Integer,String>,List<IndexedRow>>();
+        for (var part : result) {
+            var partValues = valuesOf(part);
+            var sectionLayout = detectHeaderLayout(partValues);
+            var signature = sectionHeaders(partValues,sectionLayout);
+            grouped.computeIfAbsent(signature,k -> new ArrayList<>()).addAll(part);
+        }
+        return new ArrayList<>(grouped.values());
+    }
+
+    // 有些报价块把型号写在“名称 / 尺寸 / 材质”小表头首格，下面为空。
+    // 只在下一行首列空白、有明确阿拉伯数字型号和结构列时移动型号，不碰价格与图片坐标。
+    private List<IndexedRow> normalizeModelHeaders(List<IndexedRow> input) {
+        var rows = new ArrayList<>(input);
+        for (int i=0; i+1<rows.size(); i++) {
+            var head=rows.get(i);
+            var cells=head.values();
+            String code=trim(cells.get(0));
+            if (!StringUtils.hasText(code) || code.length()>64 || !code.matches(".*[0-9].*")
+                    || !"名称".equals(trim(cells.get(1))) || !StringUtils.hasText(cells.get(2))
+                    || !cells.get(2).contains("长") || !cells.get(2).contains("宽")
+                    || !cells.containsValue("材质") || StringUtils.hasText(rows.get(i+1).values().get(0))) continue;
+            var title=new LinkedHashMap<>(cells);
+            title.put(0,"型号");
+            title.put(2,"尺寸-"+cells.get(2));
+            int materialColumn = cells.entrySet().stream().filter(e -> "材质".equals(e.getValue()))
+                .mapToInt(Map.Entry::getKey).min().orElse(3);
+            for (int c=3;c<materialColumn;c++) {
+                if (StringUtils.hasText(cells.get(c)) && !cells.get(c).contains("价"))
+                    title.put(c,"价格-"+cells.get(c));
+            }
+            rows.set(i,new IndexedRow(head.physicalRowIndex(),title,head.formulas()));
+            var next=rows.get(i+1);
+            var first=new LinkedHashMap<>(next.values());
+            first.put(0,code);
+            rows.set(i+1,new IndexedRow(next.physicalRowIndex(),first,next.formulas()));
+        }
+        return rows;
+    }
+
+    private Map<Integer,String> sectionHeaders(List<Map<Integer,String>> rows,HeaderLayout layout) {
+        var headers = new LinkedHashMap<>(ExcelHeaderNormalizer.mergeHeaderRows(layout.mergeSubHeader()
+            ? rows.subList(layout.headerStartIndex(),layout.dataStartIndex()) : List.of(rows.get(layout.headerStartIndex()))));
+        headers.values().removeIf(v -> !StringUtils.hasText(v));
+        return headers;
+    }
+
+    ExcelAiMappingResponse previewMapping(MultipartFile file, int sheetIndex, boolean entryTask, int sectionIndex) {
         validateFile(file);
 
-        byte[] fileBytes = readFileBytes(file);
-        List<ExcelSheetInfo> sheets = listSheets(fileBytes, file.getOriginalFilename());
+        return previewWorkbook(readFileBytes(file), file.getOriginalFilename(), sheetIndex, entryTask, sectionIndex);
+    }
+
+    ExcelAiMappingResponse previewStoredWorkbook(ExcelImportBatch batch, int sheetIndex, int sectionIndex) {
+        byte[] bytes;
+        try (InputStream in = storageService.get(batch.getStoragePath())) {
+            bytes = in.readAllBytes();
+        } catch (IOException ex) {
+            throw new BusinessException("工作簿原件不可用，请重新上传");
+        }
+        if (!ContentHashes.sha256Hex(bytes).equals(batch.getEntryFileHash()))
+            throw new BusinessException("工作簿原件已变化，请重新上传");
+        return previewWorkbook(bytes, batch.getFileName(), sheetIndex, true, sectionIndex);
+    }
+
+    private ExcelAiMappingResponse previewWorkbook(byte[] fileBytes, String fileName, int sheetIndex,
+                                                    boolean entryTask, int sectionIndex) {
+        List<ExcelSheetInfo> sheets = listSheets(fileBytes, fileName);
         if (sheetIndex < 0 || sheetIndex >= sheets.size()) {
             throw new BusinessException("工作表不存在: sheetIndex=" + sheetIndex);
         }
@@ -389,6 +487,10 @@ public class ExcelAiImportService {
             throw new BusinessException("Excel 文件为空");
         }
 
+        var workbookValues = valuesOf(rawRows);
+        var sections = entryTask ? entrySections(rawRows) : List.of(rawRows);
+        if (sectionIndex<0 || sectionIndex>=sections.size()) throw new BusinessException("工作表区段不存在");
+        rawRows = sections.get(sectionIndex);
         // 定位真表头行（跳过公司标题行），识别单行/双行表头与英文对照副表头行
         List<Map<Integer, String>> rawValues = valuesOf(rawRows);
         HeaderLayout headerLayout = detectHeaderLayout(rawValues);
@@ -424,11 +526,12 @@ public class ExcelAiImportService {
             String previewText = buildPreviewText(mergedHeaders, dataRows);
             String imageHint = "如果 Excel 包含内嵌图片，主图无需映射，系统会自动将每行第一个内嵌图片作为主图。";
 
-            String aiResponse = visionService.chatText(MAPPING_SYSTEM_PROMPT,
+            String aiResponse = entryTask ? null : visionService.chatText(MAPPING_SYSTEM_PROMPT,
                 "表头：\n" + headersText + "\n\n样例数据（前 " + Math.min(dataRows.size(), PREVIEW_ROW_COUNT) + " 行）：\n"
                     + previewText + "\n\n" + imageHint);
 
-            mappingResult = parseMappingResponse(aiResponse);
+            mappingResult = entryTask ? new AiMappingResult() : parseMappingResponse(aiResponse);
+            if (entryTask) mappingResult.mapping = Map.of();
             ProcessedMapping processed = postProcessMapping(mappingResult.mapping, cleanHeaders, mergedHeaders);
             mappingResult.mapping = processed.mapping();
             mappingResult.priceColumns = processed.priceColumns();
@@ -436,11 +539,17 @@ public class ExcelAiImportService {
         }
         refineProductColumnMappings(mappingResult.mapping, cleanHeaders, mergedHeaders, dataRows);
 
-        // 原始文件对象键与批次主键统一：新批次用同一 batchId 命名（A10）；
-        // 存量批次 storage_path 已记录不受影响，生命周期清理按 storage_path 删除，口径不变
+        // 首次上传按批次命名原件，后续切换表或区段复用原件，独立记录预览版本。
         String batchId = IdGenerator.batchId();
-        String storagePath = storeOriginalFile(fileBytes, file.getOriginalFilename(), batchId);
-        ExcelImportBatch batch = saveBatch(batchId, file.getOriginalFilename(), storagePath, mappingResult,
+        if (entryTask) {
+            mappingResult.entry = true;
+            mappingResult.rawRows = rawRows.subList(headerLayout.dataStartIndex(), rawRows.size());
+            mappingResult.fileHash = ContentHashes.sha256Hex(fileBytes);
+            mappingResult.factory = EntryFactoryMatcher.match(workbookValues, detectHeaderLayout(workbookValues).headerStartIndex(),
+                factoryMasterMapper.selectList(null));
+            if (mappingResult.factory!=null) checkEntryFactory(mappingResult.factory);
+        }
+        ExcelImportBatch batch = saveBatch(batchId, fileName, fileBytes, mappingResult,
             mergedHeaders, dataRows, dataRowPhysicalIndexes, sheetIndex,
             repeatedPreambleValues(rawValues, headerLayout, mergedHeaders), headerSignature);
 
@@ -461,7 +570,16 @@ public class ExcelAiImportService {
         response.setSheets(sheets);
         // 品类中文名映射建议：字典/别名命中 + AI 批量归一（用户确认后写回别名库自学习）；
         // 工作表名作为品类线索注入（无品类列的多 Sheet 文件常按品类分 sheet）
-        response.setCategoryMappings(suggestCategoryMappings(mappingResult.mapping, mergedHeaders, dataRows,
+        response.setEntryTask(entryTask);
+        response.setReusableWorkbook(entryTask);
+        if (entryTask) {
+            response.setSectionIndex(sectionIndex);
+            response.setSections(sections.stream().map(part -> new ExcelAiMappingResponse.Section(
+                part.get(detectHeaderLayout(valuesOf(part)).headerStartIndex()).physicalRowIndex()+1,
+                part.getLast().physicalRowIndex()+1,part.size())).toList());
+        }
+        response.setSuggestedFactoryCode(mappingResult.factory);
+        if (!entryTask) response.setCategoryMappings(suggestCategoryMappings(mappingResult.mapping, mergedHeaders, dataRows,
             sheets.get(sheetIndex).getName()));
         return response;
     }
@@ -483,6 +601,7 @@ public class ExcelAiImportService {
         if (batch == null) {
             throw new BusinessException("导入批次不存在: " + request.getBatchId());
         }
+        if ("entry_draft".equals(batch.getStatus())) throw new BusinessException("请通过录入任务确认清单");
         if (StringUtils.hasText(batch.getOfficeActorId())) {
             throw new com.rsdp.exception.ForbiddenException("旧 Office 批次仅可查询，请在 RSDP 重新预览原表");
         }
@@ -1816,6 +1935,24 @@ public class ExcelAiImportService {
         }
         int sheetIndex = batch.getSheetIndex() != null ? batch.getSheetIndex() : 0;
 
+        if ("entry_draft".equals(batch.getStatus())) {
+            var override = loadRowOverrideImages(batchId).getOrDefault(rowIndex,List.of());
+            if (!override.isEmpty()) {
+                var result = new ArrayList<PreviewDataRow.PreviewRowImage>();
+                for (var key : override) {
+                    var image = loadPreviewImage(batchId,key);
+                    if (image==null) throw new BusinessException("补充图已失效，请重新选择");
+                    var item = new PreviewDataRow.PreviewRowImage();
+                    item.setImageKey(key);
+                    item.setContentHash(hashBytes(image.bytes()));
+                    item.setByteSize(image.bytes().length);
+                    item.setThumbnailBase64(createThumbnailBase64(image.bytes(),image.contentType().substring(6),120,120));
+                    result.add(item);
+                }
+                return result;
+            }
+        }
+
         // 优先从 getPreviewData 阶段写入的本地临时文件缓存读取原图，
         // 避免每个按行请求都重新解析整个 Excel（大文件并发时会导致 OOM）。
         List<PreviewRowImageRef> refs = listCachedPreviewImages(batchId, sheetIndex, rowIndex - 1);
@@ -1843,6 +1980,7 @@ public class ExcelAiImportService {
                 }
                 PreviewDataRow.PreviewRowImage previewImage = new PreviewDataRow.PreviewRowImage();
                 previewImage.setImageKey(buildPreviewImageKey(sheetIndex, rowIndex - 1, img.colIndex(), i));
+            previewImage.setContentHash(hashBytes(img.bytes()));
                 previewImage.setThumbnailBase64(thumbnail);
                 previewImage.setByteSize(img.bytes().length);
                 result.add(previewImage);
@@ -1862,6 +2000,7 @@ public class ExcelAiImportService {
             }
             PreviewDataRow.PreviewRowImage previewImage = new PreviewDataRow.PreviewRowImage();
             previewImage.setImageKey(ref.imageKey());
+            previewImage.setContentHash(hashBytes(bytes));
             previewImage.setThumbnailBase64(thumbnail);
             previewImage.setByteSize(bytes.length);
             result.add(previewImage);
@@ -1929,7 +2068,7 @@ public class ExcelAiImportService {
      * @throws BusinessException 批次非 pending 状态（400）
      */
     public void assertBatchEditable(ExcelImportBatch batch) {
-        if (!"pending".equals(batch.getStatus())) {
+        if (!"pending".equals(batch.getStatus()) && !"entry_draft".equals(batch.getStatus())) {
             throw new BusinessException("批次正在导入中或已结束，不能再编辑（当前状态: " + batch.getStatus() + "）");
         }
     }
@@ -1958,7 +2097,12 @@ public class ExcelAiImportService {
      */
     @Transactional
     public void setRowImageOverrides(String batchId, int rowIndex, List<String> tempImageKeys) {
-        assertBatchEditable(getAccessibleBatch(batchId));
+        ExcelImportBatch editable = getAccessibleBatch(batchId);
+        assertBatchEditable(editable);
+        if ("entry_draft".equals(editable.getStatus())) {
+            batchMapper.selectForUpdate(batchId);
+            if (batchMapper.isEntryLocked(batchId, rowIndex)) throw new BusinessException("已提交的商品不能修改图片");
+        }
         ExcelImportRow row = excelImportRowService.findByBatchAndRowNumber(batchId, rowIndex);
         Long rowId;
         if (row == null) {
@@ -2187,6 +2331,7 @@ public class ExcelAiImportService {
             cachePreviewImage(batchId, imageKey, img.extension(), img.bytes());
             PreviewDataRow.PreviewRowImage previewImage = new PreviewDataRow.PreviewRowImage();
             previewImage.setImageKey(imageKey);
+            previewImage.setContentHash(hashBytes(img.bytes()));
             String header = img.colIndex() >= 0 && img.colIndex() < headers.size()
                 ? headers.get(img.colIndex())
                 : "图片";
@@ -2428,6 +2573,11 @@ public class ExcelAiImportService {
         if (batch == null) {
             throw new BusinessException("导入批次不存在: " + batchId);
         }
+        if ("entry_draft".equals(batch.getStatus())) {
+            if (batch.getCreatedBy()==null || !batch.getCreatedBy().equals(SecurityOperatorContext.currentUserId()))
+                throw new ForbiddenException("无权读取该录入原件");
+            if (batch.getFactoryCode()!=null) checkEntryFactory(batch.getFactoryCode());
+        }
         if (SecurityOperatorContext.isCurrentUserAdmin()) {
             return batch;
         }
@@ -2485,7 +2635,13 @@ public class ExcelAiImportService {
                         throw new RowLimitExceededException();
                     }
                     Integer rowIndex = context.readRowHolder().getRowIndex();
-                    rows.add(new IndexedRow(rowIndex != null ? rowIndex : rows.size(), row));
+                    Map<Integer,String> formulas = new LinkedHashMap<>();
+                    context.readRowHolder().getCellMap().forEach((column,cell) -> {
+                        if (cell instanceof com.alibaba.excel.metadata.data.ReadCellData<?> data
+                                && data.getFormulaData()!=null && StringUtils.hasText(data.getFormulaData().getFormulaValue()))
+                            formulas.put(column,data.getFormulaData().getFormulaValue());
+                    });
+                    rows.add(new IndexedRow(rowIndex != null ? rowIndex : rows.size(), row, formulas));
                 }
 
                 @Override
@@ -2535,7 +2691,7 @@ public class ExcelAiImportService {
     /**
      * Excel 非空行（含物理行号，0-based）。
      */
-    record IndexedRow(int physicalRowIndex, Map<Integer, String> values) {
+    record IndexedRow(int physicalRowIndex, Map<Integer, String> values, Map<Integer,String> formulas) {
     }
 
     private Map<Integer, String> completeUnlabeledHeaders(Map<Integer, String> headers,
@@ -3219,6 +3375,12 @@ public class ExcelAiImportService {
      * @return true 表示应作为汇总价行跳过
      */
     private boolean isComboSummaryRow(Map<String, String> dataRow, Map<String, String> mapping) {
+        // 新草稿保留整套候选，合计公式另行阻断，旧快照维持原过滤语义。
+        if (dataRow.containsKey("__entrySection__")) return false;
+        return isComboCandidate(dataRow,mapping);
+    }
+
+    private boolean isComboCandidate(Map<String,String> dataRow, Map<String,String> mapping) {
         String categoryValue = getMappedCellValue(dataRow, mapping, "categoryCode");
         if (!StringUtils.hasText(categoryValue)) {
             return false;
@@ -3356,6 +3518,7 @@ public class ExcelAiImportService {
         }
         Map<String, String> lastValues = new HashMap<>();
         for (Map<String, String> row : dataRows) {
+            if (row.containsKey("__entrySection__") && isRepeatedHeaderRow(row)) lastValues.clear();
             // 重复表头行与备注词命中行不参与填充：备注行若被上一产品的型号/品名回填，
             // 会带着「有映射字段值」的假象逃脱 isNoteOrEmptyRow 的映射上下文校验（A13）
             if ("repeated_preamble".equals(row.get("__sourceRowType__"))
@@ -3781,6 +3944,23 @@ public class ExcelAiImportService {
         }
     }
 
+    private void deleteWorkbookOnRollback(String path) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) return;
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            /** 仅回收本次新建且已确认回滚的对象。 */
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) {
+                    try {
+                        storageService.delete(path);
+                    } catch (IOException ex) {
+                        log.warn("回收未保存的工作簿失败，path={}", path, ex);
+                    }
+                }
+            }
+        });
+    }
+
     private String resolveFileExtension(String filename) {
         if (filename == null || filename.lastIndexOf(".") == -1) {
             return "xlsx";
@@ -3788,15 +3968,20 @@ public class ExcelAiImportService {
         return filename.substring(filename.lastIndexOf(".") + 1).toLowerCase();
     }
 
-    private ExcelImportBatch saveBatch(String batchId, String fileName, String storagePath, AiMappingResult mappingResult,
+    private ExcelImportBatch saveBatch(String batchId, String fileName, byte[] fileBytes, AiMappingResult mappingResult,
                                        Map<Integer, String> headerMap, List<Map<Integer, String>> dataRows,
                                        List<Integer> dataRowPhysicalIndexes, int sheetIndex,
                                        Set<String> preambleValues, String headerSignature) {
         ExcelImportBatch batch = new ExcelImportBatch();
         batch.setBatchId(batchId);
         batch.setFileName(fileName);
-        batch.setStoragePath(storagePath);
-        batch.setStatus("pending");
+        batch.setStatus(mappingResult.entry ? "entry_draft" : "pending");
+        batch.setFactoryCode(mappingResult.factory);
+        batch.setEntryFileHash(mappingResult.fileHash);
+        if (mappingResult.entry) {
+            batch.setRetentionHold(false);
+            if (!dataRowPhysicalIndexes.isEmpty()) batch.setDataStartRow(dataRowPhysicalIndexes.getFirst()+1);
+        }
         batch.setSheetIndex(sheetIndex);
         batch.setHeaderSignature(headerSignature);
         batch.setTotalRows(dataRows.size());
@@ -3820,10 +4005,25 @@ public class ExcelAiImportService {
             Integer modelColumn = headerMap.entrySet().stream()
                 .filter(entry -> entry.getValue().contains("型号") || entry.getValue().contains("品名"))
                 .map(Map.Entry::getKey).findFirst().orElse(null);
+            int section = 0;
+            boolean changedHeader = false;
             for (int i = 0; i < dataRows.size(); i++) {
                 Map<String, String> keyedRow = convertRowToKeyMap(dataRows.get(i), headerMap);
                 int physicalIndex = dataRowPhysicalIndexes.get(i);
                 keyedRow.put("__rowIndex__", String.valueOf(physicalIndex + 1));
+                if (mappingResult.entry) {
+                    if (isRepeatedHeaderRow(keyedRow)) {
+                        section++;
+                        changedHeader = keyedRow.entrySet().stream().anyMatch(e -> !e.getKey().startsWith("__")
+                            && StringUtils.hasText(e.getValue()) && !ExcelHeaderNormalizer.clean(e.getKey())
+                            .contains(ExcelHeaderNormalizer.clean(e.getValue())));
+                    }
+                    keyedRow.put("__entrySection__",String.valueOf(section));
+                    if (changedHeader) keyedRow.put("__entryHeaderChanged__","true");
+                    mappingResult.rawRows.get(i).formulas().forEach((col,formula) -> {
+                        if (headerMap.containsKey(col)) keyedRow.put("__formula__"+headerMap.get(col),formula);
+                    });
+                }
                 String modelValue = modelColumn != null ? dataRows.get(i).get(modelColumn) : null;
                 boolean repeatedPreamble = StringUtils.hasText(modelValue) && preambleValues.contains(modelValue.trim());
                 if (repeatedPreamble || isSectionTitleBeforeRepeatedHeader(dataRows, i, headerMap)) {
@@ -3840,16 +4040,23 @@ public class ExcelAiImportService {
             throw new BusinessException("保存导入批次失败");
         }
 
-        // 仅 DB 写入使用编程式事务（previewMapping 不再持有方法级事务，避免长事务）
-        DefaultTransactionDefinition def = new DefaultTransactionDefinition();
-        TransactionStatus status = transactionManager.getTransaction(def);
-        try {
+        if (!mappingResult.entry) batch.setStoragePath(storeOriginalFile(fileBytes, fileName, batchId));
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            if (mappingResult.entry) {
+                batchMapper.lockWorkbook(batch.getCreatedBy(), batch.getEntryFileHash());
+                String path = batchMapper.workbookPath(batch.getCreatedBy(), batch.getEntryFileHash());
+                try {
+                    if (path == null || !storageService.exists(path)) {
+                        path = storeOriginalFile(fileBytes, fileName, batchId);
+                        deleteWorkbookOnRollback(path);
+                    }
+                } catch (IOException ex) {
+                    throw new BusinessException("无法核对工作簿原件，请稍后重试");
+                }
+                batch.setStoragePath(path);
+            }
             batchMapper.insert(batch);
-            transactionManager.commit(status);
-        } catch (Exception e) {
-            transactionManager.rollback(status);
-            throw e;
-        }
+        });
         return batch;
     }
 
@@ -3971,7 +4178,7 @@ public class ExcelAiImportService {
         }
     }
 
-    private List<PriceColumnInfo> loadPriceColumns(ExcelImportBatch batch) {
+    List<PriceColumnInfo> loadPriceColumns(ExcelImportBatch batch) {
         if (!StringUtils.hasText(batch.getPriceColumns())) {
             return List.of();
         }
@@ -4021,10 +4228,15 @@ public class ExcelAiImportService {
      */
     private List<PriceColumnInfo> resolveSelectedPriceColumns(List<PriceColumnInfo> all,
                                                               ExcelAiMappingRequest request) {
+        return resolveSelectedPriceColumns(all, request, false);
+    }
+
+    private List<PriceColumnInfo> resolveSelectedPriceColumns(List<PriceColumnInfo> all,
+                                                              ExcelAiMappingRequest request, boolean draft) {
         Map<String, String> roleByHeader = explicitPriceRoles(request.getPriceColumnSelections());
         var pending = all.stream().filter(column -> PRICE_ROLE_REVIEW.equals(column.getRole()))
             .map(PriceColumnInfo::getHeader).filter(header -> !roleByHeader.containsKey(header)).toList();
-        if (!pending.isEmpty()) {
+        if (!draft && !pending.isEmpty()) {
             throw new BusinessException("请确认价格列用途：" + String.join("、", pending));
         }
         if (request.getPriceColumnSelections() != null) {
@@ -4041,7 +4253,8 @@ public class ExcelAiImportService {
         }
         // 旧契约：selectedPriceColumns 选择的价格列全部视为 factory
         List<PriceColumnInfo> selected = filterSelectedPriceColumns(all, request.getSelectedPriceColumns())
-            .stream().filter(p -> !PRICE_ROLE_NONE.equals(p.getRole())).toList();
+            .stream().filter(p -> !PRICE_ROLE_NONE.equals(p.getRole()))
+            .filter(p -> !draft || !PRICE_ROLE_REVIEW.equals(p.getRole())).toList();
         if (request.getSelectedPriceColumns() != null) {
             selected.forEach(p -> p.setRole(PRICE_ROLE_FACTORY));
         }
@@ -4148,7 +4361,7 @@ public class ExcelAiImportService {
         }
     }
 
-    private record LayoutKey(String storagePath, int sheetIndex) {}
+    private record LayoutKey(String batchId, String storagePath, int sheetIndex) {}
 
     private final Map<LayoutKey, PhysicalLayout> physicalLayouts = Collections.synchronizedMap(
         new LinkedHashMap<LayoutKey, PhysicalLayout>(16, 0.75f, true) {
@@ -4159,7 +4372,7 @@ public class ExcelAiImportService {
         });
 
     private LayoutKey layoutKey(ExcelImportBatch batch) {
-        return new LayoutKey(batch.getStoragePath(), batch.getSheetIndex() != null ? batch.getSheetIndex() : 0);
+        return new LayoutKey(batch.getBatchId(), batch.getStoragePath(), batch.getSheetIndex() != null ? batch.getSheetIndex() : 0);
     }
 
     /**
@@ -4175,7 +4388,7 @@ public class ExcelAiImportService {
             if (cached != null) return cached;
         }
         try {
-            PhysicalLayout layout = readPhysicalLayout(fileBytes, key.sheetIndex());
+            PhysicalLayout layout = readPhysicalLayout(fileBytes, key.sheetIndex(),batch);
             if (StringUtils.hasText(key.storagePath())) physicalLayouts.put(key, layout);
             return layout;
         } catch (Exception e) {
@@ -4184,8 +4397,18 @@ public class ExcelAiImportService {
         }
     }
 
-    private PhysicalLayout readPhysicalLayout(byte[] fileBytes, int sheetIndex) {
+    private PhysicalLayout readPhysicalLayout(byte[] fileBytes, int sheetIndex, ExcelImportBatch batch) {
         List<IndexedRow> rawRows = parseExcelRaw(fileBytes, sheetIndex);
+        if ("entry_draft".equals(batch.getStatus()) && batch.getDataStartRow()!=null && !rawRows.isEmpty()) {
+            for (var part : entrySections(rawRows)) {
+                int first = detectHeaderLayout(valuesOf(part)).dataStartIndex();
+                if (first<part.size() && part.get(first).physicalRowIndex()+1==batch.getDataStartRow()
+                        && Objects.equals(batch.getTotalRows(),part.size()-first)) {
+                    rawRows=part;
+                    break;
+                }
+            }
+        }
         List<Map<Integer, String>> rawValues = valuesOf(rawRows);
         HeaderLayout headerLayout = detectHeaderLayout(rawValues);
         List<Integer> indexes = new ArrayList<>();
@@ -4496,6 +4719,10 @@ public class ExcelAiImportService {
         }
         // 同一张内嵌图跨多行锚定时，已在多行可见；同一产品组内只存储/登记一次，
         // 避免模块行重复挂同一张图为详情图（P2-17）
+        if (importCache.sourceBatch != null && "entry_draft".equals(importCache.sourceBatch.getStatus())) {
+            importCache.entryImages.put(rowIndex,java.util.stream.Stream.concat(prep.productImages().stream(),
+                prep.variantImages().stream()).map(DownloadedImage::contentHash).filter(Objects::nonNull).distinct().toList());
+        }
         boolean sameProductGroup = prep.sameProduct() && currentGroup != null;
         List<DownloadedImage> uniqueProductImages = sameProductGroup
             ? prep.productImages().stream()
@@ -4508,6 +4735,13 @@ public class ExcelAiImportService {
                 .toList()
             : prep.variantImages();
 
+        if (importCache.specification!=null) {
+            // 仅留证据的原图仍在原件或覆盖图中，不能登记到旧相册。跨行重复资源只存一次。
+            java.util.function.Predicate<DownloadedImage> keep = image ->
+                !importCache.evidenceOnly.contains(image.contentHash()) && importCache.storedEntryImages.add(image.contentHash());
+            uniqueProductImages = uniqueProductImages.stream().filter(keep).toList();
+            uniqueVariantImages = uniqueVariantImages.stream().filter(keep).toList();
+        }
         List<StoredImage> storedProductImages = storeImages(uniqueProductImages, prep.rowIssues());
         List<StoredImage> storedVariantImages = storeImages(uniqueVariantImages, prep.rowIssues());
 
@@ -4650,6 +4884,8 @@ public class ExcelAiImportService {
 
         // 模块行图片：组内已有主图时全部作为详情图；组内尚无主图时允许本行首图升为主图
         boolean allowPrimary = !sameProduct || !currentGroup.hasPrimaryImage;
+        if (importCache.sourceBatch != null && "entry_draft".equals(importCache.sourceBatch.getStatus())
+                && !importCache.entryPrimaryRows.contains(rowIndex)) allowPrimary = false;
         // 表格有图片列时启用严格主图模式：规格模块示例图不兜底升主图，避免示例图被当成产品主图
         boolean strictPrimary = physicalLayout != null && !physicalLayout.imageColumns().isEmpty();
         // 产品级图：URL 图 + 产品图样列内嵌图 → 挂 RSPU；
@@ -4692,7 +4928,8 @@ public class ExcelAiImportService {
         // 新建 RSPU 无既有图片可查重，allowPrimary 且有产品图且（有 primary 标记图或
         // 非严格主图模式首图兜底）时必新登记主图 → 必建识别任务），供 createRspu
         // 在 insert 时就写对 status：无图行直接 active，避免永久卡在 processing（识别中）
-        boolean expectAiTask = prep.allowPrimary() && !storedProductImages.isEmpty()
+        boolean unified = importCache.sourceBatch != null && "entry_draft".equals(importCache.sourceBatch.getStatus());
+        boolean expectAiTask = !unified && prep.allowPrimary() && !storedProductImages.isEmpty()
             && (storedProductImages.stream().anyMatch(StoredImage::primary) || !prep.strictPrimary());
         if (prep.sameProduct()) {
             rspuId = currentGroup.rspuId;
@@ -4701,7 +4938,7 @@ public class ExcelAiImportService {
         } else {
             // updateIfExists 开关：源商品编码命中已有身份（未软删）时，true 复用并更新已有 RSPU，false 跳过该行
             RspuMaster existing = findRspuByIdentity(trim(row.getExternalCode()), request, importCache);
-            if (existing != null && !request.isUpdateIfExists()) {
+            if (existing != null && (unified || !request.isUpdateIfExists())) {
                 log.debug("第 {} 行外部编码 {} 已存在，按配置跳过", rowIndex, groupKey);
                 return RowResult.skipped("已存在，跳过: " + groupKey);
             }
@@ -4763,7 +5000,7 @@ public class ExcelAiImportService {
         // 仅当本行有新的主图入库时才允许创建 AI 识别任务：重导入（updateIfExists）行
         // 图片被 content_hash 查重跳过、主图复用库中值时不再重复烧识别调用（0.2 修复）；
         // 同组行仅在组内尚无 AI 任务时补建（主图后至的场景），避免重复识别
-        if (newPrimaryRegistered) {
+        if (!unified && newPrimaryRegistered) {
             boolean needTask = !prep.sameProduct() || !currentGroup.hasAiTask;
             if (needTask) {
                 taskId = createAsyncTask(rspuId, primaryObjectKey, originalFilename, rowIndex);
@@ -4774,7 +5011,7 @@ public class ExcelAiImportService {
         // 任务丢失等），条件翻转 status 为 active，避免永久识别中；同组已有在途任务
         // （sameProduct 且组内已建任务）时不翻转，等组内任务识别完成后正常翻转。
         boolean groupTaskInflight = prep.sameProduct() && currentGroup != null && currentGroup.hasAiTask;
-        if (!createdNewRspu && taskId == null && !groupTaskInflight) {
+        if (!unified && !createdNewRspu && taskId == null && !groupTaskInflight) {
             int flipped = rspuMapper.update(null, new UpdateWrapper<RspuMaster>()
                 .eq("rspu_id", rspuId)
                 .eq("status", "processing")
@@ -5430,7 +5667,7 @@ public class ExcelAiImportService {
                 aiGroupKeys.add(entry.getKey());
             }
         }
-        if (!aiGroupKeys.isEmpty()) {
+        if (!aiGroupKeys.isEmpty() && !"entry_draft".equals(batch.getStatus())) {
             classifyGroupsByAi(aiGroupKeys, groupMembers, rows, mapping, candidateSet, categories,
                 request.getSheetName(), groupCategory, groupSource);
         }
@@ -5499,6 +5736,10 @@ public class ExcelAiImportService {
         ExcelImportBatch batch = batchMapper.selectById(batchId);
         if (batch == null) {
             throw new BusinessException("导入批次不存在: " + batchId);
+        }
+        if ("entry_draft".equals(batch.getStatus())) {
+            batchMapper.selectForUpdate(batchId);
+            if (batchMapper.isEntryLocked(batchId,-1)) throw new BusinessException("执行中不能修改品类");
         }
         // 仅 pending 批次允许编辑（与清洗页其它写操作同口径，A8）
         assertBatchEditable(batch);
@@ -6344,7 +6585,13 @@ public class ExcelAiImportService {
         String lastIdentity = null;
         String lastGroupKey = null;
         int seq = 0;
+        String section = null;
         for (Map<String, String> row : rows) {
+            if (!Objects.equals(section,row.get("__entrySection__"))) {
+                lastCode = null;
+                groupKeyByModelAndName.clear();
+                section = row.get("__entrySection__");
+            }
             if (isNoteOrEmptyRow(row, mapping) || isRepeatedHeaderRow(row)
                 || isPriceGradeHeaderRow(row) || isComboSummaryRow(row, mapping)) {
                 keys.add(null);
@@ -6929,6 +7176,7 @@ public class ExcelAiImportService {
 
         // 行内三码已在 prepareRow 阶段完成"别名→字典"解析与降级：码直接用，原文走 *_text
         RspuVariantCreateRequest request = new RspuVariantCreateRequest();
+        importCache.applyStructure(request);
         request.setDisplayName(displayName);
         request.setSizeCode(sizeCode);
         request.setSizeText(sizeText);
@@ -7059,6 +7307,10 @@ public class ExcelAiImportService {
         List<SizeSpecParser.SizeSpec> specLoop = multiSize
             ? parsedSpecs
             : Collections.singletonList(singleSpec);
+        if (importCache.specification != null) {
+            String unit = importCache.specification.unit();
+            specLoop = specLoop.stream().map(spec -> SizeSpecParser.forEntry(spec, unit)).toList();
+        }
         if (multiSize) {
             log.info("识别到 {} 个尺寸规格，本行按尺寸展开创建变体：{}", parsedSpecs.size(),
                 parsedSpecs.stream().map(SizeSpecParser.SizeSpec::sizeText).toList());
@@ -7069,6 +7321,10 @@ public class ExcelAiImportService {
         int quoteRejectedCount = 0;
         List<String> quotePolicyNotes = new ArrayList<>();
         // 为每个选中的 factory 价格列创建变体 + RSKU
+        if (importCache.specification!=null && factoryPriceColumns.stream()
+                .noneMatch(col -> StringUtils.hasText(dataRow.get(col.getHeader())))) {
+            factoryPriceColumns = List.of();
+        }
         if (!factoryPriceColumns.isEmpty()) {
             // ---- 阶段一（§38.1）：逐价格列×规格收集 Quote 候选（确定性校验在此完成，
             // 不立即落库——同一 targetRskuKey 的多份 Quote 必须先聚合收敛再 Persist） ----
@@ -7081,7 +7337,10 @@ public class ExcelAiImportService {
                 if (!StringUtils.hasText(priceText)) {
                     continue;
                 }
-                BigDecimal price = parsePrice(priceText);
+                BigDecimal price = importCache.specification == null ? parsePrice(priceText) : parseEntryPrice(priceText);
+                if (price == null && importCache.specification != null) {
+                    throw new BusinessException("价格列「" + priceColumn.getHeader() + "」请填写单一正数金额");
+                }
                 if (price == null) {
                     log.warn("价格解析失败，header={}, value={}", priceColumn.getHeader(), priceText);
                     // 行内部分失败对用户可见（多行单元格取首行数字后仍无法解析）
@@ -7222,6 +7481,7 @@ public class ExcelAiImportService {
                     pq.rowColorCode(), baseRow.getColorText(), materialCode, materialText, importCache);
                 if (variantId == null) {
                     RspuVariantCreateRequest variantRequest = new RspuVariantCreateRequest();
+                    importCache.applyStructure(variantRequest);
                     variantRequest.setDisplayName(buildVariantDisplayName(pq.specSizeText(), materialName));
                     variantRequest.setSizeCode(pq.rowSizeCode());
                     variantRequest.setSizeText(pq.specSizeText());
@@ -7246,6 +7506,7 @@ public class ExcelAiImportService {
                     variantId = variantResponse.getVariantId();
                     cacheCreatedVariant(importCache, rspuId, variantId, variantRequest);
                 }
+                if (variantId!=null && importCache.specification!=null) importCache.entryVariants.add(variantId);
                 if (firstVariantId == null) {
                     firstVariantId = variantId;
                 }
@@ -7301,6 +7562,7 @@ public class ExcelAiImportService {
             for (SizeSpecParser.SizeSpec spec : specLoop) {
                 String variantId = createVariantIfNeeded(rspuId, baseRow, dictCache, spec, defaultProductLevel,
                     importCache, createdNewRspu);
+                if (variantId!=null && importCache.specification!=null) importCache.entryVariants.add(variantId);
                 if (firstVariantId == null) {
                     firstVariantId = variantId;
                 }
@@ -7365,7 +7627,11 @@ public class ExcelAiImportService {
         String effColor = effectiveOf(colorCode, colorText);
         String effMaterial = effectiveOf(materialCode, materialText);
         List<RspuVariant> existing = loadVariantsCached(rspuId, importCache);
+        var shape = new RspuVariantCreateRequest();
+        importCache.applyStructure(shape);
         return existing.stream()
+            .filter(v -> com.rsdp.util.VariantKeys.sameStructure(v,shape.getVariantKind(),
+                shape.getStructureLabel(),shape.getDirectionLabel()))
             .filter(v -> effSize.equals(effectiveOf(v.getSizeCode(), v.getSizeText()))
                 && effColor.equals(effectiveOf(v.getColorCode(), v.getColorText()))
                 && effMaterial.equals(effectiveOf(v.getMaterialCode(), v.getMaterialText())))
@@ -7402,6 +7668,9 @@ public class ExcelAiImportService {
                                      RspuVariantCreateRequest request) {
         RspuVariant variant = new RspuVariant();
         variant.setVariantId(variantId);
+        variant.setVariantKind(request.getVariantKind());
+        variant.setStructureLabel(request.getStructureLabel());
+        variant.setDirectionLabel(request.getDirectionLabel());
         variant.setRspuId(rspuId);
         variant.setSizeCode(request.getSizeCode());
         variant.setSizeText(request.getSizeText());
@@ -8204,6 +8473,10 @@ public class ExcelAiImportService {
     }
 
     private static class AiMappingResult {
+        boolean entry;
+        String fileHash;
+        List<IndexedRow> rawRows;
+        String factory;
         Map<String, String> mapping;
         List<PriceColumnInfo> priceColumns = new ArrayList<>();
         String categoryGuess;
@@ -8543,6 +8816,202 @@ public class ExcelAiImportService {
         final Set<String> storedImageHashes = new HashSet<>();
     }
 
+    record EntryRows(List<Map<String,String>> values) {}
+    record EntryLine(int row, List<String> variants, List<String> supplies, List<String> hashes, String dimensions) {}
+    record EntryResult(String target, List<EntryLine> lines, String note) {}
+
+    void checkEntryFactory(String code) {
+        var factory = StringUtils.hasText(code) && dataScopeHelper.canAccessFactory(code)
+            ? factoryMasterMapper.selectById(code) : null;
+        if (factory == null || !"active".equals(factory.getStatus())) {
+            throw new BusinessException("请选择有权限的有效工厂");
+        }
+    }
+
+    private static final java.util.regex.Pattern ENTRY_PRICE = java.util.regex.Pattern.compile(
+        "[¥￥]?\\h*((?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\\.[0-9]{1,2})?)\\h*元?");
+
+    private static BigDecimal parseEntryPrice(String text) {
+        if (!StringUtils.hasText(text)) return null;
+        var match = ENTRY_PRICE.matcher(text.strip());
+        if (!match.matches()) return null;
+        BigDecimal amount = new BigDecimal(match.group(1).replace(",", ""));
+        return amount.signum() > 0 ? amount : null;
+    }
+
+    private static String entryPriceIssue(Map<String,String> row, String header) {
+        if (row.containsKey("__formula__" + header)) return "「" + header + "」含公式报价，请单独核价";
+        String raw = row.get(header);
+        if (StringUtils.hasText(raw) && parseEntryPrice(raw) == null)
+            return "「" + header + "」请填写单一正数金额，最多两位小数";
+        return null;
+    }
+
+    List<ProductEntryLedger.Input> entryGroups(ExcelImportBatch batch, ExcelAiMappingRequest request) {
+        var mapping = sanitizeMapping(request.getMapping());
+        if (mapping.isEmpty() || request.getCategoryMode() == null) throw new BusinessException("请确认字段映射与品类方式");
+        var rows = loadRawDataRows(batch);
+        var layout = loadPhysicalLayout(batch);
+        forwardFillKeyColumns(rows, mapping, layout);
+        applyPreviewEdits(rows, request.getPreviewEdits());
+        propagateGroupFields(rows, mapping, layout);
+        var keys = computeLogicalGroupKeys(rows, mapping);
+        Set<String> modelCodes = rows.stream().map(r -> resolveRowExternalCode(r,mapping))
+            .filter(StringUtils::hasText).collect(Collectors.toSet());
+        var existing = supplierIdentityResolutionService.resolveBatch(request.getDefaultFactoryCode(),null,modelCodes);
+        var priceHeaders = resolveSelectedPriceColumns(loadPriceColumns(batch), request, true)
+            .stream().map(PriceColumnInfo::getHeader).toList();
+        Map<String,List<Map<String,String>>> groups = new LinkedHashMap<>();
+        for (int i=0; i<rows.size(); i++) {
+            if (keys.get(i) != null) groups.computeIfAbsent(keys.get(i), k -> new ArrayList<>()).add(rows.get(i));
+        }
+        var categories = safeList(dictService.listByType("category"));
+        var skipped = request.getSkipRows() == null ? Set.<Integer>of() : new HashSet<>(request.getSkipRows());
+        var selections = request.getRowCategorySelections() == null ? Map.<Integer,String>of() : request.getRowCategorySelections();
+        List<ProductEntryLedger.Input> result = new ArrayList<>();
+        for (var group : groups.values()) {
+            var numbers = group.stream().map(r -> resolveDisplayRowIndex(r,-1)).toList();
+            var included = group.stream().filter(r -> !skipped.contains(resolveDisplayRowIndex(r,-1))).toList();
+            Set<String> issues = new LinkedHashSet<>();
+            if (included.isEmpty()) issues.add("用户在清洗时排除");
+            Set<String> codes = new HashSet<>();
+            for (var row : included) {
+                int index = resolveDisplayRowIndex(row,-1);
+                String model = trim(resolveRowExternalCode(row,mapping));
+                if (StringUtils.hasText(model) && existing.containsKey(model))
+                    issues.add("第 " + index + " 行本厂型号已存在，请核对已有商品");
+                if (row.containsKey("__entryHeaderChanged__"))
+                    issues.add("第 " + index + " 行所在区段表头变化，请核对并单独映射");
+                for (String header : priceHeaders) {
+                    String issue = entryPriceIssue(row, header);
+                    if (issue != null) issues.add("第 " + index + " 行" + issue);
+                }
+                String code = resolveFinalCategoryCode(row, mapping, selections.get(index), request.getCategoryMapping(),
+                    Map.of("category", categories), request.getCategoryMode()==CategoryMode.SINGLE ? request.getCategoryHint() : null, null);
+                if (!isValidDictCode(code, categories)) issues.add("第 " + index + " 行待确认品类");
+                else codes.add(code);
+                if (!StringUtils.hasText(request.getDefaultProductLevel())
+                        && !StringUtils.hasText(getMappedCellValue(row,mapping,"productLevel")))
+                    issues.add("第 " + index + " 行缺产品等级");
+            }
+            if (codes.size()>1) issues.add("同款品类冲突");
+            result.add(new ProductEntryLedger.Input(numbers,new EntryRows(included),
+                issues.isEmpty() ? null : String.join("、",issues),included.isEmpty()));
+        }
+        return result;
+    }
+
+    // 一次确认只打开一次原件。正式写入只接受账本已经锁定的单组密文，不走旧整批循环。
+    EntryWriter openWriter(ExcelImportBatch batch, ExcelAiMappingRequest request) {
+        return new EntryWriter(batch,request);
+    }
+
+    final class EntryWriter {
+        private final ExcelImportBatch batch;
+        private final ExcelAiMappingRequest request;
+        private final Map<String,String> mapping;
+        private final EmbeddedImagesResult embedded;
+        private final PhysicalLayout layout;
+        private final Map<String,List<CategoryDict>> dicts;
+
+        EntryWriter(ExcelImportBatch batch, ExcelAiMappingRequest request) {
+            this.batch = batch;
+            this.request = request;
+            mapping = sanitizeMapping(request.getMapping());
+            byte[] bytes = readBatchFileBytes(batch);
+            if (bytes==null || !ContentHashes.sha256Hex(bytes).equals(batch.getEntryFileHash())) throw new BusinessException("原件已不可用，请恢复来源文件");
+            embedded = loadEmbeddedImages(bytes, batch.getFileName(), batch.getBatchId());
+            if (embedded.errorMessage()!=null || embedded.truncated()) throw new BusinessException("图片提取不完整，请检查原件");
+            layout = loadPhysicalLayout(bytes, batch);
+            dicts = preloadDicts();
+        }
+
+        EntryResult write(EntryRows input, Set<Integer> primaryRows, Map<Integer,com.rsdp.dto.request.EntryTaskRequest.Specification> specs) {
+            Authentication previous = SecurityContextHolder.getContext().getAuthentication();
+            dataScopeContext.clearCache();
+            try {
+                installBatchOperatorContext(batch,SecurityOperatorContext.currentUserId(),true);
+                return writeAuthorized(input,primaryRows,specs);
+            } finally {
+                clearBatchOperatorContext(previous);
+            }
+        }
+
+        private EntryResult writeAuthorized(EntryRows input, Set<Integer> primaryRows, Map<Integer,com.rsdp.dto.request.EntryTaskRequest.Specification> specs) {
+            checkEntryFactory(request.getDefaultFactoryCode());
+            var prices = resolveSelectedPriceColumns(loadPriceColumns(batch),request);
+            var cache = preloadBatchCache(input.values(),mapping,request);
+            cache.sourceBatch = batch;
+            cache.entryPrimaryRows = primaryRows;
+            for (var spec : specs.values()) {
+                if (spec.pictures()!=null) spec.pictures().forEach((hash,picture) -> {
+                    if (!"style".equals(picture.role()) && picture.targets().isEmpty()) cache.evidenceOnly.add(hash);
+                });
+            }
+            cache.entryActor = ProductEntrySource.actor(objectMapper,sysUserMapper,SecurityOperatorContext.currentUserId());
+            cache.aliasByType.putAll(safeAliases(dictAliasService.loadAliases(
+                List.of("category","size","color","material","scene","material_grade"))));
+            cache.leadTimeRules = preloadLeadTimeRules(request);
+            ProductGroup group = null;
+            List<EntryLine> lines = new ArrayList<>();
+            List<String> notes = new ArrayList<>();
+            for (var row : input.values()) {
+                int number = resolveDisplayRowIndex(row,-1);
+                cache.specification = specs.get(number);
+                cache.entryVariants.clear();
+                var prior = excelImportRowService.findByBatchAndRowNumber(batch.getBatchId(),number);
+                if (prior != null && !"preview_placeholder".equals(prior.getRowType()))
+                    throw new BusinessException("该行已执行，请核对历史入库记录");
+                var selected = prices.stream().map(PriceColumnInfo::getHeader).toList();
+                // 旧版草稿也必须通过本次报价检查。
+                for (String header : selected) {
+                    String issue = entryPriceIssue(row, header);
+                    if (issue != null) throw new BusinessException("第 " + number + " 行" + issue);
+                }
+                Long rowId = prior == null ? excelImportRowService.initRow(batch.getBatchId(),number,"product",
+                    row,null,mapping,selected) : prior.getRowId();
+                if (prior != null) excelImportRowService.recordMapping(rowId,mapping,selected);
+                String category = request.getRowCategorySelections()==null ? null : request.getRowCategorySelections().get(number);
+                RowResult result = processRowInTransaction(row,mapping,request.getCategoryHint(),prices,request,
+                    embedded.images(),dicts,number,rowId,number-1,group,layout,batch.getSheetIndex(),
+                    layout==null ? null : layout.sheetName(),batch.getCategoryHint(),batch.getBatchId(),cache,
+                    category,batch.getFileName(),computeMappingHash(mapping,request.getCategoryMapping()),null);
+                if (result.skipped() || result.rspuId()==null) throw new BusinessException("第 "+number+" 行："+result.skipReason());
+                if (!result.issues().isEmpty()) throw new BusinessException("第 "+number+" 行："+String.join("，",result.issues()));
+                if (group==null) {
+                    group = new ProductGroup();
+                    group.externalCode = result.groupKey();
+                    group.rspuId = result.rspuId();
+                }
+                if (!group.rspuId.equals(result.rspuId())) throw new BusinessException("商品归组冲突，请核对型号");
+                group.hasPrimaryImage |= result.primaryImageSaved();
+                group.storedImageHashes.addAll(result.imageHashes());
+                excelImportRowService.markSuccess(rowId,result.rspuId(),result.variantId(),result.rskuIds(),
+                    result.imageCount(),result.imageAssetIds(),null);
+                lines.add(new EntryLine(number,List.copyOf(cache.entryVariants),result.rskuIds(),cache.entryImages.getOrDefault(number,List.of()),
+                    getMappedCellValue(row,mapping,"dimensions")));
+                notes.addAll(result.reviewNotes());
+            }
+            flushUnresolvedValuesQuietly(cache);
+            return new EntryResult(group.rspuId,lines,notes.isEmpty()?null:String.join("，",notes));
+        }
+    }
+
+    Map<Integer,List<String>> entryImages(String batch) {
+        return loadRowOverrideImages(batch);
+    }
+
+    void validateEntryPrices(ExcelImportBatch batch, ExcelAiMappingRequest request) {
+        resolveSelectedPriceColumns(loadPriceColumns(batch),request);
+        if (request.isUpdateIfExists()) throw new BusinessException("请通过商品编辑确认已有款式变更");
+        if (request.isSaveAsTemplate() && !StringUtils.hasText(request.getTemplateName()))
+            throw new BusinessException("请输入映射模板名称");
+    }
+
+    void saveEntryTemplate(ExcelImportBatch batch, ExcelAiMappingRequest request) {
+        saveMappingTemplateIfRequested(batch,sanitizeMapping(request.getMapping()),request);
+    }
+
     /**
      * 批次级导入缓存（消除行循环 N+1），生命周期 = 单次 confirmImport。
      *
@@ -8553,6 +9022,19 @@ public class ExcelAiImportService {
      * 与原来「每行实时单查」的可见性语义保持一致。</p>
      */
     private static class BatchImportCache {
+        com.rsdp.dto.request.EntryTaskRequest.Specification specification;
+        final Set<String> entryVariants = new LinkedHashSet<>();
+        final Set<String> evidenceOnly = new HashSet<>();
+        final Set<String> storedEntryImages = new HashSet<>();
+        Set<Integer> entryPrimaryRows = Set.of();
+
+        void applyStructure(RspuVariantCreateRequest request) {
+            if (specification==null) return;
+            request.setVariantKind(specification.kind());
+            request.setStructureLabel(StringUtils.hasText(specification.structure()) ? specification.structure().strip() : null);
+            request.setDirectionLabel(StringUtils.hasText(specification.direction()) ? specification.direction().strip() : null);
+        }
+        final Map<Integer,List<String>> entryImages = new HashMap<>();
         private com.fasterxml.jackson.databind.node.ObjectNode entryActor;
         private ExcelImportBatch sourceBatch;
         /** external_code（trim 后）→ 未软删 RSPU；value 为 null 表示本批次已确认不存在（negative cache） */

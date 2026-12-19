@@ -12,6 +12,42 @@ import java.time.LocalDateTime;
 @Mapper
 public interface ExcelImportBatchMapper extends BaseMapper<ExcelImportBatch> {
 
+    /** 原件复用和最后一个引用释放共用同一把事务锁。 */
+    @Select("SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(#{owner} || ':' || #{hash}, 0))")
+    int lockWorkbook(@Param("owner") String owner, @Param("hash") String hash);
+
+    /** 仅复用当前操作人已存储的同内容工作簿，各预览仍独立。 */
+    @Select("""
+        SELECT storage_path FROM excel_import_batch
+        WHERE created_by=#{owner} AND entry_file_hash=#{hash} AND status='entry_draft' AND storage_path IS NOT NULL
+        ORDER BY created_at DESC LIMIT 1
+        """)
+    String workbookPath(@Param("owner") String owner, @Param("hash") String hash);
+
+    /** 仅选未保存、未保留的过期预览，不读报价内容。 */
+    @Select("""
+        SELECT batch_id, created_by, entry_file_hash FROM excel_import_batch b
+        WHERE status='entry_draft' AND NOT retention_hold AND entry_file_hash IS NOT NULL
+          AND coalesce(updated_at,created_at) < #{before}
+          AND NOT EXISTS (SELECT 1 FROM product_entry_task t WHERE t.excel_batch_id=b.batch_id)
+        ORDER BY created_at LIMIT #{limit}
+        """)
+    java.util.List<ExcelImportBatch> expiredEntryPreviews(@Param("before") LocalDateTime before, @Param("limit") int limit);
+
+    /** 原件加锁后重新检查保存、保留和编辑状态，再锁定待清理批次。 */
+    @Select("""
+        SELECT batch_id,storage_path FROM excel_import_batch b
+        WHERE batch_id=#{id} AND status='entry_draft' AND NOT retention_hold
+          AND coalesce(updated_at,created_at) < #{before}
+          AND NOT EXISTS (SELECT 1 FROM product_entry_task t WHERE t.excel_batch_id=b.batch_id)
+        FOR UPDATE
+        """)
+    ExcelImportBatch lockExpiredPreview(@Param("id") String id, @Param("before") LocalDateTime before);
+
+    /** 检查物理对象是否仍有其它预览或保存任务引用。 */
+    @Select("SELECT EXISTS(SELECT 1 FROM excel_import_batch WHERE storage_path=#{path})")
+    boolean workbookReferenced(@Param("path") String path);
+
     /**
      * 原子抢占批次导入权：仅当批次仍处于 pending / done / failed 时置为 importing。
      *
@@ -146,4 +182,12 @@ public interface ExcelImportBatchMapper extends BaseMapper<ExcelImportBatch> {
     int confirmRevision(@Param("batchId") String batchId,
                         @Param("revision") long revision,
                         @Param("operator") String operator);
+
+    /** 录入任务执行中锁定素材，已成功组的图片不可从旧入口重写。 */
+    @Select("""
+        SELECT EXISTS(SELECT 1 FROM product_entry_draft WHERE task_id=#{task} AND state='done'
+            AND #{row}=ANY(source_rows)) OR EXISTS(SELECT 1 FROM product_entry_confirmation
+            WHERE task_id=#{task} AND status='running')
+        """)
+    boolean isEntryLocked(@Param("task") String task, @Param("row") int row);
 }

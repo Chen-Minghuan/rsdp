@@ -75,7 +75,7 @@ class DataRetentionCleanupServiceTest {
         properties = new DataRetentionProperties();
         cleanupService = new DataRetentionCleanupService(properties, excelImportBatchMapper,
             excelImportRowMapper, documentImportBatchMapper, imageAssetsMapper, storageService,
-            auditLogService, officeProductReviewRetention);
+            auditLogService, officeProductReviewRetention, org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class));
         // 默认无候选批次；个别测试覆盖
         lenient().when(excelImportBatchMapper.selectList(any())).thenReturn(List.of());
         lenient().when(documentImportBatchMapper.selectList(any())).thenReturn(List.of());

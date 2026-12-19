@@ -58,6 +58,7 @@ public class PreviewDataRow {
          * 图片唯一键，格式 sheetIndex,physicalRowIndex,colIndex,imageIndex。
          */
         private String imageKey;
+        private String contentHash;
 
         /**
          * 图片所在原始表头列。

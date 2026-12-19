@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Excel 录入集成回归。只在成功取得本机测试端口后运行，测试文件由 POI 在内存构造。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+container=$(docker run --rm -d -p 127.0.0.1:55489:5432 \
+  -e POSTGRES_USER=rsdp -e POSTGRES_PASSWORD=rsdp -e POSTGRES_DB=entry_test pgvector/pgvector:pg16)
+trap 'docker stop "$container" >/dev/null' EXIT
+
+for attempt in {1..30}; do
+  if docker exec "$container" pg_isready -h 127.0.0.1 -U rsdp -d entry_test >/dev/null; then
+    break
+  fi
+  sleep 1
+done
+cat database/schema/*.sql | docker exec -i -e PGPASSWORD=rsdp "$container" psql -h 127.0.0.1 -U rsdp -d entry_test -v ON_ERROR_STOP=1 -q
+
+cd server
+mvn -Dentry.isolated=true -Dtest=ProductEntryLedgerTest,EntryFactoryMatcherTest,ProductEntryTaskControllerTest,EntryExcelIT test

@@ -18,6 +18,7 @@ public class ExcelImportBatch {
     @TableId
     private String batchId;
 
+    private String entryFileHash;
     private String fileName;
     private String storagePath;
     private String status;

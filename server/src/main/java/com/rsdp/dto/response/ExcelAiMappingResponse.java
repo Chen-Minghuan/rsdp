@@ -17,6 +17,13 @@ public class ExcelAiMappingResponse {
      * 导入批次号。
      */
     private String batchId;
+    private boolean entryTask;
+    private boolean reusableWorkbook;
+    private int sectionIndex;
+    private List<Section> sections;
+    /** 工作表区段的真实表头和末行，均为 Excel 物理行号。 */
+    public record Section(int headerRow, int lastRow, int sourceRows) {}
+    private String suggestedFactoryCode;
 
     /**
      * 原始表头列表（按列顺序）。

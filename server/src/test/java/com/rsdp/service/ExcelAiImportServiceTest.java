@@ -5191,8 +5191,8 @@ class ExcelAiImportServiceTest {
         }
         assertEquals(500, batchCaptor.getValue().getTotalRows(), "500 行数据应全部允许导入");
 
-        // 501 数据行：超过上限
-        byte[] tooManyBytes = createExcelWithDoubleHeaderAndRows(501);
+        // 3001 数据行：超过上限
+        byte[] tooManyBytes = createExcelWithDoubleHeaderAndRows(3001);
         MockMultipartFile tooManyFile = new MockMultipartFile("test.xlsx", "test.xlsx",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", tooManyBytes);
         BusinessException e = assertThrows(BusinessException.class,

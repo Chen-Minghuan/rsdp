@@ -66,6 +66,7 @@ public class DataRetentionCleanupService {
     private final StorageService storageService;
     private final AuditLogService auditLogService;
     private final OfficeProductReviewRetentionService officeProductReviewRetention;
+    private final org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     /**
      * 定时清理过期导入数据和 Office 商品审核单（默认每小时执行一次，启动 2 分钟后首次执行）。
@@ -79,6 +80,7 @@ public class DataRetentionCleanupService {
         try {
             LocalDateTime now = LocalDateTime.now();
             cleanPendingExcelBatches(now);
+            cleanEntryPreviews(now);
             cleanCompletedExcelBatchFiles(now);
             cleanPendingDocumentBatches(now);
             cleanCompletedDocumentBatchFiles(now);
@@ -127,6 +129,33 @@ public class DataRetentionCleanupService {
         }
         log.info("清理超时 pending Excel 导入批次 {} 个（候选 {} 个，阈值 {}h）",
             cleaned, batches.size(), properties.getPendingBatchMaxAgeHours());
+    }
+
+    // 独立事务逐个释放，提交后才触碰文件。重新上传无引用的工作簿将生成全新的对象键。
+    void cleanEntryPreviews(LocalDateTime now) {
+        var cutoff = now.minusHours(properties.getPendingBatchMaxAgeHours());
+        var candidates = excelImportBatchMapper.expiredEntryPreviews(cutoff, properties.getBatchSize());
+        for (var candidate : candidates) {
+            String id = candidate.getBatchId();
+            try {
+                var removed = new org.springframework.transaction.support.TransactionTemplate(transactionManager).execute(tx -> {
+                    excelImportBatchMapper.lockWorkbook(candidate.getCreatedBy(), candidate.getEntryFileHash());
+                    var batch = excelImportBatchMapper.lockExpiredPreview(id, cutoff);
+                    if (batch == null) return null;
+                    excelImportRowMapper.deleteByBatchId(id);
+                    if (excelImportBatchMapper.deleteById(id) != 1) throw new IllegalStateException("预览已变化");
+                    auditLogService.logDelete("excel_import_batch", id, batch, OPERATOR);
+                    if (excelImportBatchMapper.workbookReferenced(batch.getStoragePath())) batch.setStoragePath(null);
+                    return batch;
+                });
+                if (removed == null) continue;
+                deleteStorageFileQuietly(removed.getStoragePath(), id);
+                deletePreviewUploadsQuietly(id);
+                deletePreviewCacheQuietly(id);
+            } catch (Exception ex) {
+                log.warn("清理未保存的商品录入预览失败，batchId={}", id, ex);
+            }
+        }
     }
 
     /**

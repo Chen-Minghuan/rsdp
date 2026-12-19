@@ -138,7 +138,7 @@ public final class ExcelHeaderNormalizer {
         }
         String h = header.toLowerCase();
         return h.contains("价格") || h.contains("price")
-            || h.contains("出厂价") || h.contains("单价");
+            || h.contains("售价") || h.contains("出厂价") || h.contains("单价");
     }
 
     /**
@@ -216,6 +216,11 @@ public final class ExcelHeaderNormalizer {
         if (row == null || row.isEmpty()) {
             return false;
         }
+        // 报价档位含数字，须同时有明确的副表头证据，避免把第一行商品当成标题。
+        List<String> labels = row.values().stream().filter(StringUtils::hasText).map(String::trim).toList();
+        if (labels.stream().filter(v -> v.matches("[0-9]+元(?:布艺?|皮|面料)")).count() >= 2
+            && labels.stream().anyMatch(v -> v.equals("平面图") || v.equals("原版图片色"))
+            && labels.stream().noneMatch(v -> v.matches("[0-9]+"))) return true;
         int nonEmptyCount = 0;
         boolean hasHeaderKeyword = false;
         for (String value : row.values()) {
