@@ -930,6 +930,30 @@ DELETE /api/v1/products/{rspuId}/factories/{mappingId}
        # 删除 RSPU-工厂关联（已实现）
 ```
 
+### 商品录入任务（2026-12-19，Excel）
+
+前缀 `/api/v1/products/entry-tasks`，统一返回 `Result`。要求 `product:import` 权限，仅本人能访问，并校验工厂范围和有效状态。新来源状态为 `entry_draft`，旧整批确认接口不能执行该来源。原在途批次保留原接口。
+
+| 方法和相对路径 | 输入与结果 |
+| --- | --- |
+| POST `/excel` | multipart 的 `file`、从 0 开始的 `sheetIndex` 和 `sectionIndex`（默认 0）。返回的 sections 包含分组的 headerRow、lastRow 与 sourceRows，计数含表头。相同表头可合并非连续行，实际来源以物理行号为准。每个映射组独立保存，使用同一文件工厂。返回 `ExcelAiMappingResponse`，含 `entryTask=true`、批次、预览版本、列建议、工作表和 `suggestedFactoryCode`。未匹配时人工选择工厂。无模型和正式商品写入 |
+| POST `/excel/{batchId}/sections` | 传查询参数 `sheetIndex` 和 `sectionIndex`（默认 0）。首个响应含 `reusableWorkbook=true` 时，可凭本人有权访问的批次切换，返回新的独立预览。服务端核对原件哈希和工厂，无需重复上传 |
+| GET 根路径 | 录入记录，含任务 id、文件名、sheet（从 0 开始）、first_row（原表首条商品行）、工厂、总组数、成功数和剩余数 |
+| POST `/drafts` | `{revision,settings,specifications}`。首次 revision 为 0，其后使用任务最新 revision。settings 沿用 ExcelAiMappingRequest，含 batchId、expectedRevision（Excel 预览版本）、defaultFactoryCode、映射、清洗修订和价格用途。禁止 updateIfExists。首次保存绑定整份文件，所有工作表共享工厂 |
+| GET `/{id}` | 返回任务版本、价格列、表单、商品组及执行中的 active 凭据。商品组返回独立 UUID、原表行号、状态、提示、已写入的款式 ID 和尝试次数 |
+| POST `/{id}/preview` | `{revision,ids}` 只允许本任务 ready 和 failed 组，不接受空集、重复、成功、阻断及排除项。返回 token、商品数、行数和工厂，20 分钟内有效。修改草稿或来源后需重新预检 |
+| POST `/{id}/confirm` | `{token,requestId}` 均为 UUID。仅执行预检清单，每组独立事务。同步返回累计任务结果，断线后查任务，重试沿用原凭据和请求 ID。失败组修正后用新清单预检 |
+
+**报价校验**　仅对本次选用的出厂价列检查公式和金额。留空不建报价。非空值须为单个正数，最多两位小数，允许规范千分位和人民币标记。条件、区间、多价、负数和公式会阻断该商品组，核价后再保存。执行时复查存量草稿。
+
+**尺寸单位**　`specifications[row].unit` 可填 mm、cm 或 m，使用与原文一致的单位。写入变体 dimensions 时，含小数的米和厘米按原始数值换算成整毫米，保留来源原文。单位冲突或无法精确表示整毫米时拒绝该组并提示核对。
+
+`specifications` 按 Excel 物理行号（从 1 开始）保存 structure、direction、unit、imageRole、shareWith 和 primary。共图目标必须是同款本次参与的规格行，场景图和尺寸图不能选作主图。商品详情返回 imageBindings，角色为 style、variant、module、bundle、scene、dimension 或 factory。历史图片仍可从原字段读取。
+
+**规格与组合**　`specifications[row].kind` 为 single、module 或 bundle，未提供时使用 single。模块和整套需写明 structure。整套可选 `components: [{row, quantity}]`，按顺序引用本组本次提交的模块行，每行限一条有效供应。重复组件通过数量 1–999 表达。前端和预检拒绝跨组、已排除、重复及非模块行，写库事务核对真实供应工厂、规格、状态及报价。整套独立报价优先，未报价时按明细保存预设，不合成新价格。商品详情的 `bundleParts` 按工厂权限过滤，返回 variantId、factoryCode、pricingMode、moduleVariantId 和 quantity。
+
+**按图指定**　预览行图接口返回 contentHash。每款中，同一哈希只指定一次 `specifications[row].pictures[contentHash] = {role,targets,primary}`，targets 为本组本次参与的原表行号数组。单图设置覆盖行默认值。style 为款式图，其他用途的空目标只留在原件与草稿。尺寸图与场景图不作主图。变更图片后应重新核对，旧哈希未命中会回滚该款。按行展开多个变体时，各变体保留该行证据和适用图片。
+
 ### Excel 导入行记录
 
 ```
