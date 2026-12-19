@@ -292,14 +292,20 @@ CREATE INDEX IF NOT EXISTS idx_variant_size ON rspu_variant(size_code);
 
 -- 变体属性组合唯一约束（防并发导入产生重复变体；NULL 归一为空串；仅约束未软删除记录）
 -- V19 起改为"码或原文"语义：COALESCE(code, text, '')，有码按码、无码按工厂原文判重
-CREATE UNIQUE INDEX IF NOT EXISTS uk_variant_attrs
-    ON rspu_variant (
-        rspu_id,
-        COALESCE(size_code, size_text, ''),
-        COALESCE(color_code, color_text, ''),
-        COALESCE(material_code, material_text, '')
-    )
-    WHERE deleted_at IS NULL;
+ALTER TABLE rspu_variant ADD COLUMN IF NOT EXISTS plan_evidence jsonb;
+ALTER TABLE rspu_variant ADD COLUMN IF NOT EXISTS plan_preset_override jsonb;
+
+-- 既有变体均为普通单件，保持原三维判重。明确结构差异后才区分模块与整套。
+ALTER TABLE rspu_variant ADD COLUMN IF NOT EXISTS variant_kind varchar(12) NOT NULL DEFAULT 'single'
+    CHECK (variant_kind IN ('single','module','bundle'));
+ALTER TABLE rspu_variant ADD COLUMN IF NOT EXISTS structure_label varchar(96);
+ALTER TABLE rspu_variant ADD COLUMN IF NOT EXISTS direction_label varchar(48);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_variant_attrs_structured ON rspu_variant (
+    rspu_id, COALESCE(size_code,size_text,''), COALESCE(color_code,color_text,''),
+    COALESCE(material_code,material_text,''), variant_kind, COALESCE(structure_label,''), COALESCE(direction_label,'')
+) WHERE deleted_at IS NULL;
+DROP INDEX IF EXISTS uk_variant_attrs;
+
 -- RSKU 索引
 CREATE INDEX IF NOT EXISTS idx_rsku_rspu ON rsku_supply(rspu_id);
 CREATE INDEX IF NOT EXISTS idx_rsku_variant ON rsku_supply(variant_id);

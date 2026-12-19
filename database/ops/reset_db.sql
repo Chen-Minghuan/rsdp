@@ -11,6 +11,7 @@ BEGIN
 END $$;
 
 -- =================== 1. 清理旧表 ===================
+DROP TABLE IF EXISTS supply_bundle_item, supply_bundle, entry_file_factory, product_image_binding, image_occurrence, product_entry_outcome, product_entry_confirmation, product_entry_draft, product_entry_task CASCADE;
 DROP TABLE IF EXISTS office_product_review_image CASCADE;
 DROP TABLE IF EXISTS office_product_review_item CASCADE;
 DROP TABLE IF EXISTS office_product_review_source CASCADE;
@@ -1063,6 +1064,7 @@ CREATE INDEX IF NOT EXISTS idx_document_import_batch_status ON document_import_b
 CREATE INDEX IF NOT EXISTS idx_document_import_batch_created_by ON document_import_batch(created_by);
 
 -- 供应商商品引用表（v3.3 设计文档 §6，Flyway V14；external_code 迁移 Phase 1 Expand）
+
 CREATE TABLE IF NOT EXISTS supplier_product_ref (
     ref_id BIGSERIAL PRIMARY KEY,
 
@@ -1495,6 +1497,89 @@ CREATE INDEX IF NOT EXISTS idx_product_type_schema_category
 -- 产品属性定义知识层：只定义语义、值类型及 RSPU/VARIANT/RSKU 归属，不保存产品属性值
 ALTER TABLE rspu_master ADD COLUMN IF NOT EXISTS product_type_code VARCHAR(64)
     REFERENCES knowledge_product_type(type_code);
+-- 统一录入。业务 ID 与来源行页分离，原文、用户修订和报价一起加密。
+CREATE TABLE IF NOT EXISTS product_entry_task (
+    task_id varchar(64) PRIMARY KEY,
+    owner_id varchar(64) NOT NULL,
+    source_kind varchar(16) NOT NULL,
+    excel_batch_id varchar(64) UNIQUE REFERENCES excel_import_batch(batch_id),
+    factory_code varchar(16) REFERENCES factory_master(factory_code),
+    revision bigint NOT NULL DEFAULT 1,
+    settings_cipher text NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_entry_owner ON product_entry_task(owner_id,updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS product_entry_draft (
+    draft_id uuid PRIMARY KEY,
+    task_id varchar(64) NOT NULL REFERENCES product_entry_task(task_id),
+    source_rows integer[] NOT NULL,
+    payload_cipher text NOT NULL,
+    state varchar(16) NOT NULL CHECK (state IN ('ready','blocked','done','failed','excluded')),
+    note text,
+    target_id varchar(64) REFERENCES rspu_master(rspu_id),
+    attempts integer NOT NULL DEFAULT 0,
+    UNIQUE(task_id,source_rows),
+    CHECK ((state='done') = (target_id IS NOT NULL))
+);
+
+CREATE TABLE IF NOT EXISTS product_entry_confirmation (
+    token uuid PRIMARY KEY,
+    task_id varchar(64) NOT NULL REFERENCES product_entry_task(task_id),
+    revision bigint NOT NULL,
+    selection uuid[] NOT NULL,
+    snapshot_cipher text NOT NULL,
+    expires_at timestamptz NOT NULL,
+    request_id uuid,
+    status varchar(16) NOT NULL DEFAULT 'preview',
+    UNIQUE(task_id, request_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_entry_active ON product_entry_confirmation(task_id) WHERE status='running';
+CREATE TABLE IF NOT EXISTS product_entry_outcome (
+    token uuid REFERENCES product_entry_confirmation(token),
+    draft_id uuid REFERENCES product_entry_draft(draft_id),
+    target_id varchar(64) REFERENCES rspu_master(rspu_id),
+    note text,
+    PRIMARY KEY(token,draft_id)
+);
+
+ALTER TABLE rspu_master ADD COLUMN IF NOT EXISTS series_id varchar(64);
+ALTER TABLE rspu_master ADD COLUMN IF NOT EXISTS default_plan_preset jsonb;
+ALTER TABLE rspu_variant ADD COLUMN IF NOT EXISTS plan_evidence jsonb;
+ALTER TABLE rspu_variant ADD COLUMN IF NOT EXISTS plan_preset_override jsonb;
+
+CREATE TABLE IF NOT EXISTS image_occurrence (
+    occurrence_id uuid PRIMARY KEY,
+    draft_id uuid NOT NULL REFERENCES product_entry_draft(draft_id),
+    image_id varchar(64) NOT NULL REFERENCES image_assets(image_id),
+    source_locator jsonb NOT NULL
+);
+CREATE TABLE IF NOT EXISTS product_image_binding (
+    binding_id uuid PRIMARY KEY,
+    image_id varchar(64) NOT NULL REFERENCES image_assets(image_id),
+    rspu_id varchar(64) NOT NULL REFERENCES rspu_master(rspu_id),
+    variant_id varchar(64),
+    role varchar(20) NOT NULL CHECK(role IN ('style','variant','module','bundle','scene','dimension','factory')),
+    is_primary boolean NOT NULL DEFAULT false,
+    FOREIGN KEY(rspu_id,variant_id) REFERENCES rspu_variant(rspu_id,variant_id) DEFERRABLE INITIALLY DEFERRED,
+    UNIQUE NULLS NOT DISTINCT(image_id,rspu_id,variant_id,role)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_entry_main_image ON product_image_binding(rspu_id,coalesce(variant_id,'')) WHERE is_primary;
+-- 上传时按完整工作簿确定来源，同一文件的所有工作表共用工厂。
+ALTER TABLE excel_import_batch ADD COLUMN IF NOT EXISTS entry_file_hash varchar(64);
+CREATE TABLE IF NOT EXISTS entry_file_factory (
+    file_hash varchar(64) PRIMARY KEY,
+    factory_code varchar(16) NOT NULL REFERENCES factory_master(factory_code)
+);
+-- 变体迁移时跟随款式，保留历史任务中的原 ID，不阻断历史商品彻底清理。
+ALTER TABLE product_image_binding DROP CONSTRAINT IF EXISTS product_image_binding_rspu_id_variant_id_fkey;
+ALTER TABLE product_image_binding ADD CONSTRAINT product_image_binding_rspu_id_variant_id_fkey
+    FOREIGN KEY(rspu_id,variant_id) REFERENCES rspu_variant(rspu_id,variant_id)
+    ON UPDATE CASCADE DEFERRABLE INITIALLY DEFERRED;
+ALTER TABLE product_entry_draft DROP CONSTRAINT IF EXISTS product_entry_draft_target_id_fkey;
+ALTER TABLE product_entry_outcome DROP CONSTRAINT IF EXISTS product_entry_outcome_target_id_fkey;
+
+
 
 CREATE TABLE IF NOT EXISTS knowledge_six_dim_profile (
     profile_code VARCHAR(64) NOT NULL,
@@ -1671,14 +1756,43 @@ CREATE INDEX IF NOT EXISTS idx_variant_size ON rspu_variant(size_code);
 
 -- 变体属性组合唯一约束（防并发导入产生重复变体；NULL 归一为空串；仅约束未软删除记录）
 -- V19 起改为"码或原文"语义：COALESCE(code, text, '')，有码按码、无码按工厂原文判重
-CREATE UNIQUE INDEX IF NOT EXISTS uk_variant_attrs
-    ON rspu_variant (
-        rspu_id,
-        COALESCE(size_code, size_text, ''),
-        COALESCE(color_code, color_text, ''),
-        COALESCE(material_code, material_text, '')
-    )
-    WHERE deleted_at IS NULL;
+-- 既有变体均为普通单件，保持原三维判重。明确结构差异后才区分模块与整套。
+ALTER TABLE rspu_variant ADD COLUMN IF NOT EXISTS variant_kind varchar(12) NOT NULL DEFAULT 'single'
+    CHECK (variant_kind IN ('single','module','bundle'));
+ALTER TABLE rspu_variant ADD COLUMN IF NOT EXISTS structure_label varchar(96);
+ALTER TABLE rspu_variant ADD COLUMN IF NOT EXISTS direction_label varchar(48);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_variant_attrs_structured ON rspu_variant (
+    rspu_id, COALESCE(size_code,size_text,''), COALESCE(color_code,color_text,''),
+    COALESCE(material_code,material_text,''), variant_kind, COALESCE(structure_label,''), COALESCE(direction_label,'')
+) WHERE deleted_at IS NULL;
+DROP INDEX IF EXISTS uk_variant_attrs;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_supply_factory_variant ON rsku_supply(rsku_id,factory_code,variant_id);
+CREATE TABLE IF NOT EXISTS supply_bundle (
+    bundle_id uuid PRIMARY KEY,
+    factory_code varchar(16) NOT NULL REFERENCES factory_master(factory_code),
+    variant_id varchar(64) NOT NULL REFERENCES rspu_variant(variant_id),
+    rsku_id varchar(64),
+    pricing_mode varchar(12) NOT NULL CHECK (pricing_mode IN ('whole','components')),
+    version integer NOT NULL DEFAULT 1,
+    UNIQUE (bundle_id,factory_code),
+    UNIQUE NULLS NOT DISTINCT (variant_id,factory_code,rsku_id),
+    FOREIGN KEY (rsku_id,factory_code,variant_id) REFERENCES rsku_supply(rsku_id,factory_code,variant_id),
+    CHECK ((pricing_mode='whole') = (rsku_id IS NOT NULL))
+);
+CREATE TABLE IF NOT EXISTS supply_bundle_item (
+    bundle_id uuid NOT NULL,
+    factory_code varchar(16) NOT NULL,
+    position integer NOT NULL CHECK (position>=1),
+    variant_id varchar(64) NOT NULL,
+    rsku_id varchar(64) NOT NULL,
+    quantity integer NOT NULL CHECK (quantity BETWEEN 1 AND 999),
+    PRIMARY KEY (bundle_id,position),
+    UNIQUE (bundle_id,rsku_id),
+    FOREIGN KEY (bundle_id,factory_code) REFERENCES supply_bundle(bundle_id,factory_code) ON DELETE CASCADE,
+    FOREIGN KEY (rsku_id,factory_code,variant_id) REFERENCES rsku_supply(rsku_id,factory_code,variant_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_rspu_six_dim_gin ON rspu_master USING GIN (six_dim_tags jsonb_path_ops);
 CREATE INDEX IF NOT EXISTS idx_rspu_material_tags_gin ON rspu_master USING GIN (material_tags jsonb_path_ops);
 -- 座位数筛选（公开端 seatCount 查询）用表达式索引；原 dimensions 全列 GIN 已于 V15 移除
