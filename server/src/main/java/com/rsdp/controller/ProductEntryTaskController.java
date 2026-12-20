@@ -48,6 +48,37 @@ public class ProductEntryTaskController {
         return Result.ok(service.suggestions(id));
     }
 
+    /** 本批次最新图片任务进度。 */
+    @GetMapping("/{id}/analysis")
+    public Result<List<Map<String,Object>>> analysis(@PathVariable String id) {
+        return Result.ok(service.analysis(id));
+    }
+
+    /** 只提交已勾选商品当前主图的缺失任务。 */
+    @PostMapping("/{id}/analysis/missing")
+    @PreAuthorize("hasAuthority('product:import') and hasAuthority('product:update')")
+    public Result<ProductEntryService.MediaResult> fillMissing(@PathVariable String id,
+            @RequestBody ProductEntryService.MissingMedia request) {
+        return Result.ok(service.fillMissing(id,request));
+    }
+
+    /** 确认指定任务中的可靠建议，已有标注不覆盖。 */
+    @PostMapping("/{id}/analysis/adopt")
+    @PreAuthorize("hasAuthority('product:import') and hasAuthority('product:update')")
+    public Result<ProductEntryService.MediaResult> adoptAnalysis(@PathVariable String id,
+            @RequestBody List<ProductEntryService.Adoption> selected) {
+        return Result.ok(service.adoptAnalysis(id,selected));
+    }
+
+    /** 仅重试相同封面上未成功的步骤。 */
+    @PostMapping("/{id}/analysis/{draft}/retry")
+    @PreAuthorize("hasAuthority('product:import') and hasAuthority('product:update')")
+    public Result<Boolean> retryAnalysis(@PathVariable String id,@PathVariable java.util.UUID draft,
+                                         @RequestParam String previous) {
+        service.retryAnalysis(id,draft,previous);
+        return Result.ok(true);
+    }
+
     /** 查询本任务仍在等待核实的原始厂号。 */
     @GetMapping("/{id}/reviews")
     public Result<List<Map<String,Object>>> reviews(@PathVariable String id) {

@@ -33,11 +33,17 @@ export function reviewTags(source: unknown): Record<string, string[]> {
   }))
 }
 
-export function reviewDraft(master: ReviewFields) {
+export function reviewDraft(master: ReviewFields, recommendation?: Record<string, unknown>) {
+  const tags = reviewTags(master.sixDimTags)
+  const suggestions = reviewTags(recommendation?.sixDimSuggestions)
+  for (const key of SIX_DIM_KEYS) {
+    if (!tags[key].length) tags[key] = suggestions[key]
+  }
+  const type = recommendation?.suggestedType
   return {
     productName: master.productName ?? '',
-    productTypeCode: master.productTypeCode ?? '',
-    tags: reviewTags(master.sixDimTags)
+    productTypeCode: master.productTypeCode || (typeof type === 'string' ? type : ''),
+    tags
   }
 }
 

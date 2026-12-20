@@ -14,7 +14,7 @@ import type { TaskItem } from '@/types/task'
 import type { RspuVariant } from '@/types/variant'
 import SixDimFields from './SixDimFields.vue'
 
-const props = defineProps<{ task: TaskItem; categories: DictItem[] }>()
+const props = defineProps<{ task: TaskItem; categories: DictItem[]; prefill?: boolean; fillStyle?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const user = useUserStore()
 const message = useMessage()
@@ -35,11 +35,22 @@ const sizes = computed(() => reviewSizes(variants.value, image.value?.variantId,
 const comparison = computed(() => reviewTags(props.task.result?.sixDimSuggestions ?? props.task.result?.sixDimTags))
 const certainty = computed(() => reviewCertainty(props.task.result))
 const comparisonLabel = computed(() => props.task.result?.sixDimSuggestions ? 'AI 建议' : '任务记录')
-const canAdopt = computed(() => !!props.task.result?.sixDimSuggestions && !!image.value
+const sameRevision = computed(() => props.task.result?.imageRevision == null ||
+  props.task.result.imageRevision === image.value?.contentRevision)
+const canAdopt = computed(() => !!props.task.result?.sixDimSuggestions && !!image.value && sameRevision.value
   && props.task.imageIds?.[0] === image.value.imageId && props.task.result.categoryCode === master.value?.categoryCode)
+const suggestedType = computed(() => typeof props.task.result?.suggestedType === 'string' ? props.task.result.suggestedType : '')
+const suggestedStyle = computed(() => typeof props.task.result?.suggestedStyle === 'string' ? props.task.result.suggestedStyle : '')
+let initialPatch: string | undefined
+const acceptStyle = ref(false)
 const writable = computed(() => user.hasPermission(PERMISSIONS.PRODUCT_UPDATE) && (user.isPlatformStaff
   || (user.hasRole(ROLES.FACTORY_ADMIN) && hasVerifiedFactoryOwner(master.value, user.userInfo?.factoryCodes ?? []))))
-const changes = computed(() => master.value && draft.value ? reviewChanges(master.value, draft.value) : null)
+const changes = computed(() => {
+  if (!master.value || !draft.value) return null
+  const patch = reviewChanges(master.value, draft.value)
+  if (!acceptStyle.value || !canAdopt.value || !suggestedStyle.value) return patch
+  return { ...patch, expectedUpdatedAt: master.value.updatedAt, styleCodes: [suggestedStyle.value] }
+})
 const warnings = computed(() => {
   const notes = [...sizes.value.warnings]
   const warning = props.task.result?.sixDimWarning
@@ -48,7 +59,7 @@ const warnings = computed(() => {
   if (props.task.result?.categoryCode && props.task.result.categoryCode !== master.value?.categoryCode) {
     notes.push('识别时的一级品类与当前主档不同，请以实际商品为准。')
   }
-  if (props.task.imageIds?.[0] && image.value?.imageId !== props.task.imageIds[0]) {
+  if (!sameRevision.value || (props.task.imageIds?.[0] && image.value?.imageId !== props.task.imageIds[0])) {
     notes.push('当前主图与识别任务的图片不同，请谨慎参考旧建议。')
   }
   return notes
@@ -66,7 +77,14 @@ async function load() {
     if (signal.aborted) return
     detail.value = product
     variants.value = rows
-    draft.value = reviewDraft(product.rspu)
+    acceptStyle.value = false
+    const original = product.rspu
+    const canPrefill = props.prefill && canAdopt.value && writable.value && !original.productTypeCode
+      && !Object.values(reviewTags(original.sixDimTags)).some(values => values.length)
+    draft.value = reviewDraft(original, canPrefill ? props.task.result : undefined)
+    acceptStyle.value = !!(canPrefill && props.fillStyle && suggestedStyle.value
+      && ['', '待识别', 'TBD'].includes(original.positioningLabel?.trim() ?? ''))
+    initialPatch = JSON.stringify(changes.value)
   } catch (e) {
     error.value = e instanceof Error ? e.message : '读取商品资料失败'
   } finally {
@@ -77,7 +95,7 @@ onMounted(load)
 
 function discardThen(action: () => void) {
   if (saving.value) return
-  if (!changes.value) return action()
+  if (!changes.value || initialPatch === JSON.stringify(changes.value)) return action()
   dialog.warning({
     title: '放弃未保存的修改？',
     content: '当前修改尚未写入商品。',
@@ -144,6 +162,24 @@ async function save() {
             v-model:value="draft.productName" :input-props="{ id: 'review-name' }"
             :maxlength="256" :disabled="!writable || saving || loading" placeholder="请填写商品名称"
           />
+          <n-space v-if="task.result?.imageRevision" vertical style="margin-top: 12px">
+            <span v-if="task.result.style">风格建议 · {{ task.result.style }}</span>
+            <n-checkbox
+              v-if="canAdopt && suggestedStyle && writable && (!prefill || fillStyle) && ['TBD', '待识别', ''].includes(master.positioningLabel || '')"
+              v-model:checked="acceptStyle" :disabled="saving"
+            >
+              采用建议风格
+            </n-checkbox>
+            <n-space v-if="suggestedType" align="center">
+              <span>二级类型建议 · {{ task.result.suggestedTypeName || suggestedType }}</span>
+              <n-button
+                v-if="canAdopt && writable && !draft.productTypeCode" text type="primary"
+                :disabled="saving" @click="draft.productTypeCode = suggestedType"
+              >
+                采用类型
+              </n-button>
+            </n-space>
+          </n-space>
           <h3>二级类型与六维特征</h3>
           <p v-if="Object.keys(certainty).length" class="note">请优先核对推测项。标记只说明本次 AI 建议的依据，修改后需保存。</p>
           <p v-else class="note">选框显示当前主档，下方为{{ comparisonLabel }}。本次任务未记录逐维判断。</p>

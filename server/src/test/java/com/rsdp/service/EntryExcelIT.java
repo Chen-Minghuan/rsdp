@@ -321,6 +321,204 @@ class EntryExcelIT {
     }
 
     @Test
+    void supplementIsExplicitVersionedAndDoesNotReplaceTheCover() throws Exception {
+        imageEntry(false,false);
+    }
+
+    @Test
+    void confirmedCoverGeneratesReviewAndRetriesOnlyMissingVector() throws Exception {
+        imageEntry(true,false);
+    }
+
+    private Map<String,Object> awaitMedia(String batch) throws Exception {
+        for(int i=0;i<200;i++) {
+            var jobs=service.analysis(batch);
+            if (!jobs.isEmpty() && !List.of("pending","processing").contains(jobs.getFirst().get("status")))
+                return jobs.getFirst();
+            Thread.sleep(100);
+        }
+        return fail("图片任务未结束 "+service.analysis(batch));
+    }
+
+    @Test
+    void adoptionKeepsExistingStyleAndFillsMissingTags() throws Exception {
+        imageEntry(true,true);
+    }
+
+    private void imageEntry(boolean process,boolean existingStyle) throws Exception {
+        login();
+        try(var book=new XSSFWorkbook()) {
+            var sheet=book.createSheet("单品");
+            var head=sheet.createRow(0);
+            int col=0;
+            for(String h:List.of("型号","名称","尺寸","出厂价","图片")) head.createCell(col++).setCellValue(h);
+            var row=sheet.createRow(1);
+            row.createCell(0).setCellValue("PIC-"+System.nanoTime());
+            row.createCell(1).setCellValue("扶手椅");
+            row.createCell(2).setCellValue("800*700*900mm");
+            row.createCell(3).setCellValue(120);
+            var sample=new java.awt.image.BufferedImage(320,320,java.awt.image.BufferedImage.TYPE_INT_RGB);
+            var bytes=new ByteArrayOutputStream();
+            javax.imageio.ImageIO.write(sample,"png",bytes);
+            var anchor=book.getCreationHelper().createClientAnchor();
+            anchor.setCol1(4);
+            anchor.setCol2(5);
+            anchor.setRow1(1);
+            anchor.setRow2(1);
+            anchor.setDy2(140000);
+            sheet.createDrawingPatriarch().createPicture(anchor,book.addPicture(bytes.toByteArray(),XSSFWorkbook.PICTURE_TYPE_PNG));
+            var out=new ByteArrayOutputStream();
+            book.write(out);
+            var upload=service.upload(new MockMultipartFile("file","单品.xlsx","application/octet-stream",out.toByteArray()),0);
+            String id=upload.getBatchId();
+            String hash=excel.getPreviewRowImages(id,2).getFirst().getContentHash();
+            var r=new ExcelAiMappingRequest();
+            r.setBatchId(id);
+            r.setDefaultFactoryCode("T001");
+            r.setExpectedRevision(upload.getPreviewRevision());
+            r.setMapping(Map.of("型号","externalCode","名称","productName","尺寸","dimensions"));
+            r.setDefaultProductLevel("A");
+            r.setCategoryMode(CategoryMode.SINGLE);
+            r.setCategoryHint("FS");
+            r.setSelectedPriceColumns(List.of("出厂价"));
+            var spec=new EntryTaskRequest.Specification(null,null,"mm","variant",List.of(),false,"single",List.of(),
+                Map.of(hash,new EntryTaskRequest.Picture("scene",List.of(),false)));
+            if (process) {
+                models.resetAll();
+                models.stubFor(post(urlEqualTo("/embed")).willReturn(aResponse().withStatus(400)));
+                String labels=new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(Map.of(
+                    "categoryCode","FS","style","中古风","sixDimTags",Map.of("A",List.of("FS-一字型"))));
+                models.stubFor(post(urlEqualTo("/chat/completions")).willReturn(okJson(
+                    new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(Map.of(
+                        "choices",List.of(Map.of("message",Map.of("role","assistant","content",labels))))))));
+            }
+            var saved=service.save(new EntryTaskRequest(0,r,process?Map.of():Map.of(2,spec),null,true,true));
+            var draft=saved.drafts().getFirst().id();
+            var summary=service.preview(id,new EntryTaskRequest.Selection(saved.revision(),List.of(draft)));
+            var confirm=new EntryTaskRequest.Confirm(summary.token(),UUID.randomUUID());
+            assertTrue(service.analysis(id).isEmpty());
+            if (process) assertTrue(models.getAllServeEvents().isEmpty());
+            var result=service.confirm(id,confirm);
+            assertEquals("done",result.drafts().getFirst().state(),result.drafts().getFirst().note());
+            String target=result.drafts().getFirst().target();
+            if (process) {
+                service.confirm(id,confirm);
+                var job=awaitMedia(id);
+                assertEquals("partial_success",job.get("status"),job.toString());
+                assertEquals(true,job.get("visionReady"));
+                var image=job.get("imageId").toString();
+                assertEquals(image,imageAssets.selectCoverCandidates(List.of(target)).getFirst().getImageId());
+                assertEquals(true,imageAssets.selectById(image).getPrimary());
+                assertEquals(1,db.queryForObject("SELECT count(*) FROM product_image_binding WHERE image_id=? AND role='variant'",Integer.class,image));
+                assertEquals(1,db.queryForObject("SELECT count(*) FROM ai_recognition WHERE rspu_id=?",Integer.class,target));
+                assertEquals(0,db.queryForObject("SELECT count(*) FROM rspu_master WHERE rspu_id=? AND coalesce(six_dim_tags,'{}'::jsonb)<>'{}'::jsonb",Integer.class,target));
+                int calls=models.findAll(postRequestedFor(urlEqualTo("/chat/completions"))).size();
+                assertTrue(calls>0);
+                String vector=String.join(",",Collections.nCopies(1024,"0.03125"));
+                models.stubFor(post(urlEqualTo("/embed")).willReturn(okJson(
+                    "{\"output\":{\"embeddings\":[{\"embedding\":["+vector+"]}]}}")));
+                int embeddingCalls=models.findAll(postRequestedFor(urlEqualTo("/embed"))).size();
+                if (existingStyle) {
+                    // 另一路在重试前已补齐相同版本的向量。
+                    db.update("""
+                        INSERT INTO product_image_embedding(image_id,profile_id,source_revision,input_hash,embedding)
+                        SELECT image_id,?,content_revision,repeat('a',64),?::vector FROM image_assets WHERE image_id=?
+                        """,com.rsdp.service.vector.ProductVectorProfile.CURRENT,"["+vector+"]",image);
+                }
+                service.retryAnalysis(id,draft,job.get("taskId").toString());
+                var done=awaitMedia(id);
+                assertEquals("done",done.get("status"),done.toString());
+                models.verify(embeddingCalls+(existingStyle?0:1),postRequestedFor(urlEqualTo("/embed")));
+                assertEquals(true,done.get("vectorReady"));
+                assertEquals(true,done.get("visionReady"));
+                assertEquals(1,db.queryForObject("SELECT count(*) FROM product_image_embedding WHERE image_id=?",Integer.class,image));
+                assertEquals("FS-一字型",db.queryForObject("SELECT result_data#>>'{sixDimSuggestions,A,0}' FROM async_task WHERE task_id=?",String.class,done.get("taskId")));
+                models.verify(calls,postRequestedFor(urlEqualTo("/chat/completions")));
+                assertThrows(com.rsdp.exception.BusinessException.class,()->service.retryAnalysis(id,draft,job.get("taskId").toString()));
+                var fill=new ProductEntryService.MissingMedia(List.of(draft),true,true);
+                assertEquals(0,service.fillMissing(id,fill).processed());
+                assertEquals(0,service.fillMissing(id,new ProductEntryService.MissingMedia(List.of(java.util.UUID.randomUUID()),true,true)).processed());
+                assertThrows(com.rsdp.exception.BusinessException.class,()->service.fillMissing(id,
+                    new ProductEntryService.MissingMedia(List.of(draft,draft),true,true)));
+                assertEquals(0,service.adoptAnalysis(id,List.of(new ProductEntryService.Adoption(draft,
+                    done.get("taskId").toString()))).processed());
+                // 仅补视觉时，即使新任务没有写入向量字段，也显示同版现有向量。
+                db.update("UPDATE async_task SET result_data=result_data-'vectorReady' WHERE task_id=?",done.get("taskId"));
+                assertEquals(true,service.analysis(id).getFirst().get("vectorReady"));
+                db.update("DELETE FROM product_image_embedding WHERE image_id=?",image);
+                assertEquals(false,service.analysis(id).getFirst().get("vectorReady"));
+                assertEquals(1,service.fillMissing(id,fill).processed());
+                var filled=awaitMedia(id);
+                assertEquals(true,filled.get("visionReady"));
+                assertEquals(true,filled.get("vectorReady"));
+                models.verify(calls,postRequestedFor(urlEqualTo("/chat/completions")));
+                db.update("UPDATE rspu_master SET category_code='DT',positioning_label='待识别' WHERE rspu_id=?",target);
+                db.update("""
+                    UPDATE async_task SET result_data=result_data || '{"categoryCode":"DT","suggestedType":"ROUND_DINING_TABLE",
+                        "suggestedStyle":"IL","sixDimCertainty":{"A":"clear","B":"clear","C":"clear","D":"clear","E":"clear","F":"clear"},
+                        "sixDimSuggestions":{"A":["DT-圆桌"],"B":["DT-厚台面"],"C":["DT-圆角边"],"D":["DT-粗柱腿"],
+                            "E":["material:ST"],"F":["DT-固定式"]}}'::jsonb WHERE task_id=?
+                    """,filled.get("taskId"));
+                var choice=List.of(new ProductEntryService.Adoption(draft,filled.get("taskId").toString()));
+                assertEquals(0,service.adoptAnalysis(id,List.of(new ProductEntryService.Adoption(draft,"old"))).processed());
+                assertEquals(true,service.analysis(id).getFirst().get("canAdopt"),service.analysis(id).toString());
+                db.update("UPDATE async_task SET result_data=jsonb_set(result_data,'{sixDimCertainty,D}',to_jsonb('unknown'::text)) WHERE task_id=?",filled.get("taskId"));
+                assertEquals(0,service.adoptAnalysis(id,choice).processed());
+                db.update("UPDATE async_task SET result_data=jsonb_set(result_data,'{sixDimCertainty,D}',to_jsonb('inferred'::text)) WHERE task_id=?",filled.get("taskId"));
+                var recommended=service.analysis(id).getFirst();
+                assertEquals(true,recommended.get("canAdopt"));
+                assertEquals(List.of("D"),recommended.get("inferredDimensions"));
+                db.update("UPDATE async_task SET result_data=result_data || jsonb_build_object('sixDimWarning','结构冲突') WHERE task_id=?",filled.get("taskId"));
+                assertEquals(0,service.adoptAnalysis(id,choice).processed());
+                db.update("UPDATE async_task SET result_data=result_data-'sixDimWarning' WHERE task_id=?",filled.get("taskId"));
+                db.update("UPDATE image_assets SET content_revision=content_revision+1 WHERE image_id=?",image);
+                assertEquals(0,service.adoptAnalysis(id,choice).processed());
+                assertEquals(false,service.analysis(id).getFirst().get("vectorReady"));
+                db.update("UPDATE image_assets SET content_revision=content_revision-1 WHERE image_id=?",image);
+                db.update("""
+                    UPDATE rspu_master SET manual_override_fields=coalesce(manual_override_fields,'{}'::jsonb)
+                      || '{"/sixDimTags":{"active":true}}'::jsonb WHERE rspu_id=?
+                    """,target);
+                assertEquals(0,service.adoptAnalysis(id,choice).processed());
+                assertEquals("已人工修订",service.analysis(id).getFirst().get("reviewReason"));
+                db.update("UPDATE rspu_master SET manual_override_fields=manual_override_fields-'/sixDimTags' WHERE rspu_id=?",target);
+                if (existingStyle) {
+                    db.update("""
+                        UPDATE rspu_master SET positioning_label='MC',manual_override_fields=manual_override_fields
+                          || '{"/positioningLabel":{"active":true}}'::jsonb WHERE rspu_id=?
+                        """,target);
+                }
+                assertEquals(!existingStyle,service.analysis(id).getFirst().get("fillStyle"));
+                var other=java.util.UUID.randomUUID();
+                var approved=service.adoptAnalysis(id,List.of(choice.getFirst(),new ProductEntryService.Adoption(other,"outside")));
+                assertEquals(1,approved.processed());
+                assertEquals(List.of(other),approved.skipped());
+                if (existingStyle) {
+                    assertEquals("MC",db.queryForObject("SELECT positioning_label FROM rspu_master WHERE rspu_id=?",String.class,target));
+                    assertEquals(0,db.queryForObject("SELECT count(*) FROM rspu_style WHERE rspu_id=?",Integer.class,target));
+                }
+                assertEquals("DT-粗柱腿",db.queryForObject("SELECT six_dim_tags#>>'{D,0}' FROM rspu_master WHERE rspu_id=?",String.class,target));
+                assertEquals("DT-圆桌",db.queryForObject("SELECT six_dim_tags#>>'{A,0}' FROM rspu_master WHERE rspu_id=?",String.class,target));
+                assertEquals(0,service.adoptAnalysis(id,choice).processed());
+                assertEquals(1,service.get(id).drafts().getFirst().attempts());
+                return;
+            }
+            assertTrue(service.analysis(id).isEmpty());
+            assertTrue(service.inventory(id,draft,2).isEmpty());
+            assertThrows(com.rsdp.exception.BusinessException.class,()->service.inventory(id,draft,3));
+            assertThrows(com.rsdp.exception.BusinessException.class,()->service.supplement(id,
+                new ProductEntryService.Supplement(draft,2,"wrong","scene",List.of())));
+            var approval=new ProductEntryService.Supplement(draft,2,hash,"scene",List.of());
+            var asset=service.supplement(id,approval);
+            assertEquals(List.of(hash),service.inventory(id,draft,2));
+            assertTrue(imageAssets.selectCoverCandidates(List.of(target)).isEmpty());
+            assertFalse(db.queryForObject("SELECT is_primary FROM image_assets WHERE image_id=?",Boolean.class,asset));
+            assertThrows(com.rsdp.exception.BusinessException.class,()->service.supplement(id,approval));
+            assertEquals(1,service.get(id).drafts().getFirst().attempts());
+        } finally { SecurityContextHolder.clearContext(); }
+    }
+
+    @Test
     void referenceNeedsConfirmedIndependentProductAndNeverWritesItTwice() throws Exception {
         login();
         String code="LINK-"+System.nanoTime();
@@ -780,6 +978,7 @@ class EntryExcelIT {
                 assertEquals(i==0?1:3,db.queryForObject(sql,Integer.class,id));
             }
             var sharedTarget=task.drafts().get(1).target();
+            assertTrue(service.analysis(id).isEmpty());
             service.delete(id,task.revision());
             assertTrue(service.list().stream().noneMatch(row->id.equals(row.get("id"))));
             assertEquals(1,db.queryForObject("SELECT count(*) FROM image_assets WHERE is_primary AND rspu_id=?",Integer.class,sharedTarget));

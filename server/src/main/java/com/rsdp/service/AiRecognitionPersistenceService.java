@@ -118,6 +118,21 @@ public class AiRecognitionPersistenceService {
         return productName;
     }
 
+    /** 统一录入只留识别证据，正式标签及品类由操作人核对后通过商品编辑保存。 */
+    @Transactional
+    public void saveSuggestion(String taskId, String rspuId, String imageId, long revision,
+                               String model, AiLabels labels, int processingTime) {
+        var product=rspuMapper.selectForUpdate(rspuId);
+        var image=imageAssetsMapper.selectById(imageId);
+        if (product==null || image==null || !rspuId.equals(image.getRspuId())
+                || !Boolean.TRUE.equals(image.getPrimary()) || image.getContentRevision()!=revision)
+            throw new IllegalStateException("商品主图已变化");
+        insertRecognitionRecord(taskId,rspuId,imageId,com.rsdp.util.IdGenerator.recognitionId(),
+            model,labels,processingTime,"success",null);
+        imageAssetsMapper.update(null,new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<ImageAssets>()
+            .eq("image_id",imageId).eq("content_revision",revision).set("ai_processed",true));
+    }
+
     // 仅供录入页对照。重新识别时主档可能已被人工保护，不得把主档值冒充模型建议。
     SixDimSelectionService.Prediction reviewSuggestions(RspuMaster product, AiLabels labels) {
         return sixDimSelectionService.predict(product, labels);

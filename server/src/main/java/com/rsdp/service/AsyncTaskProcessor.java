@@ -145,23 +145,6 @@ public class AsyncTaskProcessor {
         RspuMaster rspu = rspuMapper.selectById(rspuId);
         String categoryCode = rspu != null ? rspu.getCategoryCode() : null;
 
-        byte[] imageBytes;
-        try (InputStream imageStream = storageService.get(objectKey)) {
-            imageBytes = imageStream.readAllBytes();
-            if (imageBytes.length > maxImageSize) {
-                String msg = "图片大小超过限制：" + imageBytes.length + " 字节（最大允许 " + maxImageSize + " 字节）";
-                log.error("{}，taskId={}", msg, taskId);
-                safeSaveFailure(taskId, rspuId, imageId, recognitionId, modelName, msg, operator);
-                safeUpdateTaskStatus(taskId, "failed", 100, null, msg);
-                return;
-            }
-        } catch (Exception e) {
-            log.error("读取图片失败，taskId={}", taskId, e);
-            safeSaveFailure(taskId, rspuId, imageId, recognitionId, modelName, e.getMessage(), operator);
-            safeUpdateTaskStatus(taskId, "failed", 100, null, e.getMessage());
-            return;
-        }
-
         // 读取图片当前内容版本（向量防旧写保护：编码期间内容被更新则丢弃向量，
         // 由重建任务重新编码）；行不存在或版本为空按 1 处理
         long currentRevision = 1L;
@@ -183,6 +166,25 @@ public class AsyncTaskProcessor {
             log.warn("图片已删除仍继续识别流程，向量写入将被丢弃，imageId={}", imageId);
         }
 
+        byte[] imageBytes;
+        try (InputStream imageStream = storageService.get(objectKey)) {
+            imageBytes = "re_recognize".equals(inputSource(inputRoot))
+                ? com.rsdp.util.ImageResizer.readForAnalysis(imageStream, Math.toIntExact(maxImageSize))
+                : imageStream.readAllBytes();
+            if (imageBytes.length > maxImageSize) {
+                String msg = "图片大小超过限制：" + imageBytes.length + " 字节（最大允许 " + maxImageSize + " 字节）";
+                log.error("{}，taskId={}", msg, taskId);
+                safeSaveFailure(taskId, rspuId, imageId, recognitionId, modelName, msg, operator);
+                safeUpdateTaskStatus(taskId, "failed", 100, null, msg);
+                return;
+            }
+        } catch (Exception e) {
+            log.error("读取图片失败，taskId={}", taskId, e);
+            safeSaveFailure(taskId, rspuId, imageId, recognitionId, modelName, e.getMessage(), operator);
+            safeUpdateTaskStatus(taskId, "failed", 100, null, e.getMessage());
+            return;
+        }
+
         // 主图智能裁剪：AI 识别产品主体并替换主图，识别失败时回退原图不影响流程。
         // 命中时向量计算基于裁剪图（保证以图搜图语义一致）；
         // AI 识别走双图模式（裁剪图看形态 + 原图提取 OCR 文字），避免裁剪裁掉品名/尺寸文字。
@@ -192,11 +194,14 @@ public class AsyncTaskProcessor {
         boolean subjectCropped = false;
         // 人工确认的主图已是目标商品。分类、OCR、六维、旁路分类和向量均只读这张图。
         boolean confirmedSubject = ProductSubjectCropService.confirmedSubjectKey(imageId).equals(objectKey);
-        if (!confirmedSubject && !isDocumentImportTask(inputRoot) && !isExcelImportTask(inputRoot)) {
+        if (!confirmedSubject && !"re_recognize".equals(inputSource(inputRoot))
+                && !isDocumentImportTask(inputRoot) && !isExcelImportTask(inputRoot)) {
             Optional<byte[]> croppedImage = subjectCropService.cropAndReplacePrimary(
                 imageBytes, rspuId, null, imageId, objectKey);
             if (croppedImage.isPresent()) {
                 imageBytes = croppedImage.get();
+                // 裁剪服务成功替换一次时内容版本只增 1，不能取并发换图后的最新版本。
+                currentRevision++;
                 subjectCropped = true;
             }
         }
@@ -332,6 +337,7 @@ public class AsyncTaskProcessor {
                 resultNode.remove("sixDimCertainty");
                 resultNode.put("productName", productName);
                 resultNode.put("categoryCode", categoryCode);
+                resultNode.put("imageRevision", currentRevision);
                 RspuMaster saved = rspuMapper.selectById(rspuId);
                 if (saved != null) {
                     resultNode.put("productTypeCode", saved.getProductTypeCode());

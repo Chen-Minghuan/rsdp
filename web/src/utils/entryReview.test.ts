@@ -16,6 +16,21 @@ describe('录入核对的变更范围', () => {
     sixDimTags: { A: ['SF-一字型'], E: ['fabric:LE', 'material:WOOD'] }
   }
 
+  it('批量复核单品预填主选，兼容多选值，已有标注和备选保持不变', () => {
+    const recommendation = { suggestedType: 'SOFA', sixDimSuggestions: { A: ['SF-圆弧'], D: ['粗柱腿'], E: ['木', '石'] },
+      sixDimAlternatives: { D: ['四直腿'] } }
+    const blank = { ...master, productTypeCode: '', sixDimTags: {} }
+    const draft = reviewDraft(blank, recommendation)
+    expect(draft.productTypeCode).toBe('SOFA')
+    expect(draft.tags.E).toEqual(['木', '石'])
+    expect(draft.tags.D).toEqual(['粗柱腿'])
+    draft.tags.D.push('脚轮')
+    expect(recommendation.sixDimSuggestions.D).toEqual(['粗柱腿'])
+    const saved = reviewDraft(master, recommendation)
+    expect(saved.productTypeCode).toBe('SINGLE')
+    expect(saved.tags.A).toEqual(master.sixDimTags.A)
+  })
+
   it('只查看、调整标签顺序或撤销修改都不写入', () => {
     const draft = reviewDraft(master)
     draft.tags.E.reverse()

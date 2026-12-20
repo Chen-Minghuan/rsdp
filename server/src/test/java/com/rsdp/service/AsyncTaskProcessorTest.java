@@ -235,6 +235,31 @@ class AsyncTaskProcessorTest {
     }
 
     @Test
+    void reRecognitionPreservesOriginalKeyAndRevision() throws Exception {
+        var task = new AsyncTask();
+        task.setInputData("{\"source\":\"re_recognize\"}");
+        when(asyncTaskMapper.selectById(taskId)).thenReturn(task);
+        when(storageService.get(objectKey)).thenReturn(new ByteArrayInputStream("raw".getBytes()));
+        when(visionService.recognizeImage(any(), eq("FS"))).thenReturn(new AiLabels());
+        when(embeddingService.embedImageWithHash(any())).thenReturn(new ImageEmbedding(new float[]{0.1f}, "hash"));
+        asyncTaskProcessor.processProductEntry(taskId, rspuId, imageId, objectKey);
+        verify(subjectCropService, times(0)).cropAndReplacePrimary(any(), any(), any(), any(), any());
+        verify(productVectorStore).upsert(eq(imageId), eq(1L), eq("hash"), any());
+    }
+
+    @Test
+    void firstCropPersistsVectorAtCroppedRevision() throws Exception {
+        when(asyncTaskMapper.selectById(taskId)).thenReturn(new AsyncTask());
+        when(storageService.get(objectKey)).thenReturn(new ByteArrayInputStream("raw".getBytes()));
+        when(subjectCropService.cropAndReplacePrimary(any(), any(), any(), any(), any()))
+            .thenReturn(java.util.Optional.of("crop".getBytes()));
+        when(visionService.recognizeImage(any(), any(byte[].class), eq("FS"))).thenReturn(new AiLabels());
+        when(embeddingService.embedImageWithHash(any())).thenReturn(new ImageEmbedding(new float[]{0.1f}, "hash"));
+        asyncTaskProcessor.processProductEntry(taskId, rspuId, imageId, objectKey);
+        verify(productVectorStore).upsert(eq(imageId), eq(2L), eq("hash"), any());
+    }
+
+    @Test
     void confirmedSubjectIsNotRecroppedOnReRecognition() throws Exception {
         var task = new AsyncTask();
         task.setInputData("{\"source\":\"re_recognize\"}");

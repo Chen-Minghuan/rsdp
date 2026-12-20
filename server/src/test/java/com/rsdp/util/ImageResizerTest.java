@@ -23,6 +23,15 @@ class ImageResizerTest {
     }
 
     @Test
+    void oversizedInputUsesBoundedCopyOnly() throws IOException {
+        byte[] source = createPng(4096, 2048, BufferedImage.TYPE_INT_ARGB);
+        var copy = ImageResizer.readForAnalysis(new java.io.ByteArrayInputStream(source), 16000);
+        assertThat(copy.length).isLessThan(16000);
+        assertThat(ImageIO.read(new java.io.ByteArrayInputStream(copy)).getWidth()).isEqualTo(1024);
+        assertThat(ImageResizer.readForAnalysis(new java.io.ByteArrayInputStream(source), source.length)).isEqualTo(source);
+    }
+
+    @Test
     void resizeToJpeg_shouldScaleLongEdgeToMaxDimension() throws IOException {
         byte[] source = createPng(2048, 1024, BufferedImage.TYPE_INT_RGB);
 

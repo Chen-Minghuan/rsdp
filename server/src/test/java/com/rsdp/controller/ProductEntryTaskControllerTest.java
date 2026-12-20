@@ -42,6 +42,18 @@ class ProductEntryTaskControllerTest {
         var draft=UUID.randomUUID();
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
             "/api/v1/products/entry-tasks/B2/reviews")).andExpect(status().isOk());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+            "/api/v1/products/entry-tasks/B2/analysis")).andExpect(status().isOk());
+        verify(service).analysis("B2");
+        mvc.perform(post("/api/v1/products/entry-tasks/B2/analysis/"+draft+"/retry")
+            .param("previous","job")).andExpect(status().isOk());
+        verify(service).retryAnalysis("B2",draft,"job");
+        mvc.perform(post("/api/v1/products/entry-tasks/B2/analysis/missing").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"drafts\":[\""+draft+"\"],\"recognize\":true}")).andExpect(status().isOk());
+        verify(service).fillMissing("B2",new ProductEntryService.MissingMedia(java.util.List.of(draft),true,false));
+        mvc.perform(post("/api/v1/products/entry-tasks/B2/analysis/adopt").contentType(MediaType.APPLICATION_JSON)
+            .content("[{\"draft\":\""+draft+"\",\"taskId\":\"job\"}]")).andExpect(status().isOk());
+        verify(service).adoptAnalysis("B2",java.util.List.of(new ProductEntryService.Adoption(draft,"job")));
         verify(service).reviews("B2");
         mvc.perform(post("/api/v1/products/entry-tasks/B2/reviews").contentType(MediaType.APPLICATION_JSON)
             .content("{\"draft\":\""+draft+"\",\"original\":\"old\",\"model\":\"new\"}")).andExpect(status().isOk());

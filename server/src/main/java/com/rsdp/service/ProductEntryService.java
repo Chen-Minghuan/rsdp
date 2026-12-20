@@ -26,6 +26,9 @@ public class ProductEntryService {
     private final SupplierProductRefService productRefs;
     private final SupplierIdentityResolutionService identities;
     private final AuditLogService audit;
+    private final ProductQueryService productQuery;
+    private final org.springframework.transaction.PlatformTransactionManager transactions;
+    private final EntryMedia media;
     private final EntryRelations relations;
     private final EntryCollection collection;
     private final ProductEntryLedger ledger;
@@ -108,6 +111,75 @@ public class ProductEntryService {
         var batch=source(id,false);
         excel.checkEntryFactory(batch.getFactoryCode());
         return relations.suggest(batch);
+    }
+
+    /** 只返回当前本人任务的识别进度，详情按任务权限单独获取。 */
+    public List<Map<String,Object>> analysis(String id) {
+        source(id,false);
+        return media.jobs(id);
+    }
+
+    public record MissingMedia(List<UUID> drafts,boolean recognize,boolean vectorize) {}
+    public record Adoption(UUID draft,String taskId) {}
+    public record MediaResult(int processed,List<UUID> skipped) {}
+
+    /** 只补选中商品当前封面缺失的步骤，跳过复用、无图、已完成及在途任务。 */
+    public MediaResult fillMissing(String id,MissingMedia request) {
+        if (request==null || (!request.recognize() && !request.vectorize()))
+            throw new BusinessException("请选择要补充的识别步骤");
+        String operator=SecurityOperatorContext.currentUsername();
+        return processMedia(id,request.drafts(),(draft,target)->
+            media.missing(draft,target,request.recognize(),request.vectorize(),operator));
+    }
+
+    /** 仅采纳人工勾选且仍符合批量条件的建议，逐款校验并记录商品审计。 */
+    public MediaResult adoptAnalysis(String id,List<Adoption> selected) {
+        var ids=new LinkedHashMap<UUID,String>();
+        if (selected==null) throw new BusinessException("请选择识别建议");
+        for (var item:selected) {
+            if (item==null || item.taskId()==null || item.taskId().isBlank()
+                    || ids.putIfAbsent(item.draft(),item.taskId())!=null)
+                throw new BusinessException("请选择有效且不重复的识别建议");
+        }
+        return processMedia(id,new ArrayList<>(ids.keySet()),(draft,target)->{
+            db.queryForList("SELECT image_id FROM image_assets WHERE rspu_id=? AND is_primary AND deleted_at IS NULL FOR UPDATE",target);
+            var change=media.suggestion(id,draft,ids.get(draft),target);
+            String warning=productQuery.updateProduct(target,change);
+            if (warning!=null && !warning.isBlank()) throw new BusinessException("六维建议需逐项核对");
+            return true;
+        });
+    }
+
+    private MediaResult processMedia(String id,List<UUID> drafts,java.util.function.BiPredicate<UUID,String> action) {
+        if (drafts==null || drafts.isEmpty() || drafts.size()>3000 || drafts.stream().anyMatch(Objects::isNull)
+                || new HashSet<>(drafts).size()!=drafts.size()) throw new BusinessException("请选择不重复的已入库商品");
+        source(id,false);
+        var form=read(id);
+        var eligible=new HashSet<UUID>();
+        for (var item:ledger.drafts(id)) {
+            if ("done".equals(item.state()) && reference(form,item.rows())==null
+                    && (item.note()==null || !item.note().startsWith("已复用本厂单品"))) eligible.add(item.id());
+        }
+        var skipped=new ArrayList<UUID>();
+        var tx=new org.springframework.transaction.support.TransactionTemplate(transactions);
+        for (UUID draft:drafts) {
+            try {
+                if (!eligible.contains(draft) || !Boolean.TRUE.equals(tx.execute(status->{
+                    String target=editableTarget(source(id,true),draft,null);
+                    return action.test(draft,target);
+                }))) skipped.add(draft);
+            } catch (BusinessException e) {
+                skipped.add(draft);
+            }
+        }
+        return new MediaResult(drafts.size()-skipped.size(),skipped);
+    }
+
+    /** 锁定原商品并重试其失败子项，不执行商品录入。 */
+    @Transactional
+    public void retryAnalysis(String id,UUID draft,String previous) {
+        String target=editableTarget(source(id,true),draft,null);
+        media.retry(draft,target,previous);
     }
 
     public record Correction(UUID draft,String original,String model) {}
@@ -441,6 +513,8 @@ public class ProductEntryService {
             composition.save(batch.getFactoryCode(),specs,result.lines());
             bind(work.id(),batch,form,result);
             String note=result.note();
+            if (!media.finish(work.id(),result.target(),form) && (form.recognize() || form.vectorize()))
+                note="无可用封面，未发起图片任务"+(note==null?"":"，"+note);
             if (result.lines().stream().anyMatch(line -> line.pendingCode()!=null))
                 note="已录入，厂号待校正"+(note==null?"":"，"+note);
             return new ProductEntryLedger.Written(result.target(),note);

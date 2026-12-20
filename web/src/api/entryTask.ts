@@ -64,3 +64,25 @@ export async function entryInventory(id: string, draft: string, row: number) {
 export async function supplementEntryImage(id: string, draft: string, row: number, hash: string, role: string, inventory: string[]) {
   return apiClient.post(base + '/' + encodeURIComponent(id) + '/supplements', { draft, row, hash, role, inventory })
 }
+
+export async function entryMediaJobs(id: string) {
+  return (await apiClient.get<ApiResult<import('@/types/entryTask').EntryMediaJob[]>>(
+    base + '/' + encodeURIComponent(id) + '/analysis')).data.data
+}
+
+export async function retryEntryMedia(id: string, draft: string, previous: string) {
+  return apiClient.post(base + '/' + encodeURIComponent(id) + '/analysis/' + encodeURIComponent(draft) + '/retry',
+    null, { params: { previous } })
+}
+
+interface MediaResult { processed: number; skipped: string[] }
+
+export async function fillEntryMedia(id: string, drafts: string[], recognize: boolean, vectorize: boolean) {
+  return (await apiClient.post<ApiResult<MediaResult>>(base + '/' + encodeURIComponent(id) + '/analysis/missing',
+    { drafts, recognize, vectorize })).data.data
+}
+
+export async function adoptEntryMedia(id: string, selected: { draft: string; taskId: string }[]) {
+  return (await apiClient.post<ApiResult<MediaResult>>(base + '/' + encodeURIComponent(id) + '/analysis/adopt',
+    selected)).data.data
+}

@@ -49,6 +49,32 @@ export interface EntryAdvice {
   }>
 }
 
+export interface EntryMediaJob {
+  draft: string
+  name: string
+  taskId: string
+  rspuId: string
+  imageId: string
+  status: import('./task').TaskStatus['status']
+  progress: number
+  recognize: boolean
+  vectorize: boolean
+  code: string
+  typeName?: string
+  typeCode?: string
+  style?: string
+  styleCode?: string
+  tags?: Record<string, string[]>
+  inferredDimensions?: string[]
+  canAdopt?: boolean
+  fillStyle?: boolean
+  reviewReason?: string
+  alreadyRecognized?: boolean
+  visionReady?: boolean
+  vectorReady?: boolean
+  errorMessage?: string
+}
+
 export interface EntryForm {
   recognize?: boolean
   vectorize?: boolean

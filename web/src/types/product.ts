@@ -292,6 +292,7 @@ export interface ProductDetail {
     storageUrl: string
     /** 是否主图（后端 Jackson 序列化字段为 primary） */
     primary: boolean
+    contentRevision?: number
     width?: number
     height?: number
     format?: string

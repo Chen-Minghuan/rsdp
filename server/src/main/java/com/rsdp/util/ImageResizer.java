@@ -58,7 +58,13 @@ public final class ImageResizer {
             return sourceBytes;
         }
 
-        double scale = (double) maxDimension / Math.max(width, height);
+        return scaledJpeg(source, maxDimension, quality);
+    }
+
+    private static byte[] scaledJpeg(BufferedImage source, int maxDimension, float quality) throws IOException {
+        int width = source.getWidth();
+        int height = source.getHeight();
+        double scale = Math.min(1.0, (double) maxDimension / Math.max(width, height));
         int newWidth = Math.max(1, (int) Math.round(width * scale));
         int newHeight = Math.max(1, (int) Math.round(height * scale));
 
@@ -75,6 +81,32 @@ public final class ImageResizer {
         }
 
         return encodeJpeg(resized, quality);
+    }
+
+    /** 只缩小超限的识别输入，限制源文件和解码面积，绝不改写图片资产。 */
+    public static byte[] readForAnalysis(java.io.InputStream input, int limit) throws IOException {
+        int cap = Math.max(limit, 64 * 1024 * 1024);
+        byte[] source = input.readNBytes(cap + 1);
+        if (source.length <= limit || source.length > cap) return source;
+        try (var stream = new javax.imageio.stream.MemoryCacheImageInputStream(new ByteArrayInputStream(source))) {
+            var readers = ImageIO.getImageReaders(stream);
+            if (!readers.hasNext()) throw new IOException("无法读取超大图片");
+            var reader = readers.next();
+            try {
+                reader.setInput(stream, true, true);
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                if ((long) width * height > 64_000_000 || Math.max(width, height) > 24000)
+                    throw new IOException("图片像素超出识别范围");
+                var options = reader.getDefaultReadParam();
+                int step = Math.max(1, Math.max(width, height) / 1600);
+                options.setSourceSubsampling(step, step, 0, 0);
+                var decoded = reader.read(0, options);
+                return scaledJpeg(decoded, DEFAULT_MAX_DIMENSION, DEFAULT_JPEG_QUALITY);
+            } finally {
+                reader.dispose();
+            }
+        }
     }
 
     private static byte[] encodeJpeg(BufferedImage image, float quality) throws IOException {
