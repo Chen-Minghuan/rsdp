@@ -84,6 +84,7 @@ public class RspuMaster {
     private String ownerFactoryCode;
     private Boolean ownerVerified;
     private String sourceChannel;
+    private Boolean derivedPricing;
     @JsonIgnore
     @TableField(typeHandler = JsonbTypeHandler.class)
     private String entryProvenance;

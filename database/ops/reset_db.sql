@@ -11,7 +11,8 @@ BEGIN
 END $$;
 
 -- =================== 1. 清理旧表 ===================
-DROP TABLE IF EXISTS supply_bundle_item, supply_bundle, entry_file_factory, product_image_binding, image_occurrence, product_entry_outcome, product_entry_confirmation, product_entry_draft, product_entry_task CASCADE;
+DROP VIEW IF EXISTS entry_catalog_sale;
+DROP TABLE IF EXISTS entry_model_review, entry_source_member, supply_bundle_item, supply_bundle, entry_file_factory, product_image_binding, image_occurrence, product_entry_outcome, product_entry_confirmation, product_entry_draft, product_entry_task CASCADE;
 DROP TABLE IF EXISTS office_product_review_image CASCADE;
 DROP TABLE IF EXISTS office_product_review_item CASCADE;
 DROP TABLE IF EXISTS office_product_review_source CASCADE;
@@ -429,7 +430,7 @@ CREATE TABLE IF NOT EXISTS rsku_supply (
     factory_price TEXT,
     price_band VARCHAR(16),
     product_level VARCHAR(8),
-    material_code VARCHAR(8),
+    material_code VARCHAR(32),
     material_description TEXT,
     lead_time_days INTEGER,
     moq INTEGER,
@@ -1545,6 +1546,9 @@ CREATE TABLE IF NOT EXISTS product_entry_outcome (
 
 ALTER TABLE rspu_master ADD COLUMN IF NOT EXISTS series_id varchar(64);
 ALTER TABLE rspu_master ADD COLUMN IF NOT EXISTS default_plan_preset jsonb;
+-- 只对新版录入创建的商品启用含税出厂价倍率，历史商品保留目录售价。
+ALTER TABLE rspu_master ADD COLUMN IF NOT EXISTS derived_pricing boolean NOT NULL DEFAULT false;
+
 ALTER TABLE rspu_variant ADD COLUMN IF NOT EXISTS plan_evidence jsonb;
 ALTER TABLE rspu_variant ADD COLUMN IF NOT EXISTS plan_preset_override jsonb;
 
@@ -1768,6 +1772,28 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_variant_attrs_structured ON rspu_variant (
 DROP INDEX IF EXISTS uk_variant_attrs;
 
 CREATE UNIQUE INDEX IF NOT EXISTS uk_supply_factory_variant ON rsku_supply(rsku_id,factory_code,variant_id);
+-- 联合录入保留每个区段原批次的版本、权限与执行账本。核对证据随来源加密。
+CREATE TABLE IF NOT EXISTS entry_source_member (
+    batch_id varchar(64) PRIMARY KEY REFERENCES excel_import_batch(batch_id) ON DELETE CASCADE,
+    collection_id uuid NOT NULL,
+    factory_code varchar(16) NOT NULL REFERENCES factory_master(factory_code),
+    checks_cipher text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_entry_collection ON entry_source_member(collection_id);
+
+-- 厂号有歧义时仅记录原始声明，禁止建立不可靠的唯一映射。
+CREATE TABLE IF NOT EXISTS entry_model_review (
+    rspu_id varchar(64) NOT NULL REFERENCES rspu_master(rspu_id) ON DELETE CASCADE,
+    factory_code varchar(16) NOT NULL REFERENCES factory_master(factory_code),
+    raw_model text NOT NULL,
+    draft_id uuid NOT NULL REFERENCES product_entry_draft(draft_id),
+    corrected_model varchar(128),
+    resolved_by varchar(64),
+    resolved_at timestamptz,
+    PRIMARY KEY(rspu_id,factory_code,raw_model)
+);
+CREATE INDEX IF NOT EXISTS idx_entry_review_factory ON entry_model_review(factory_code);
+
 CREATE TABLE IF NOT EXISTS supply_bundle (
     bundle_id uuid PRIMARY KEY,
     factory_code varchar(16) NOT NULL REFERENCES factory_master(factory_code),
@@ -2291,6 +2317,16 @@ CREATE TABLE IF NOT EXISTS pricing_rule (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uk_pricing_rule_category ON pricing_rule(category_code);
+
+-- 公开目录筛选只读取换算后的起售价，避免在目录请求拼接成本取值 SQL。
+CREATE OR REPLACE VIEW entry_catalog_sale AS
+SELECT p.rspu_id, round(ps.min_factory_price * coalesce(pr.markup_multiplier,
+    (SELECT nullif(trim(config_value),'')::numeric FROM sys_config WHERE config_key='pricing.markup.global'),2.5),2) AS sale_price
+FROM rspu_master p
+JOIN rspu_price_summary ps ON ps.rspu_id=p.rspu_id
+LEFT JOIN pricing_rule pr ON pr.category_code=p.category_code
+WHERE p.derived_pricing AND p.deleted_at IS NULL AND ps.min_factory_price > 0;
+
 
 -- 字典别名表（V16 并入）：工厂方言叫法 → 字典码的持久化映射（导入确认后自学习积累）
 CREATE TABLE IF NOT EXISTS dict_alias (

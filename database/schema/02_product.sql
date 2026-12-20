@@ -153,7 +153,7 @@ CREATE TABLE IF NOT EXISTS rsku_supply (
     factory_price TEXT,                              -- 出厂价（AES 加密存储）
     price_band VARCHAR(16),                        -- low/mid/high
     product_level VARCHAR(8),                      -- 产品等级，继承自 RSPU/变体
-    material_code VARCHAR(8),                      -- 材质版本码
+    material_code VARCHAR(32),                      -- 材质版本码
     material_description TEXT,                     -- 工厂提供的详细材质说明
     lead_time_days INTEGER,                        -- 交期
     moq INTEGER,                                   -- 最小起订量

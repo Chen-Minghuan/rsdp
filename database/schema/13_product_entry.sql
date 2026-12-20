@@ -46,6 +46,9 @@ CREATE TABLE IF NOT EXISTS product_entry_outcome (
 
 ALTER TABLE rspu_master ADD COLUMN IF NOT EXISTS series_id varchar(64);
 ALTER TABLE rspu_master ADD COLUMN IF NOT EXISTS default_plan_preset jsonb;
+-- 只对新版录入创建的商品启用含税出厂价倍率，历史商品保留目录售价。
+ALTER TABLE rspu_master ADD COLUMN IF NOT EXISTS derived_pricing boolean NOT NULL DEFAULT false;
+
 
 CREATE TABLE IF NOT EXISTS image_occurrence (
     occurrence_id uuid PRIMARY KEY,
@@ -102,3 +105,34 @@ CREATE TABLE IF NOT EXISTS supply_bundle_item (
     FOREIGN KEY (bundle_id,factory_code) REFERENCES supply_bundle(bundle_id,factory_code) ON DELETE CASCADE,
     FOREIGN KEY (rsku_id,factory_code,variant_id) REFERENCES rsku_supply(rsku_id,factory_code,variant_id)
 );
+
+-- 联合录入保留每个区段原批次的版本、权限与执行账本。核对证据随来源加密。
+CREATE TABLE IF NOT EXISTS entry_source_member (
+    batch_id varchar(64) PRIMARY KEY REFERENCES excel_import_batch(batch_id) ON DELETE CASCADE,
+    collection_id uuid NOT NULL,
+    factory_code varchar(16) NOT NULL REFERENCES factory_master(factory_code),
+    checks_cipher text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_entry_collection ON entry_source_member(collection_id);
+
+-- 厂号有歧义时仅记录原始声明，禁止建立不可靠的唯一映射。
+CREATE TABLE IF NOT EXISTS entry_model_review (
+    rspu_id varchar(64) NOT NULL REFERENCES rspu_master(rspu_id) ON DELETE CASCADE,
+    factory_code varchar(16) NOT NULL REFERENCES factory_master(factory_code),
+    raw_model text NOT NULL,
+    draft_id uuid NOT NULL REFERENCES product_entry_draft(draft_id),
+    corrected_model varchar(128),
+    resolved_by varchar(64),
+    resolved_at timestamptz,
+    PRIMARY KEY(rspu_id,factory_code,raw_model)
+);
+CREATE INDEX IF NOT EXISTS idx_entry_review_factory ON entry_model_review(factory_code);
+
+-- 公开目录筛选只读取换算后的起售价，避免在目录请求拼接成本取值 SQL。
+CREATE OR REPLACE VIEW entry_catalog_sale AS
+SELECT p.rspu_id, round(ps.min_factory_price * coalesce(pr.markup_multiplier,
+    (SELECT nullif(trim(config_value),'')::numeric FROM sys_config WHERE config_key='pricing.markup.global'),2.5),2) AS sale_price
+FROM rspu_master p
+JOIN rspu_price_summary ps ON ps.rspu_id=p.rspu_id
+LEFT JOIN pricing_rule pr ON pr.category_code=p.category_code
+WHERE p.derived_pricing AND p.deleted_at IS NULL AND ps.min_factory_price > 0;
