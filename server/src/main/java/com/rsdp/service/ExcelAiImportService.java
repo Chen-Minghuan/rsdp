@@ -8831,7 +8831,19 @@ public class ExcelAiImportService {
     private static final java.util.regex.Pattern ENTRY_PRICE = java.util.regex.Pattern.compile(
         "[¥￥]?\\h*((?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\\.[0-9]{1,2})?)\\h*元?");
 
-    private static BigDecimal parseEntryPrice(String text) {
+    static String entryGradeHeader(String header,List<String> values) {
+        String h=header.replaceAll("\\s+","").replaceFirst("#\\d+$","");
+        if (!h.matches(".*(面料|布艺|牛皮|真皮|西皮|羊皮|超纤|超仟|皮革).*")
+                || h.matches(".*(另行|另议|系数|倍率|数量|备注|说明|尺寸|编码|等级|单个|立方).*")
+                || h.length()>48 || values.isEmpty()) return null;
+        boolean explicit=h.contains("单价") || h.contains("出厂价");
+        if (!explicit && !(h.matches(".*[/／].*") && values.size()>=3)) return null;
+        long prices=values.stream().filter(value->parseEntryPrice(value)!=null).count();
+        if (prices==0 || prices*5<values.size()*4L) return null;
+        return h.replaceFirst("(?:单价|出厂价).*","").strip();
+    }
+
+    static BigDecimal parseEntryPrice(String text) {
         if (!StringUtils.hasText(text)) return null;
         var match = ENTRY_PRICE.matcher(text.strip());
         if (!match.matches()) return null;

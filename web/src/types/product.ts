@@ -747,6 +747,14 @@ export interface PreviewRowImage {
 }
 
 export interface PreviewDataRow {
+  entryGroup?: string
+  entryRole?: string
+  suggestedName?: string
+  suggestedFinish?: string
+  suggestedStructure?: string
+  inherited?: Record<string, string>
+  formulaStatus?: Record<string, string>
+  colorOptions?: string[]
   /** Excel 物理行号（1-based），与导入失败明细中的 rowIndex 口径一致 */
   rowIndex: number
   /** 源文件中的物理产品起始行 */

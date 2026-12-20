@@ -26,8 +26,8 @@ class SizeSpecParserTest {
         assertEquals(1805,first.dimensions().getW());
         assertEquals(800,first.dimensions().getD());
         var second = SizeSpecParser.forEntry(specs.getLast(),"cm");
-        assertEquals("cm",second.dimensions().getUnit());
-        assertEquals(95,second.dimensions().getH());
+        assertEquals("mm",second.dimensions().getUnit());
+        assertEquals(950,second.dimensions().getH());
         var round = SizeSpecParser.forEntry(SizeSpecParser.parseFirst("Φ1.2×0.75m"),null);
         assertEquals(1200,round.dimensions().getD());
         assertEquals(750,round.dimensions().getH());

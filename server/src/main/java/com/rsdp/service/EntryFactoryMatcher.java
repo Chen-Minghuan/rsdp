@@ -27,6 +27,7 @@ final class EntryFactoryMatcher {
                     else if (i==header) columns.add(cell.getKey());
                     else evidence.add(normalize(row.get(cell.getKey()+1)));
                 }
+                titles.add(text.replaceFirst("[（(](?:19|20)\\d\\d年?(?:产品)?报价(?:单|表)?[）)]$",""));
                 titles.add(text.replaceFirst("(?:产品)?(?:报价单|报价表|价格表|产品目录)$",""));
             }
         }

@@ -20,6 +20,14 @@ public class PreviewDataRow {
      * Excel 物理行号（1-based），与导入失败明细中的 rowIndex 口径一致。
      */
     private int rowIndex;
+    private String entryGroup;
+    private String entryRole;
+    private String suggestedName;
+    private String suggestedFinish;
+    private String suggestedStructure;
+    private List<String> colorOptions;
+    private Map<String,String> inherited;
+    private Map<String,String> formulaStatus;
 
     /** 源文件中型号单元格有值，标记一个物理产品块的起点。 */
     private boolean modelStart;

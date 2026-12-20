@@ -69,6 +69,12 @@ public final class SizeSpecParser {
     private static final Pattern NON_PRODUCT = Pattern.compile(
         "包装|外箱|纸箱|装箱|箱规|钢架|钢管|铁架|方管|圆管|管径|壁厚|板厚|管材|铝管|内空|座板|坐板|座面尺寸|坐面尺寸|座垫尺寸|坐垫尺寸|"
             + "(?i:carton|packag(?:ing|e)|packing|dispimg)");
+
+    /** 在移除标签前识别包装、零部件及配件尺寸，避免误生成可售规格。 */
+    public static boolean isAuxiliaryDimension(String text) {
+        return text != null && (NON_PRODUCT.matcher(text).find() || ACCESSORY_LABEL_PATTERN.matcher(text.strip()).find());
+    }
+
     private static final String PRODUCT_LABEL = "(?:成品|产品|整件)(?:尺寸|规格)";
     // 先按明确的标签拆开混写的成品与包装。数字间的斜杠仍属于原段，避免把内空或共用深高误拆。
     private static final Pattern PART_SPLIT = Pattern.compile("[、，,；;\\r\\n]+|/\\s*(?="
@@ -100,7 +106,7 @@ public final class SizeSpecParser {
         for (String part : PART_SPLIT.split(text)) {
             String raw = part.trim();
             if (raw.isEmpty()) continue;
-            if (NON_PRODUCT.matcher(raw).find() || ACCESSORY_LABEL_PATTERN.matcher(raw).find()) {
+            if (isAuxiliaryDimension(raw)) {
                 skipNext = !raw.matches(".*\\d.*");
                 continue;
             }
@@ -168,13 +174,13 @@ public final class SizeSpecParser {
         Matcher values = widthOnly ? single : WHD_PATTERN.matcher(spec.sizeText());
         if (!widthOnly && !values.find()) return spec;
         boolean round = spec.sizeText().startsWith("Φ");
-        int scale = values.group().contains(".") ? switch (unit) {
+        int scale = switch (unit) {
             case "m" -> 3;
             case "cm" -> 1;
             default -> 0;
-        } : 0;
+        };
         Dimensions dim = new Dimensions();
-        dim.setUnit(scale > 0 ? "mm" : unit);
+        dim.setUnit("mm");
         dim.setW(exactDimension(values.group(1), scale));
         if (!widthOnly) {
             dim.setD(round ? dim.getW() : exactDimension(values.group(2), scale));
