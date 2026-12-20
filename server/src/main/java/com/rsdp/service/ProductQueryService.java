@@ -115,6 +115,11 @@ public class ProductQueryService {
     private final ApplicationEventPublisher eventPublisher;
     private final UserFactoryService userFactoryService;
     private final RskuSupplyMapper rskuSupplyMapper;
+    private final CatalogMarkup catalogMarkup;
+
+    private Map<String,BigDecimal> displayPrices(java.util.Collection<RspuMaster> products,boolean variants,String factory) {
+        return products.stream().anyMatch(PricingService::derived)?catalogMarkup.prices(products,variants,factory):Map.of();
+    }
     private final SysUserMapper sysUserMapper;
     private final DataScopeHelper dataScopeHelper;
     private final PlatformTransactionManager transactionManager;
@@ -179,9 +184,11 @@ public class ProductQueryService {
         List<String> sourceFactories = SecurityOperatorContext.isCurrentUserFactoryAdmin()
             && SecurityOperatorContext.hasAuthority(com.rsdp.security.Permissions.PRODUCT_UPDATE)
             ? resolveUserFactoryCodes(null) : List.of();
+        var salePrices=displayPrices(page.getRecords(),false,request.getFactoryCode());
         List<ProductSummaryResponse> rows = page.getRecords().stream()
             .map(rspu -> {
                 ProductSummaryResponse row = toSummary(rspu, primaryImageUrlMap, factoryCodeMap, priceSummaryMap, rskuCountMap);
+                if (PricingService.derived(rspu)) row.setRetailPrice(salePrices.get(rspu.getRspuId()));
                 if (row.getOwnerFactoryCode() != null) {
                     row.setOwnerFactoryName(ownerNames.get(row.getOwnerFactoryCode()));
                 }
@@ -283,12 +290,13 @@ public class ProductQueryService {
 
         filtered.select("rspu_id", "rspu_code", "external_code", "product_name", "color_primary_name",
             "category_path", "six_dim_tags", "source_channel", "owner_verified", "owner_factory_code", "entry_provenance",
-            "retail_price", "status", "created_at", "updated_at")
+            "retail_price", "derived_pricing", "category_code", "status", "created_at", "updated_at")
             .orderByDesc("created_at").orderByAsc("rspu_id");
         Page<RspuMaster> page = rspuMapper.selectPage(new Page<>(request.getPage(), request.getSize()), filtered);
         boolean hasFilters = hasSearch || hasId || "other".equals(status) || (managed && "active".equals(status));
         long catalogTotal = hasFilters ? rspuMapper.selectCount(visible) : page.getTotal();
         long activeTotal = managed ? rspuMapper.selectCount(visible.clone().eq("status", "active")) : catalogTotal;
+        var salePrices=displayPrices(page.getRecords(),false,null);
         Map<String, String> images = batchPrimaryImageUrls(page.getRecords().stream().map(RspuMaster::getRspuId).toList());
         Map<String, String> ownerNames = ownerFactoryNames(page.getRecords());
         List<CatalogPageResponse.Card> rows = page.getRecords().stream().map(rspu -> {
@@ -300,7 +308,7 @@ public class ProductQueryService {
             }
             return new CatalogPageResponse.Card(rspu.getRspuId(), rspu.getRspuCode(), rspu.getExternalCode(), rspu.getProductName(),
                 rspu.getColorPrimaryName(), rspu.getCategoryPath(), rspu.getSixDimTags(), rspu.getSourceChannel(),
-                verified, owner, factoryName, images.get(rspu.getRspuId()), rspu.getRetailPrice(),
+                verified, owner, factoryName, images.get(rspu.getRspuId()), salePrices.getOrDefault(rspu.getRspuId(),rspu.getRetailPrice()),
                 rspu.getStatus(), rspu.getCreatedAt(), rspu.getUpdatedAt());
         }).toList();
         return new CatalogPageResponse(page.getTotal(), catalogTotal, activeTotal, request.getPage(), request.getSize(), rows);
@@ -316,14 +324,15 @@ public class ProductQueryService {
 
         List<String> rspuIds = variants.stream().map(RspuVariant::getRspuId).distinct().toList();
         Map<String, RspuMaster> products = rspuMapper.selectList(visible
-                .select("rspu_id", "retail_price").in("rspu_id", rspuIds)
+                .select("rspu_id", "retail_price","category_code","derived_pricing").in("rspu_id", rspuIds)
                 .eq("status", "active"))
             .stream().collect(Collectors.toMap(RspuMaster::getRspuId, product -> product));
+        var salePrices=displayPrices(products.values(),true,factoryCode);
         Map<String, BigDecimal> result = new LinkedHashMap<>();
         for (RspuVariant variant : variants) {
             RspuMaster product = products.get(variant.getRspuId());
             if (product == null) continue;
-            BigDecimal price = PricingService.catalogSalePrice(product, variant);
+            BigDecimal price = salePrices.getOrDefault(variant.getVariantId(),PricingService.catalogSalePrice(product, variant));
             if (price != null) result.put(variant.getVariantId(), price);
         }
         return result;
@@ -381,7 +390,7 @@ public class ProductQueryService {
 
     private CatalogSearchQuery buildListWrapper(ProductListRequest request, String viewMode,
                                                CatalogSearchService.Match match) {
-        CatalogSearchQuery wrapper = new CatalogSearchQuery();
+        CatalogSearchQuery wrapper = new CatalogSearchQuery(request.getFactoryCode());
 
         if (StringUtils.hasText(request.getCategoryCode())) {
             wrapper.eq("category_code", request.getCategoryCode());
@@ -579,12 +588,12 @@ public class ProductQueryService {
      * @param priceMin 价格下限（可空）
      * @param priceMax 价格上限（可空）
      */
-    private void applyPriceRangeFilter(QueryWrapper<RspuMaster> wrapper, BigDecimal priceMin, BigDecimal priceMax) {
+    private void applyPriceRangeFilter(CatalogSearchQuery wrapper, BigDecimal priceMin, BigDecimal priceMax) {
         if (priceMin != null) {
-            wrapper.apply(priceColumnExpression() + " >= {0}", priceMin);
+            wrapper.apply(priceColumnExpression(wrapper) + " >= {0}", priceMin);
         }
         if (priceMax != null) {
-            wrapper.apply(priceColumnExpression() + " <= {0}", priceMax);
+            wrapper.apply(priceColumnExpression(wrapper) + " <= {0}", priceMax);
         }
     }
 
@@ -599,8 +608,8 @@ public class ProductQueryService {
         String mode = StringUtils.hasText(sort) ? sort.trim() : "newest";
         if (match != null) {
             String secondary = switch (mode) {
-                case "price_asc" -> priceColumnExpression() + " ASC NULLS LAST, created_at DESC";
-                case "price_desc" -> priceColumnExpression() + " DESC NULLS LAST, created_at DESC";
+                case "price_asc" -> priceColumnExpression(wrapper) + " ASC NULLS LAST, created_at DESC";
+                case "price_desc" -> priceColumnExpression(wrapper) + " DESC NULLS LAST, created_at DESC";
                 default -> "created_at DESC";
             };
             wrapper.orderByMatch(match, true, secondary, mode.equals("price_asc") || mode.equals("price_desc"));
@@ -609,9 +618,9 @@ public class ProductQueryService {
         switch (mode) {
             // NULLS LAST 需内联进 ORDER BY，列表达式为服务端常量拼接（无用户输入），无注入面
             case "price_asc" -> wrapper.last(
-                "ORDER BY " + priceColumnExpression() + " ASC NULLS LAST, created_at DESC");
+                "ORDER BY " + priceColumnExpression(wrapper) + " ASC NULLS LAST, created_at DESC");
             case "price_desc" -> wrapper.last(
-                "ORDER BY " + priceColumnExpression() + " DESC NULLS LAST, created_at DESC");
+                "ORDER BY " + priceColumnExpression(wrapper) + " DESC NULLS LAST, created_at DESC");
             default -> wrapper.orderByDesc("created_at");
         }
     }
@@ -627,10 +636,10 @@ public class ProductQueryService {
      *
      * @return SQL 价格表达式
      */
-    private String priceColumnExpression() {
+    private String priceColumnExpression(CatalogSearchQuery wrapper) {
         return costSummaryAccess.exactCostProjectionAllowed(SecurityOperatorContext.isPlatformStaff())
             ? "(SELECT ps.min_factory_price FROM rspu_price_summary ps WHERE ps.rspu_id = rspu_master.rspu_id)"
-            : "retail_price";
+            : wrapper.displayPrice(catalogMarkup);
     }
     /**
      * 回收站分页查询（已软删除的 RSPU，绕过 @TableLogic 自动过滤）。
@@ -841,12 +850,15 @@ public class ProductQueryService {
                 .in("rspu_id", rspuIds)
                 .eq("is_primary", true)
         );
-        return images.stream()
-            .collect(Collectors.toMap(
-                ImageAssets::getRspuId,
-                img -> buildImageUrl(img.getImageId()),
-                (a, b) -> a
-            ));
+        var covers = images.stream().collect(Collectors.toMap(
+            ImageAssets::getRspuId, img -> buildImageUrl(img.getImageId()), (a,b) -> a));
+        var missing = rspuIds.stream().filter(id -> !covers.containsKey(id)).distinct().toList();
+        if (!missing.isEmpty()) {
+            for (var candidate : imageAssetsMapper.selectCoverCandidates(missing)) {
+                covers.putIfAbsent(candidate.getRspuId(), buildImageUrl(candidate.getImageId()));
+            }
+        }
+        return covers;
     }
 
     /**
@@ -905,6 +917,7 @@ public class ProductQueryService {
         List<ProductStyleMatchResponse> styleMatches = listStyleMatches(rspuId);
 
         ProductDetailResponse response = new ProductDetailResponse();
+        if (PricingService.derived(rspu)) rspu.setRetailPrice(displayPrices(List.of(rspu),false,null).get(rspuId));
         response.setRspu(rspu);
         if (rspu.getOwnerFactoryCode() != null) {
             response.setOwnerFactoryName(ownerFactoryNames(List.of(rspu)).get(rspu.getOwnerFactoryCode()));
@@ -1271,6 +1284,8 @@ public class ProductQueryService {
         if (request.getReferencePriceBand() != null) {
             rspu.setReferencePriceBand(request.getReferencePriceBand().trim());
         }
+        if (request.getRetailPrice()!=null && PricingService.derived(rspu))
+            throw new BusinessException("该商品按含税出厂价与系统倍率定价，请调整报价或倍率");
         if (request.getRetailPrice() != null) {
             if (!SecurityOperatorContext.isPlatformStaff()) {
                 throw new com.rsdp.exception.ForbiddenException("销售价由平台维护");
@@ -1377,7 +1392,7 @@ public class ProductQueryService {
     private List<ProductBatchSalePriceRow> batchSalePrice(ProductBatchSalePriceRequest request, boolean apply) {
         List<String> ids = request.rspuIds().stream().distinct().toList();
         QueryWrapper<RspuMaster> query = new QueryWrapper<RspuMaster>()
-            .select("rspu_id", "rspu_code", "product_name", "retail_price", "manual_override_fields")
+            .select("rspu_id", "rspu_code", "product_name", "retail_price", "derived_pricing", "manual_override_fields")
             .in("rspu_id", ids)
             .orderByAsc("rspu_id");
         if (apply) {
@@ -1409,7 +1424,7 @@ public class ProductQueryService {
         List<ProductBatchSalePriceRow> rows = new ArrayList<>(ids.size());
         for (String id : ids) {
             RspuMaster product = products.get(id);
-            if (product == null) {
+            if (product == null || PricingService.derived(product)) {
                 rows.add(new ProductBatchSalePriceRow(id, null, null, null, null, null, Status.UNAVAILABLE, List.of()));
                 continue;
             }

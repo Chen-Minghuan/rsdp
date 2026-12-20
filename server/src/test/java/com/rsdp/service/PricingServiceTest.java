@@ -61,6 +61,21 @@ class PricingServiceTest {
     }
 
     @Test
+    void derivedQuotesUseTheirOwnTaxIncludedCost() {
+        var product=rspuWithRetailPrice("888");
+        product.setDerivedPricing(true);
+        var quote=rskuWithFactoryPrice("125.01");
+        quote.setRspuId(product.getRspuId());
+        quote.setStatus("active");
+        quote.setCurrencyCode("CNY");
+        quote.setTaxIncluded(true);
+        org.junit.jupiter.api.Assertions.assertEquals(new BigDecimal("312.53"),
+            pricingService.resolveCatalogSalePrice(product,quote,java.util.Map.of()));
+        quote.setTaxIncluded(false);
+        org.junit.jupiter.api.Assertions.assertNull(pricingService.resolveCatalogSalePrice(product,quote,java.util.Map.of()));
+    }
+
+    @Test
     void resolveSalePriceShouldPreferRetailPrice() {
         // RSPU 已录入建议销售价：直接返回（保留原值精度），不查加价倍率配置
         BigDecimal salePrice = pricingService.resolveSalePrice(

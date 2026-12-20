@@ -744,7 +744,7 @@ function openEditModal() {
     fabricTags: Array.isArray(r.fabricTags) ? [...r.fabricTags] : [],
     sceneTags: Array.isArray(r.sceneTags) ? [...r.sceneTags] : [],
     referencePriceBand: r.referencePriceBand,
-    retailPrice: r.retailPrice,
+    retailPrice: r.derivedPricing ? undefined : r.retailPrice,
     productLevel: r.productLevel,
     warrantyYears: r.warrantyYears,
     productTypeCode: r.productTypeCode ?? "",
@@ -789,7 +789,7 @@ async function handleUpdateProduct() {
     fabricTags: editForm.value.fabricTags,
     sceneTags: editForm.value.sceneTags,
     referencePriceBand: editForm.value.referencePriceBand,
-    retailPrice: isPlatformStaff.value ? editForm.value.retailPrice ?? undefined : undefined,
+    retailPrice: isPlatformStaff.value && !detail.value?.rspu.derivedPricing ? editForm.value.retailPrice ?? undefined : undefined,
     productLevel: editForm.value.productLevel,
     warrantyYears: editForm.value.warrantyYears,
     keySpecs,
@@ -1196,7 +1196,7 @@ onBeforeUnmount(() => confirmation?.destroy())
               :size-options="sizeOptions" :material-options="materialOptions" :color-options="colorOptions"
               :confidence-options="quoteConfidenceOptions"
               :variant-list="variantList"
-              :product-sale-price="detail.rspu.retailPrice"
+              :product-sale-price="detail.rspu.derivedPricing ? null : detail.rspu.retailPrice"
               :variant-loading="variantLoading"
               :rsku-list="rskuList"
               :rsku-loading="rskuLoading"
@@ -1683,7 +1683,9 @@ onBeforeUnmount(() => confirmation?.destroy())
           />
         </n-form-item>
         <n-form-item v-if="isPlatformStaff" label="销售价">
+          <span v-if="detail?.rspu.derivedPricing">按含税出厂价和系统倍率计算</span>
           <n-input-number
+            v-else
             v-model:value="editForm.retailPrice"
             :min="0.01"
             :precision="2"

@@ -273,6 +273,7 @@ export interface ProductDetail {
     referencePriceBand: string
     /** 零售参考价/销售价（不加密，官网对外展示） */
     retailPrice?: number
+    derivedPricing?: boolean
     productLevel?: string
     warrantyYears: number
     keySpecs: Record<string, string>

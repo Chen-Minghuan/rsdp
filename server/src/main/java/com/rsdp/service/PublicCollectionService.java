@@ -42,6 +42,7 @@ public class PublicCollectionService {
 
     private final ProductCollectionMapper collectionMapper;
     private final ProductCollectionItemMapper itemMapper;
+    private final CatalogMarkup markup;
     private final RspuMapper rspuMapper;
     private final RspuVariantMapper rspuVariantMapper;
     private final ImageAssetsMapper imageAssetsMapper;
@@ -110,6 +111,11 @@ public class PublicCollectionService {
         List<ProductCollectionItem> items = itemMapper.selectByCollectionId(collectionId);
         List<String> rspuIds = items.stream().map(ProductCollectionItem::getRspuId).distinct().toList();
         Map<String, RspuMaster> activeRspuMap = activeRspuMap(rspuIds);
+        if (activeRspuMap.values().stream().anyMatch(PricingService::derived)) {
+            var amounts=markup.prices(activeRspuMap.values(),false,null);
+            activeRspuMap.values().stream().filter(PricingService::derived)
+                .forEach(v->v.setRetailPrice(amounts.get(v.getRspuId())));
+        }
         Map<String, String> primaryImageMap = batchPrimaryImageUrls(new ArrayList<>(activeRspuMap.keySet()));
         Map<String, Long> variantCountMap = batchVariantCounts(new ArrayList<>(activeRspuMap.keySet()));
 

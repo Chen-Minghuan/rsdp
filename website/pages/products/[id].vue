@@ -46,7 +46,7 @@ const selectedVariantId = ref<string | null>(null)
 const selectedVariant = computed(() =>
   variants.value.find(v => v.variantId === selectedVariantId.value) ?? null
 )
-const displayPrice = computed(() => selectedVariant.value?.retailPrice ?? product.value?.retailPrice)
+const displayPrice = computed(() => selectedVariant.value ? selectedVariant.value.retailPrice : product.value?.retailPrice)
 
 /** 变体胶囊文案：显示名 > 尺寸原文 > 变体编码。 */
 function variantLabel(v: PublicProductDetail['variants'][number]): string {

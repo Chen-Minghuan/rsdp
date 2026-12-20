@@ -13,6 +13,24 @@ import java.util.List;
 @Mapper
 public interface ImageAssetsMapper extends BaseMapper<ImageAssets> {
 
+    /** 列表和新建款共用同一封面规则。排除仅作证据的图片，优先款式图与用户指定的规格主图。 */
+    @Select("""
+        <script>
+        SELECT DISTINCT ON (a.rspu_id) a.image_id,a.rspu_id,a.storage_path,a.content_revision
+        FROM image_assets a JOIN product_image_binding b ON b.image_id=a.image_id AND b.rspu_id=a.rspu_id
+        LEFT JOIN rspu_variant v ON v.rspu_id=b.rspu_id AND v.variant_id=b.variant_id
+        WHERE a.deleted_at IS NULL AND a.rspu_id IN
+          <foreach item="id" collection="ids" open="(" close=")" separator=",">#{id}</foreach>
+          AND (b.role='style' OR (b.role IN ('variant','bundle','module','factory')
+               AND v.deleted_at IS NULL AND v.status='active' AND v.variant_id IS NOT NULL))
+        ORDER BY a.rspu_id, CASE b.role WHEN 'style' THEN 0 WHEN 'variant' THEN 1
+                    WHEN 'bundle' THEN 2 WHEN 'module' THEN 3 ELSE 4 END,
+                 b.is_primary DESC, a.width::bigint*a.height DESC NULLS LAST,
+                 a.created_at,a.content_hash,a.image_id
+        </script>
+        """)
+    List<ImageAssets> selectCoverCandidates(@Param("ids") List<String> ids);
+
     /**
      * 批量插入图片资产。
      *

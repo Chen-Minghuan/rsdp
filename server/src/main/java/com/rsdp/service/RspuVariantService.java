@@ -42,6 +42,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class RspuVariantService {
 
+    private final CatalogMarkup markup;
     private final RspuVariantMapper variantMapper;
     private final RspuMapper rspuMapper;
     private final VariantCodeMapper variantCodeMapper;
@@ -248,6 +249,7 @@ public class RspuVariantService {
                 .eq("rspu_id", rspuId)
                 .orderByAsc("created_at")
         );
+        applyCurrentPrices(rspuId,variants);
         return variants.stream().map(this::toResponse).collect(Collectors.toList());
     }
 
@@ -387,6 +389,7 @@ public class RspuVariantService {
         if (variant == null) {
             throw new ResourceNotFoundException("变体不存在: " + variantId);
         }
+        applyCurrentPrices(variant.getRspuId(),List.of(variant));
         return toResponse(variant);
     }
 
@@ -485,6 +488,14 @@ public class RspuVariantService {
         if (!exists) {
             throw new BusinessException(label + "不存在: " + code);
         }
+    }
+
+    private void applyCurrentPrices(String rspuId,List<RspuVariant> variants) {
+        if (variants.isEmpty()) return;
+        var owner=rspuMapper.selectById(rspuId);
+        if (!PricingService.derived(owner)) return;
+        var prices=markup.prices(List.of(owner),true,null);
+        variants.forEach(v->v.setRetailPrice(prices.get(v.getVariantId())));
     }
 
     private RspuVariantResponse toResponse(RspuVariant variant) {

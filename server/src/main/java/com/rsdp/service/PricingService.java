@@ -53,15 +53,21 @@ public class PricingService {
             .collect(Collectors.toMap(RspuVariant::getVariantId, variant -> variant));
     }
 
-    /** 解析对外销售价，优先使用所选规格独立售价，旧规格沿用主档。 */
+    static boolean derived(RspuMaster product) {
+        return product!=null && Boolean.TRUE.equals(product.getDerivedPricing());
+    }
+
+    /** 解析历史目录销售价，优先使用所选规格独立售价，旧规格沿用主档。 */
     public static BigDecimal catalogSalePrice(RspuMaster product, RspuVariant variant) {
+        if (derived(product)) return null;
         BigDecimal price = variant != null && variant.getRetailPrice() != null
             ? variant.getRetailPrice() : product == null ? null : product.getRetailPrice();
         return price != null && price.signum() > 0 ? price : null;
     }
 
-    /** 仅从显式维护的目录销售价取价。 */
+    /** 按商品建档时的定价策略解析，旧款继续沿用规格或款式手填售价。 */
     public BigDecimal resolveCatalogSalePrice(RspuMaster product, RskuSupply quote, Map<String, RspuVariant> variants) {
+        if (derived(product)) return resolveSalePrice(product,quote);
         String variantId = quote == null ? null : quote.getVariantId();
         return catalogSalePrice(product, variantId == null ? null : variants.get(variantId));
     }
@@ -69,6 +75,7 @@ public class PricingService {
     /** 返回目录售价及授权后可用于内部核价的成本。 */
     public SalePriceDetail resolveCatalogSalePriceDetail(RspuMaster product, RskuSupply quote,
                                                          Map<String, RspuVariant> variants) {
+        if (derived(product)) return resolveSalePriceDetail(product,quote);
         BigDecimal price = resolveCatalogSalePrice(product, quote, variants);
         return new SalePriceDetail(price, price == null ? SOURCE_NONE : SOURCE_MANUAL, null,
             quote == null ? null : quote.getFactoryPrice());
@@ -109,7 +116,13 @@ public class PricingService {
      */
     public SalePriceDetail resolveSalePriceDetail(RspuMaster rspu, RskuSupply rsku) {
         BigDecimal cost = rsku != null ? rsku.getFactoryPrice() : null;
-        if (rspu != null && rspu.getRetailPrice() != null) {
+        if (derived(rspu) && (cost==null || cost.signum()<=0 || !Boolean.TRUE.equals(rsku.getTaxIncluded())
+                || !Objects.equals(rspu.getRspuId(),rsku.getRspuId())
+                || !"active".equals(rsku.getStatus()) || !"CNY".equals(rsku.getCurrencyCode())
+                || (rsku.getEffectiveFrom()!=null && rsku.getEffectiveFrom().isAfter(java.time.LocalDate.now()))
+                || (rsku.getEffectiveTo()!=null && rsku.getEffectiveTo().isBefore(java.time.LocalDate.now()))))
+            return new SalePriceDetail(null,SOURCE_NONE,null,null);
+        if (!derived(rspu) && rspu != null && rspu.getRetailPrice() != null) {
             return new SalePriceDetail(rspu.getRetailPrice(), SOURCE_MANUAL, null, cost);
         }
         if (cost == null) {

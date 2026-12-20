@@ -425,6 +425,34 @@ class ProductQueryServiceTest {
     }
 
     @Test
+    void listPrefersExistingCoverAndOnlyLooksUpMissingBindings() {
+        var products = List.of("existing","missing","no-photo").stream().map(id -> {
+            var item=new RspuMaster();
+            item.setRspuId(id);
+            item.setCategoryCode("FS");
+            item.setStatus("active");
+            return item;
+        }).toList();
+        var page = new Page<RspuMaster>(1,10,3);
+        page.setRecords(products);
+        when(rspuMapper.selectPage(any(Page.class),any())).thenReturn(page);
+        var primary=new ImageAssets();
+        primary.setImageId("cover");
+        primary.setRspuId("existing");
+        var variant=new ImageAssets();
+        variant.setImageId("spec");
+        variant.setRspuId("missing");
+        when(imageAssetsMapper.selectList(any())).thenReturn(List.of(primary));
+        when(imageAssetsMapper.selectCoverCandidates(List.of("missing","no-photo"))).thenReturn(List.of(variant));
+        var request=new ProductListRequest();
+        request.setPage(1L);
+        request.setSize(10L);
+        var rows=productQueryService.listProducts(request).getRows();
+        assertThat(rows).extracting(ProductSummaryResponse::getPrimaryImageUrl)
+            .containsExactly("/api/v1/images/cover","/api/v1/images/spec",null);
+    }
+
+    @Test
     void listProducts_shouldReturnPageResult() {
         ProductListRequest request = new ProductListRequest();
         request.setPage(1L);
@@ -1644,7 +1672,7 @@ class ProductQueryServiceTest {
         ArgumentCaptor<QueryWrapper<RspuMaster>> captor = ArgumentCaptor.forClass(QueryWrapper.class);
         verify(rspuMapper).selectPage(any(Page.class), captor.capture());
         String sqlSegment = captor.getValue().getSqlSegment();
-        assertThat(sqlSegment).contains("retail_price >=");
+        assertThat(sqlSegment).contains("entry_catalog_sale", "ELSE retail_price END) >=");
         assertThat(sqlSegment).doesNotContain("rspu_price_summary");
     }
 
@@ -1714,7 +1742,7 @@ class ProductQueryServiceTest {
         ArgumentCaptor<QueryWrapper<RspuMaster>> captor = ArgumentCaptor.forClass(QueryWrapper.class);
         verify(rspuMapper).selectPage(any(Page.class), captor.capture());
         String customSql = captor.getValue().getCustomSqlSegment();
-        assertThat(customSql).contains("retail_price ASC NULLS LAST");
+        assertThat(customSql).contains("entry_catalog_sale", "ELSE retail_price END) ASC NULLS LAST");
         assertThat(customSql).doesNotContain("rspu_price_summary");
     }
 

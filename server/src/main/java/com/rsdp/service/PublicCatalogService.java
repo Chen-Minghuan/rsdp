@@ -31,8 +31,7 @@ import java.util.stream.Collectors;
 /**
  * 用户端官网公开目录服务（免登录）：商品列表 / 空间入口 / 类目树。
  *
- * <p>红线：只查 RSPU 展示字段与零售参考价（retail_price 不加密），
- * 绝不联查 rsku_supply 工厂报价（AES 加密列不出库到用户端）。</p>
+ * <p>接口只返回目录展示价。新款由 CatalogMarkup 在服务内核价，成本及供应记录不进入公开响应。</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -51,6 +50,7 @@ public class PublicCatalogService {
     private final DictService dictService;
     private final ObjectMapper objectMapper;
     private final CatalogSearchService catalogSearchService;
+    private final CatalogMarkup catalogMarkup;
 
     /**
      * 公开商品分页列表（仅在售 active 产品）。
@@ -122,10 +122,10 @@ public class PublicCatalogService {
             wrapper.apply("material_tags @> {0}::jsonb", toJsonArray(material.trim()));
         }
         if (priceMin != null) {
-            wrapper.ge("retail_price", priceMin);
+            wrapper.apply(wrapper.displayPrice(catalogMarkup)+" >= {0}",priceMin);
         }
         if (priceMax != null) {
-            wrapper.le("retail_price", priceMax);
+            wrapper.apply(wrapper.displayPrice(catalogMarkup)+" <= {0}",priceMax);
         }
         Page<RspuMaster> pageParam = new Page<>(safePage, safeSize);
         String mode = sort == null ? "" : sort;
@@ -133,15 +133,15 @@ public class PublicCatalogService {
             pageParam.setTotal(rspuMapper.selectCount(wrapper));
             pageParam.setSearchCount(false);
             String secondary = switch (mode) {
-                case "price_asc" -> "retail_price ASC NULLS LAST, created_at DESC";
-                case "price_desc" -> "retail_price DESC NULLS LAST, created_at DESC";
+                case "price_asc" -> wrapper.displayPrice(catalogMarkup)+" ASC NULLS LAST, created_at DESC";
+                case "price_desc" -> wrapper.displayPrice(catalogMarkup)+" DESC NULLS LAST, created_at DESC";
                 default -> "created_at DESC";
             };
             wrapper.orderByMatch(match, false, secondary, mode.equals("price_asc") || mode.equals("price_desc"));
         } else {
             switch (mode) {
-                case "price_asc" -> wrapper.orderByAsc("retail_price");
-                case "price_desc" -> wrapper.orderByDesc("retail_price");
+                case "price_asc" -> wrapper.last("ORDER BY "+wrapper.displayPrice(catalogMarkup)+" ASC NULLS LAST, created_at DESC");
+                case "price_desc" -> wrapper.last("ORDER BY "+wrapper.displayPrice(catalogMarkup)+" DESC NULLS LAST, created_at DESC");
                 default -> wrapper.orderByDesc("created_at");
             }
         }
@@ -152,6 +152,8 @@ public class PublicCatalogService {
             return PageResult.of(pageResult.getTotal(), safePage, safeSize, List.of());
         }
 
+        Map<String,BigDecimal> derived=records.stream().anyMatch(PricingService::derived)
+            ?catalogMarkup.prices(records,false,null):Map.of();
         List<String> rspuIds = records.stream().map(RspuMaster::getRspuId).toList();
         Map<String, String> primaryImageMap = batchPrimaryImageUrls(rspuIds);
         Map<String, Long> variantCountMap = batchVariantCounts(rspuIds);
@@ -166,7 +168,7 @@ public class PublicCatalogService {
             item.setPositioningLabel(rspu.getPositioningLabel());
             item.setColorPrimaryName(rspu.getColorPrimaryName());
             item.setMaterialTags(parseStringList(rspu.getMaterialTags()));
-            item.setRetailPrice(rspu.getRetailPrice());
+            item.setRetailPrice(PricingService.derived(rspu) ? derived.get(rspu.getRspuId()) : rspu.getRetailPrice());
             item.setPrimaryImageUrl(primaryImageMap.get(rspu.getRspuId()));
             item.setVariantCount(variantCountMap.getOrDefault(rspu.getRspuId(), 0L).intValue());
             item.setCreatedAt(rspu.getCreatedAt());
@@ -287,7 +289,7 @@ public class PublicCatalogService {
     /**
      * 公开商品详情（仅在售 active 产品，下架/不存在一律 404）。
      *
-     * <p>红线同 {@link #listProducts}：不联查 RSKU/工厂，价格仅零售参考价。</p>
+     * <p>目录与规格只返回可展示的售价。</p>
      *
      * @param rspuId RSPU ID
      * @return 商品详情（含全部图片与变体）
@@ -310,7 +312,8 @@ public class PublicCatalogService {
         detail.setMaterialTags(parseStringList(rspu.getMaterialTags()));
         detail.setFabricTags(parseStringList(rspu.getFabricTags()));
         detail.setDescription(rspu.getDescription());
-        detail.setRetailPrice(rspu.getRetailPrice());
+        detail.setRetailPrice(PricingService.derived(rspu)
+            ?catalogMarkup.prices(List.of(rspu),false,null).get(rspuId):rspu.getRetailPrice());
         detail.setReferencePriceBand(rspu.getReferencePriceBand());
         detail.setProductLevel(rspu.getProductLevel());
         detail.setWarrantyYears(rspu.getWarrantyYears());
@@ -372,6 +375,7 @@ public class PublicCatalogService {
         List<RspuVariant> variants = rspuVariantMapper.selectList(new QueryWrapper<RspuVariant>()
             .eq("rspu_id", rspu.getRspuId())
             .orderByAsc("created_at"));
+        Map<String,BigDecimal> derived=PricingService.derived(rspu)?catalogMarkup.prices(List.of(rspu),true,null):Map.of();
         return variants.stream().map(variant -> {
             PublicProductDetailResponse.VariantItem item = new PublicProductDetailResponse.VariantItem();
             item.setVariantId(variant.getVariantId());
@@ -384,7 +388,7 @@ public class PublicCatalogService {
             item.setColorText(variant.getColorText());
             item.setMaterialCode(variant.getMaterialCode());
             item.setMaterialText(variant.getMaterialText());
-            item.setRetailPrice(PricingService.catalogSalePrice(rspu, variant));
+            item.setRetailPrice(derived.getOrDefault(variant.getVariantId(),PricingService.catalogSalePrice(rspu, variant)));
             return item;
         }).toList();
     }
