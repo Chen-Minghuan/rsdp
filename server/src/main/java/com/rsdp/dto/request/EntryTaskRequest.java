@@ -8,11 +8,30 @@ import java.util.UUID;
 
 /** 保存整份 Excel 修订，版本号与 Excel 预览版本分别校验。 */
 public record EntryTaskRequest(long revision, @Valid @NotNull ExcelAiMappingRequest settings,
-                               Map<Integer, Specification> specifications) {
+                               Map<Integer, Specification> specifications, Map<Integer,Component> references,
+                               boolean recognize, boolean vectorize) {
+    /** 未选择时旧草稿绝不触发外部调用。 */
+    public EntryTaskRequest(long revision, ExcelAiMappingRequest settings, Map<Integer,Specification> specifications,
+                            Map<Integer,Component> references) {
+        this(revision,settings,specifications,references,false,false);
+    }
+    /** 兼容无跨表复用决策的原始草稿。 */
+    public EntryTaskRequest(long revision, ExcelAiMappingRequest settings, Map<Integer,Specification> specifications) {
+        this(revision,settings,specifications,null);
+    }
+
     /** 规格证据、展示用途及明确共图范围，按原始行定位。 */
     public record Specification(String structure, String direction, String unit, String imageRole,
                                 List<Integer> shareWith, boolean primary, String kind,
-                                List<Component> components, Map<String, Picture> pictures) {
+                                List<Component> components, Map<String, Picture> pictures,
+                                String name, String finish, boolean sharedPrice, boolean pendingModel,
+                                String priceTier, boolean omitQuote) {
+        /** 兼容旧版逐图配置请求。 */
+        public Specification(String structure, String direction, String unit, String imageRole,
+                             List<Integer> shareWith, boolean primary, String kind,
+                             List<Component> components, Map<String, Picture> pictures) {
+            this(structure,direction,unit,imageRole,shareWith,primary,kind,components,pictures,null,null,false,false,null,false);
+        }
         /** 兼容原先按行配置的草稿。 */
         public Specification(String structure, String direction, String unit, String imageRole,
                              List<Integer> shareWith, boolean primary) {
@@ -21,8 +40,11 @@ public record EntryTaskRequest(long revision, @Valid @NotNull ExcelAiMappingRequ
         /** 旧草稿未指定类型时仍为普通单件。 */
         public String kind() { return kind == null ? "single" : kind; }
     }
-    /** 明细只允许引用本次同组内已核实的模块行。 */
-    public record Component(int row, int quantity) {}
+    /** 行号用于本组模块，已有单件按本厂供应和预选版本引用。 */
+    public record Component(int row, int quantity, String supply, String version) {
+        /** 原有模块行引用保持兼容。 */
+        public Component(int row,int quantity) { this(row,quantity,null,null); }
+    }
     /** 按图片内容独立指定用途与目标，空目标仅作为来源证据。 */
     public record Picture(String role, List<Integer> targets, boolean primary) {}
     /** 冻结勾选集合。 */

@@ -1,15 +1,16 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
-import { useEntryTask } from './entryTask'
+import { useEntryTask, suggestEntryKind } from './entryTask'
 import { useExcelImportStore } from './excelImport'
 import { useUserStore } from './user'
-import { openEntry, saveEntry, previewEntry, confirmEntry } from '@/api/entryTask'
+import { deleteEntry, openEntry, saveEntry, previewEntry, confirmEntry, joinEntries, reopenMapping } from '@/api/entryTask'
 import { getExcelAiPreviewData, previewWorkbookSection, previewExcelAiImport } from '@/api/product'
 import type { EntryTask } from '@/types/entryTask'
 
 vi.mock('@/api/entryTask', () => ({
-  openEntry: vi.fn(), saveEntry: vi.fn(), previewEntry: vi.fn(), confirmEntry: vi.fn(), listEntries: vi.fn()
+  deleteEntry: vi.fn(), openEntry: vi.fn(), saveEntry: vi.fn(), previewEntry: vi.fn(), confirmEntry: vi.fn(), listEntries: vi.fn(),
+  joinEntries: vi.fn(), reopenMapping: vi.fn()
 }))
 vi.mock('@/api/product', () => ({ getExcelAiPreviewData: vi.fn(), previewWorkbookSection: vi.fn(), previewExcelAiImport: vi.fn() }))
 
@@ -36,6 +37,36 @@ beforeEach(() => {
   vi.mocked(getExcelAiPreviewData).mockResolvedValue({
     batchId: 'batch', headers: ['型号'], productHeaders: [], variantHeaders: [], groups: [], rows: [], totalRows: 3, previewRevision: 3
   })
+})
+
+const record = {
+  id: 'batch', revision: 2, active: false, name: '报价.xlsx', sheet: 0, first_row: 2,
+  factory: 'T001', total: 42, done: 39, remaining: 3
+}
+
+it('删除仅移除已确认的记录，不影响同一文件的其他工作表', async () => {
+  const entry = useEntryTask()
+  entry.records = [record, { ...record, id: 'other', sheet: 1 }]
+  vi.mocked(deleteEntry).mockResolvedValue(true)
+  expect(await entry.removeRecord(entry.records[0])).toBe(true)
+  expect(deleteEntry).toHaveBeenCalledWith('batch', 2)
+  expect(entry.records.map(r => r.id)).toEqual(['other'])
+})
+
+it('执行中和已替换的记录不能删除，服务端拒绝后保留原记录', async () => {
+  const entry = useEntryTask()
+  const excel = useExcelImportStore()
+  entry.records = [{ ...record, active: true }]
+  expect(await entry.removeRecord(entry.records[0])).toBe(false)
+  const old = entry.records[0]
+  entry.records = [record]
+  expect(await entry.removeRecord(old)).toBe(false)
+  expect(deleteEntry).not.toHaveBeenCalled()
+  vi.mocked(deleteEntry).mockRejectedValue(new Error('草稿已更新'))
+  expect(await entry.removeRecord(entry.records[0])).toBe(false)
+  expect(excel.errorMessage).toBe('草稿已更新')
+  expect(entry.records).toHaveLength(1)
+  expect(entry.busy).toBe(false)
 })
 
 it('工作表和区段切换沿用服务端原件，每次使用新的预览批次', async () => {
@@ -88,6 +119,23 @@ it('保存和账号切换都不触发确认', async () => {
   expect(confirmEntry).not.toHaveBeenCalled()
 })
 
+it('摘要返回前草稿变化，丢弃原确认凭据并要求重新保存', async () => {
+  const entry = useEntryTask()
+  await entry.resume('batch')
+  entry.selected = ['d2']
+  vi.mocked(previewEntry).mockImplementationOnce(async () => {
+    entry.vectorize = !entry.vectorize
+    await nextTick()
+    return { token: 'stale', products: 1, rows: 1, factory: 'T001' }
+  })
+  await entry.preview()
+  expect(entry.summary).toBeUndefined()
+  expect(entry.dirty).toBe(true)
+  expect(useExcelImportStore().errorMessage).toContain('草稿已变化')
+  await entry.confirm()
+  expect(confirmEntry).not.toHaveBeenCalled()
+})
+
 it('整套不能引用其他组模块，换清单会使原凭据失效', async () => {
   const entry = useEntryTask()
   vi.mocked(openEntry).mockResolvedValue({
@@ -112,4 +160,93 @@ it('整套不能引用其他组模块，换清单会使原凭据失效', async (
   entry.selected = []
   await entry.confirm()
   expect(confirmEntry).not.toHaveBeenCalled()
+})
+
+it.each(['T001', 'T002'])('联合预览核对每份文件的工厂，再恢复首份映射 %s', async factory => {
+  const excel = useExcelImportStore()
+  excel.fileList = ['桌.xlsx', '椅.xlsx'].map(name => ({
+    name, file: { name, size: 120 }
+  })) as unknown as typeof excel.fileList
+  const first = { entryTask: true, reusableWorkbook: true, batchId: 'first', suggestedMapping: {},
+    priceColumns: [], previewRows: [], headers: [], suggestedFactoryCode: 'T001' }
+  vi.mocked(previewExcelAiImport).mockResolvedValueOnce(first)
+    .mockResolvedValueOnce({ ...first, batchId: 'second', suggestedFactoryCode: factory })
+  vi.mocked(reopenMapping).mockResolvedValue(first)
+  await excel.handlePreview()
+  if (factory === 'T001') {
+    expect(joinEntries).toHaveBeenCalledWith(factory, ['first', 'second'])
+    expect(reopenMapping).toHaveBeenCalledWith('first')
+    expect(excel.mappingResponse?.batchId).toBe('first')
+  } else {
+    expect(excel.errorMessage).toContain('椅.xlsx')
+    expect(joinEntries).not.toHaveBeenCalled()
+    expect(reopenMapping).not.toHaveBeenCalled()
+  }
+  expect(confirmEntry).not.toHaveBeenCalled()
+})
+
+it('恢复旧任务明确选择的出厂价，未选的售价保持排除', async () => {
+  const entry = useEntryTask()
+  const excel = useExcelImportStore()
+  vi.mocked(openEntry).mockResolvedValue({
+    ...saved, prices: ['出厂价', '零售价'].map(header => ({ header, materialName: '', suggestedField: '' })),
+    form: { ...saved.form, settings: { ...saved.form.settings, selectedPriceColumns: ['出厂价'] } }
+  })
+  await entry.resume('batch')
+  expect(excel.priceColumnRoles).toEqual({ 出厂价: 'factory', 零售价: 'none' })
+  expect(excel.unconfirmedPriceColumns).toEqual([])
+})
+
+it('经典模块组合与原子模块分开建议，普通行不自动推断', () => {
+  expect(suggestEntryKind('single', '经典模块组合')).toBe('bundle')
+  expect(suggestEntryKind('single', '模块01/SX')).toBe('module')
+  expect(suggestEntryKind('bundle', '一桌四椅')).toBe('bundle')
+  expect(suggestEntryKind('single', '通用中几')).toBeUndefined()
+})
+
+it('批量采用只修改未完成行且保留明细版本，未自动选择或提交', async () => {
+  const entry = useEntryTask()
+  await entry.resume('batch')
+  const part = { task: 'src', file: '椅子.xlsx', row: 9, quantity: 1, supply: 'q1', version: 'v1' }
+  const hint = { name: '主椅', row: 3, kind: 'reference' as const, parts: [part] }
+  const suite = { name: '一桌四椅', row: 4, kind: 'bundle' as const,
+    parts: [part, { ...part, supply: 'q2', quantity: 3 }] }
+  expect(entry.adopt([{ ...hint, row: 2 }, { ...hint, issue: '厂号不同' }], false)).toBe(0)
+  expect(entry.adopt([hint, suite], false)).toBe(2)
+  expect(entry.references[3]).toMatchObject({ supply: 'q1', version: 'v1' })
+  expect(entry.specs[4].omitQuote).toBe(true)
+  expect(entry.specs[4].components?.[1].quantity).toBe(3)
+  expect(entry.adopt([suite], true)).toBe(0)
+  expect(entry.selected).toEqual([])
+  expect(confirmEntry).not.toHaveBeenCalled()
+  await nextTick()
+  expect(entry.dirty).toBe(true)
+})
+
+it('首次打开录入中心默认选中两项，允许单独取消', () => {
+  const entry = useEntryTask()
+  expect(entry.recognize && entry.vectorize).toBe(true)
+  entry.recognize = false
+  expect(entry.vectorize).toBe(true)
+})
+
+it('新任务默认识别并生成向量，旧任务保持原选择，缺少开关的历史草稿不自动发送', async () => {
+  const entry = useEntryTask()
+  await entry.resume('batch')
+  expect(entry.recognize).toBe(false)
+  expect(entry.vectorize).toBe(false)
+  entry.recognize = true
+  await nextTick()
+  expect(entry.dirty).toBe(true)
+  const next = { ...saved, revision: 3, form: { ...saved.form, recognize: true, vectorize: false } }
+  vi.mocked(saveEntry).mockResolvedValue(next)
+  await entry.save()
+  expect(saveEntry).toHaveBeenCalledWith(expect.objectContaining({ recognize: true, vectorize: false }))
+  entry.reset()
+  expect(entry.recognize).toBe(true)
+  expect(entry.vectorize).toBe(true)
+  vi.mocked(openEntry).mockResolvedValue(next)
+  await entry.resume('batch')
+  expect(entry.recognize).toBe(true)
+  expect(entry.vectorize).toBe(false)
 })

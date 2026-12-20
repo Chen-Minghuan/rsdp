@@ -21,6 +21,13 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class ProductEntryService {
+    private final com.rsdp.mapper.RspuMapper products;
+    private final com.rsdp.security.datascope.DataScopeHelper access;
+    private final SupplierProductRefService productRefs;
+    private final SupplierIdentityResolutionService identities;
+    private final AuditLogService audit;
+    private final EntryRelations relations;
+    private final EntryCollection collection;
     private final ProductEntryLedger ledger;
     private final EntryComposition composition;
     private final ExcelAiImportService excel;
@@ -30,7 +37,12 @@ public class ProductEntryService {
 
     public record Task(String id, String fileName, long revision, List<com.rsdp.dto.response.PriceColumnInfo> prices, EntryTaskRequest form,
                        List<ProductEntryLedger.Draft> drafts, ProductEntryLedger.Receipt active) {}
-    public record Summary(UUID token, int products, int rows, String factory) {}
+    public record Summary(UUID token, int products, int rows, String factory, int references) {
+        /** 兼容此前不包含复用行的确认摘要。 */
+        public Summary(UUID token,int products,int rows,String factory) {
+            this(token,products,rows,factory,0);
+        }
+    }
     private record Frozen(long preview, Map<Integer,List<String>> images) {}
 
     private String owner() {
@@ -84,17 +96,188 @@ public class ProductEntryService {
         return ledger.open(data.getFirst(),EntryTaskRequest.class);
     }
 
+    /** 查询本文件对应工厂可直接选择的单品供应，不返回成本。 */
+    public List<Map<String,Object>> available(String id,String keyword) {
+        var batch=source(id,false);
+        excel.checkEntryFactory(batch.getFactoryCode());
+        return composition.search(batch.getFactoryCode(),keyword);
+    }
+
+    /** 只为本人可访问的同厂联合来源列出明细与引用依据。 */
+    public List<EntryRelations.Advice> suggestions(String id) {
+        var batch=source(id,false);
+        excel.checkEntryFactory(batch.getFactoryCode());
+        return relations.suggest(batch);
+    }
+
+    public record Correction(UUID draft,String original,String model) {}
+    public record Supplement(UUID draft,int row,String hash,String role,List<String> inventory) {}
+
+    /** 只列出本任务尚未校正的厂号，原始声明保留作审计。 */
+    public List<Map<String,Object>> reviews(String id) {
+        var batch=source(id,false);
+        return db.queryForList("""
+            SELECT m.draft_id AS draft,m.raw_model AS original,p.product_name AS name,p.rspu_code AS code
+            FROM entry_model_review m JOIN product_entry_draft d ON m.draft_id=d.draft_id AND d.target_id=m.rspu_id
+            JOIN rspu_master p ON p.rspu_id=m.rspu_id
+            WHERE d.task_id=? AND m.factory_code=? AND m.resolved_at IS NULL AND p.deleted_at IS NULL
+            ORDER BY d.source_rows
+            """,id,batch.getFactoryCode());
+    }
+
+    private String editableTarget(ExcelImportBatch batch,UUID draft,Integer row) {
+        var found=db.queryForList("""
+            SELECT p.rspu_id FROM product_entry_draft d JOIN rspu_master p ON d.target_id=p.rspu_id
+            WHERE d.draft_id=? AND d.task_id=? AND d.state='done' AND p.deleted_at IS NULL
+              AND (?::int IS NULL OR ?=ANY(d.source_rows))
+              AND EXISTS (SELECT FROM rspu_factory_mapping m WHERE m.factory_code=? AND m.rspu_id=p.rspu_id AND m.status='active')
+            FOR UPDATE OF p
+            """,String.class,draft,batch.getBatchId(),row,row,batch.getFactoryCode());
+        if (found.size()!=1) throw new BusinessException("商品来源或工厂已变化，请重新核对");
+        access.assertCanManageRspu(products.selectById(found.getFirst()));
+        return found.getFirst();
+    }
+
+    /** 只允许为本任务已录待核的款式建立正式厂号映射，不能覆盖其他款式。 */
+    @Transactional
+    public void correct(String id,Correction correction) {
+        var batch=source(id,true);
+        String factory=batch.getFactoryCode();
+        String target=editableTarget(batch,correction.draft(),null);
+        String model=Objects.toString(correction.model(),"").strip();
+        String key=com.rsdp.util.SourceCodeNormalizer.normalize(model);
+        if (model.isBlank() || model.length()>128 || model.matches("(?s).*\\p{Cntrl}.*")
+                || key==null || key.isBlank() || key.length()>128)
+            throw new BusinessException("请输入有效的工厂型号");
+        var unresolved=db.queryForList("""
+            SELECT raw_model FROM entry_model_review WHERE factory_code=? AND resolved_at IS NULL AND rspu_id<>?
+            """,String.class,factory,target);
+        if (unresolved.stream().map(com.rsdp.util.SourceCodeNormalizer::normalize).anyMatch(key::equals)
+                || identities.resolve(factory,null,model).isPresent())
+            throw new BusinessException("厂号已有归属或存在其他待核记录");
+        if (db.update("""
+            UPDATE entry_model_review SET corrected_model=?,resolved_by=?,resolved_at=now()
+            WHERE draft_id=? AND factory_code=? AND rspu_id=? AND raw_model=? AND resolved_at IS NULL
+            """,model,owner(),correction.draft(),factory,target,correction.original())!=1)
+            throw new BusinessException("待校正记录已变化，请刷新");
+        productRefs.resolveOrCreate(new SupplierProductRefService.ResolveCommand(target,factory,null,"entry_review",model,
+            products.selectById(target).getProductName(),id));
+        audit.logUpdate("entry_model_review",target,correction.original(),model,SecurityOperatorContext.currentUsername());
+        db.update("UPDATE product_entry_draft SET note='已核实厂号' WHERE draft_id=? AND NOT EXISTS(SELECT FROM entry_model_review WHERE draft_id=? AND resolved_at IS NULL)",
+            correction.draft(),correction.draft());
+    }
+
+    private List<String> inventory(String target) {
+        return db.queryForList("""
+            SELECT coalesce(content_hash,image_id) FROM image_assets WHERE rspu_id=? AND deleted_at IS NULL ORDER BY image_id
+            """,String.class,target);
+    }
+
+    /** 返回当前已保存图片指纹，供新增图片与原图逐一比对。 */
+    @Transactional
+    public List<String> inventory(String id,UUID draft,int row) {
+        return inventory(editableTarget(source(id,false),draft,row));
+    }
+
+    /** 只补充明确选定的原图，不替换主图、不删除旧图。 */
+    @Transactional
+    public String supplement(String id,Supplement choice) {
+        var batch=source(id,true);
+        String target=editableTarget(batch,choice.draft(),choice.row());
+        var old=inventory(target);
+        if (!old.equals(choice.inventory()) || choice.hash()==null || old.contains(choice.hash()))
+            throw new BusinessException("图片清单已变化或已存在，请重新核对");
+        if (choice.role()==null || !Set.of("style","scene","dimension","factory").contains(choice.role()))
+            throw new BusinessException("请明确补图用途");
+        String image=excel.attachEntryImage(batch,choice.row(),choice.hash(),target);
+        bindImage(image,target,null,choice.role(),false);
+        db.update("""
+            INSERT INTO image_occurrence(occurrence_id,draft_id,image_id,source_locator)
+            VALUES(?,?,?,jsonb_build_object('batch',?::text,'sheet',?::int,'row',?::int,'supplement',true))
+            """,UUID.randomUUID(),choice.draft(),image,id,batch.getSheetIndex(),choice.row());
+        audit.logUpdate("rspu_master",target,old,inventory(target),SecurityOperatorContext.currentUsername());
+        return image;
+    }
+
+    /** 关联一组同厂工作簿。 */
+    @Transactional
+    public UUID connect(String factory,List<String> ids) {
+        if (ids==null || ids.size()<2 || ids.size()>32 || ids.stream().anyMatch(Objects::isNull)
+                || new HashSet<>(ids).size()!=ids.size()) throw new BusinessException("请选择 2–32 份不同的文件");
+        excel.checkEntryFactory(factory);
+        var sources=ids.stream().sorted().map(id->source(id,true)).toList();
+        for (var batch:sources) {
+            db.update("INSERT INTO entry_file_factory VALUES(?,?) ON CONFLICT DO NOTHING",batch.getEntryFileHash(),factory);
+            if (!factory.equals(db.queryForObject("SELECT factory_code FROM entry_file_factory WHERE file_hash=?",
+                    String.class,batch.getEntryFileHash()))) throw new BusinessException("工作簿已关联其他工厂");
+        }
+        return collection.connect(sources,factory);
+    }
+
+    /** 从同一用户的联合任务继续配置尚未提交的文件。 */
+    public ExcelAiMappingResponse reopen(String id) {
+        var batch=source(id,false);
+        if (!db.queryForObject("SELECT EXISTS(SELECT FROM entry_source_member WHERE batch_id=?)",Boolean.class,id))
+            throw new BusinessException("联合来源不存在");
+        var result=new ExcelAiMappingResponse();
+        result.setEntryTask(true);
+        result.setBatchId(id);
+        result.setSuggestedFactoryCode(batch.getFactoryCode());
+        result.setSuggestedMapping(excel.loadColumnMapping(batch));
+        result.setPriceColumns(excel.loadPriceColumns(batch));
+        result.setHeaders(excel.getPreviewData(id).getHeaders());
+        result.setSheetIndex(batch.getSheetIndex());
+        result.setPreviewRevision(batch.getPreviewRevision());
+        result.setStandardFields(ExcelAiStandardFields.MAPPABLE_FIELDS);
+        return result;
+    }
+
+    // 重新检查后台任务，避免图片处理尚未结束时丢失进度与重试入口。
+    private static final String ACTIVE_SQL = """
+        EXISTS (SELECT FROM product_entry_confirmation c WHERE c.task_id=b.batch_id AND c.status='running')
+        OR EXISTS (SELECT FROM async_task a JOIN product_entry_draft x ON x.draft_id::text=a.input_data->>'entryDraft'
+                   WHERE x.task_id=b.batch_id AND a.task_type='entry_media' AND a.status IN ('pending','processing'))
+        """;
+
+    /** 删除列表记录及其续办入口。已确认的商品、来源、跨表引用与审计账本继续保留。 */
+    @Transactional
+    public void delete(String id, long revision) {
+        // 锁顺序与预检、确认、保存一致。尚未配置的联合文件只有来源锁。
+        if (revision < 0) throw new BusinessException("录入记录版本无效");
+        if (revision > 0) ledger.editable(id,owner(),revision);
+        var batch = source(id,true);
+        if (revision == 0 && !Boolean.TRUE.equals(db.queryForObject("""
+            SELECT EXISTS(SELECT FROM entry_source_member WHERE batch_id=?)
+               AND NOT EXISTS(SELECT FROM product_entry_task WHERE excel_batch_id=?)
+            """,Boolean.class,id,id)))
+            throw new BusinessException(409,"录入记录已变化，请刷新后再删除");
+        if (Boolean.TRUE.equals(db.queryForObject("SELECT ("+ACTIVE_SQL+") FROM excel_import_batch b WHERE batch_id=?",
+                Boolean.class,id)))
+            throw new BusinessException(409,"任务正在执行，请等待结束后再删除");
+
+        // 作废未提交的确认凭据。历史执行结果仍由草稿外键关联，不能级联删除。
+        db.update("DELETE FROM product_entry_confirmation WHERE task_id=? AND status='preview' AND request_id IS NULL",id);
+        db.update("UPDATE excel_import_batch SET status='entry_deleted', updated_at=now() WHERE batch_id=?",id);
+        audit.logDelete("excel_import_batch",id,Map.of("source","entry_draft","revision",revision,
+            "factory",batch.getFactoryCode()),SecurityOperatorContext.currentUsername());
+    }
+
     /** 只列出当前用户仍有权访问的任务。 */
     public List<Map<String,Object>> list() {
         var tasks = db.queryForList("""
-            SELECT t.task_id AS id,b.file_name AS name,t.factory_code AS factory,
-                b.sheet_index AS sheet, min(d.source_rows[1]) AS first_row, count(*) AS total,
-                count(*) FILTER (WHERE d.state='done') AS done,
-                count(*) FILTER (WHERE d.state NOT IN ('done','excluded')) AS remaining
-            FROM product_entry_task t JOIN excel_import_batch b ON b.batch_id=t.excel_batch_id
-            JOIN product_entry_draft d ON d.task_id=t.task_id WHERE t.owner_id=?
-            GROUP BY t.task_id,b.file_name,b.sheet_index ORDER BY t.updated_at DESC
-            """,owner());
+            SELECT b.batch_id AS id,b.file_name AS name,b.factory_code AS factory,
+                b.sheet_index AS sheet,coalesce(min(d.source_rows[1]),b.data_start_row) AS first_row,
+                count(d.draft_id) AS total,count(*) FILTER (WHERE d.state='done') AS done,
+                count(*) FILTER (WHERE d.state NOT IN ('done','excluded')) AS remaining,
+                m.collection_id AS collection, t.task_id IS NULL AS unmapped,
+                coalesce(t.revision,0) AS revision, (%s) AS active
+            FROM excel_import_batch b LEFT JOIN product_entry_task t ON t.excel_batch_id=b.batch_id
+            LEFT JOIN entry_source_member m ON m.batch_id=b.batch_id
+            LEFT JOIN product_entry_draft d ON d.task_id=t.task_id
+            WHERE b.status='entry_draft' AND b.created_by=? AND (t.owner_id=? OR (m.batch_id IS NOT NULL AND t.task_id IS NULL))
+            GROUP BY b.batch_id,t.task_id,m.collection_id,t.updated_at
+            ORDER BY coalesce(t.updated_at,b.updated_at) DESC
+            """.formatted(ACTIVE_SQL),owner(),owner());
         return tasks.stream().filter(t -> {
             try { excel.checkEntryFactory((String)t.get("factory")); return true; }
             catch (BusinessException denied) { return false; }
@@ -139,9 +322,20 @@ public class ProductEntryService {
             batch.getEntryFileHash(),factory);
         if (!factory.equals(db.queryForObject("SELECT factory_code FROM entry_file_factory WHERE file_hash=?",
                 String.class,batch.getEntryFileHash()))) throw new BusinessException("同一工作簿的所有工作表必须使用同一工厂");
-        var groups = excel.entryGroups(batch,request);
+        var pending=db.queryForList("SELECT raw_model FROM entry_model_review WHERE factory_code=? AND resolved_at IS NULL",String.class,factory);
+        var groups = excel.entryGroups(batch,form,collection.checks(id),new HashSet<>(pending));
         if (groups.isEmpty()) throw new BusinessException("没有可核对的商品，请检查映射");
-        ledger.replace(id,groups);
+        relations.validate(batch,form.references(),groups);
+        ledger.replace(id,groups.stream().map(group->{
+            if (reference(form,group.rows())==null) return group;
+            int row=group.rows().getFirst();
+            var spec=spec(form,row);
+            if (spec.pendingModel() || spec.primary() || !"single".equals(spec.kind())
+                || spec.pictures()!=null && !spec.pictures().isEmpty()
+                || request.getPreviewEdits()!=null && request.getPreviewEdits().stream().anyMatch(v->v.getRowIndex()==row))
+                throw new BusinessException("第 "+row+" 行引用与独立编辑冲突，请先撤销其中一项");
+            return new ProductEntryLedger.Input(group.rows(),group.payload(),null,false);
+        }).toList());
         db.update("UPDATE excel_import_batch SET factory_code=?,retention_hold=true WHERE batch_id=?",factory,id);
         if (form.revision()!=0) {
             db.update("UPDATE product_entry_task SET settings_cipher=?,revision=revision+1,updated_at=now() WHERE task_id=?",
@@ -167,14 +361,21 @@ public class ProductEntryService {
         var form = read(id);
         var token = ledger.preview(id,owner(),selection.revision(),selection.ids(),frozen(batch,form));
         var selected = new HashSet<>(selection.ids());
-        int count = 0;
+        int count = 0, reused = 0;
         for (var draft : ledger.drafts(id)) {
             if (!selected.contains(draft.id())) continue;
             var included = new HashSet<>(draft.rows());
             if (form.settings().getSkipRows()!=null) included.removeAll(form.settings().getSkipRows());
             count += included.size();
+            var reuse=reference(form,included);
+            if (reuse!=null) {
+                composition.referenceTarget(batch.getFactoryCode(),reuse);
+                reused++;
+                continue;
+            }
             var specs = specifications(form,included);
             EntryComposition.validate(specs);
+            composition.verifyReferences(batch.getFactoryCode(),specs);
             var primaries = new HashMap<Integer,String>();
             for (var picture : pictures(specs).entrySet()) {
                 var v = picture.getValue();
@@ -199,7 +400,14 @@ public class ProductEntryService {
                     throw new BusinessException("场景或尺寸证据不能设为主图");
             }
         }
-        return new Summary(token,selected.size(),count,batch.getFactoryCode());
+        return new Summary(token,selected.size()-reused,count,batch.getFactoryCode(),reused);
+    }
+
+    private int operatorVersion() {
+        var versions=db.queryForList("SELECT coalesce(token_version,0) FROM sys_user WHERE user_id=? AND status='active'",
+            Integer.class,owner());
+        if (versions.isEmpty()) throw new BusinessException(403,"用户权限已失效");
+        return versions.getFirst();
     }
 
     /** 同键重试只处理原清单中尚无结果的组。 */
@@ -210,6 +418,7 @@ public class ProductEntryService {
         if (previous.requestId()!=null && !confirm.requestId().equals(previous.requestId()))
             throw new BusinessException(409,"确认已受理，请查询原提交结果");
         if ("done".equals(previous.status()) && confirm.requestId().equals(previous.requestId())) return get(id);
+        int authVersion=operatorVersion();
         var writer = excel.openWriter(batch,form.settings());
         ledger.execute(id,owner(),confirm.token(),confirm.requestId(),cipher -> {
             var latest = source(id,true);
@@ -218,18 +427,30 @@ public class ProductEntryService {
             excel.saveEntryTemplate(latest,form.settings());
         },work -> {
             var input = ledger.open(work.payload(),ExcelAiImportService.EntryRows.class);
-            Set<Integer> primary = new HashSet<>();
-            if (form.specifications()!=null) form.specifications().forEach((row,s) -> {
-                if (s.primary() && "style".equals(s.imageRole())) primary.add(row);
-            });
+            if (operatorVersion()!=authVersion) throw new BusinessException(403,"账号权限已变化，请重新登录后续办");
+            excel.checkEntryFactory(batch.getFactoryCode());
+            var reuse=reference(form,input.values().stream().map(row -> Integer.valueOf(row.get("__rowIndex__"))).toList());
+            if (reuse!=null) {
+                String existing=composition.referenceTarget(batch.getFactoryCode(),reuse);
+                return new ProductEntryLedger.Written(existing,"已复用本厂单品，未新增报价或改写原商品");
+            }
             var specs = specifications(form,input.values().stream().map(row -> Integer.valueOf(row.get("__rowIndex__"))).toList());
             EntryComposition.validate(specs);
-            var result = writer.write(input,primary,specs);
+            composition.verifyReferences(batch.getFactoryCode(),specs);
+            var result = writer.write(input,specs);
             composition.save(batch.getFactoryCode(),specs,result.lines());
             bind(work.id(),batch,form,result);
-            return new ProductEntryLedger.Written(result.target(),result.note());
+            String note=result.note();
+            if (result.lines().stream().anyMatch(line -> line.pendingCode()!=null))
+                note="已录入，厂号待校正"+(note==null?"":"，"+note);
+            return new ProductEntryLedger.Written(result.target(),note);
         });
         return get(id);
+    }
+
+    private EntryTaskRequest.Component reference(EntryTaskRequest form,Collection<Integer> included) {
+        if (form.references()==null || included.size()!=1) return null;
+        return form.references().get(included.iterator().next());
     }
 
     private Specification spec(EntryTaskRequest form, int row) {
@@ -242,9 +463,8 @@ public class ProductEntryService {
         var decisions = pictures(specs);
         var found = new HashSet<String>();
         var variants = new HashMap<Integer,List<String>>();
-        var used = new HashSet<String>();
         for (var line : result.lines()) {
-            if (line.variants().isEmpty() || !line.variants().stream().allMatch(used::add))
+            if (line.variants().isEmpty())
                 throw new BusinessException("第 "+line.row()+" 行缺少独立规格，请核对方向、模块、配置和报价归属");
             variants.put(line.row(),line.variants());
         }
@@ -252,9 +472,17 @@ public class ProductEntryService {
             var s = specs.get(line.row());
             var source = mapper.createObjectNode().put("batch",batch.getBatchId()).put("sheet",batch.getSheetIndex())
                 .put("row",line.row()).put("revision",batch.getPreviewRevision());
+            if (line.pendingCode()!=null && !line.pendingCode().isBlank())
+                db.update("INSERT INTO entry_model_review(rspu_id,factory_code,raw_model,draft_id) VALUES(?,?,?,?) ON CONFLICT DO NOTHING",
+                    result.target(),batch.getFactoryCode(),line.pendingCode(),draft);
             for (var variant : line.variants()) {
                 var facts = source.deepCopy().put("dimensions",line.dimensions()).put("structure",s.structure())
                     .put("direction",s.direction()).put("unit",s.unit()).put("kind",s.kind());
+                facts.set("measurements",mapper.valueToTree(line.measurements()));
+                facts.set("colorOptions",mapper.valueToTree(line.colors()));
+                facts.set("inherited",mapper.valueToTree(line.inherited()));
+                facts.put("finish",line.finish());
+                if (line.pendingCode()!=null) facts.put("pendingModel",line.pendingCode());
                 db.update("""
                     UPDATE rspu_variant SET plan_evidence=coalesce(plan_evidence,'[]'::jsonb)||jsonb_build_array(?::jsonb)
                     WHERE rspu_id=? AND variant_id=?

@@ -59,6 +59,19 @@ class ProductEntryLedgerTest {
                 var selected = ids.subList(range[0],range[1]);
                 UUID token = tx.execute(s -> ledger.preview(task, "tester", revision, selected, "frozen"));
                 UUID key = UUID.randomUUID();
+                if (revision == 1) {
+                    var denied = assertThrows(BusinessException.class, () -> ledger.execute(task, "tester", token, key,
+                        x -> assertEquals("frozen", ledger.open(x,String.class)), work -> {
+                            if (calls.get() == 1) throw new BusinessException(403,"用户权限已变化");
+                            String target = "RSPU-"+work.id();
+                            db.update("INSERT INTO rspu_master(rspu_id,category_code,category_path,positioning_label) VALUES(?,'FS','[]','TBD')", target);
+                            calls.incrementAndGet();
+                            return new ProductEntryLedger.Written(target,null);
+                        }));
+                    assertEquals(403,denied.getCode());
+                    assertEquals("running",ledger.find(task,token).status());
+                    assertEquals(1,ledger.drafts(task).stream().mapToInt(ProductEntryLedger.Draft::attempts).sum());
+                }
                 ledger.execute(task, "tester", token, key, x -> assertEquals("frozen", ledger.open(x,String.class)), work -> {
                     int index = ledger.open(work.payload(),Integer.class);
                     calls.incrementAndGet();

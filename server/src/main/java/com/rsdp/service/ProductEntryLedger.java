@@ -178,6 +178,8 @@ class ProductEntryLedger {
                     record(token, id, result);
                 });
             } catch (RuntimeException failure) {
+                // 权限撤销中止本轮，保留原凭据与已完成项，不能消耗尚未尝试的商品。
+                if (failure instanceof BusinessException denied && denied.getCode()==403) throw denied;
                 if (!(failure instanceof BusinessException)) {
                     log.warn("商品组执行异常 task={} draft={} type={}",task,id,failure.getClass().getSimpleName());
                 }

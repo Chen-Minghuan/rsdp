@@ -19,6 +19,13 @@ import java.util.Map;
 public class ProductEntryTaskController {
     private final ProductEntryService service;
 
+    /** 删除自己的单条录入记录，按列表版本防止误删新修订。 */
+    @DeleteMapping("/{id}")
+    public Result<Boolean> delete(@PathVariable String id, @RequestParam long revision) {
+        service.delete(id,revision);
+        return Result.ok(true);
+    }
+
     /** 工作簿解析和工厂匹配，不写正式商品。 */
     @PostMapping("/excel")
     public Result<ExcelAiMappingResponse> excel(@RequestPart("file") MultipartFile file,
@@ -33,6 +40,58 @@ public class ProductEntryTaskController {
                                                         @RequestParam int sheetIndex,
                                                         @RequestParam(defaultValue="0") int sectionIndex) {
         return Result.ok(service.switchWorkbookSection(batchId,sheetIndex,sectionIndex));
+    }
+
+    /** 查看同厂跨表引用和组合建议，返回明细位置、可选供应及版本。 */
+    @GetMapping("/{id}/suggestions")
+    public Result<List<com.rsdp.service.EntryRelations.Advice>> suggestions(@PathVariable String id) {
+        return Result.ok(service.suggestions(id));
+    }
+
+    /** 查询本任务仍在等待核实的原始厂号。 */
+    @GetMapping("/{id}/reviews")
+    public Result<List<Map<String,Object>>> reviews(@PathVariable String id) {
+        return Result.ok(service.reviews(id));
+    }
+
+    /** 人工校正厂号，不更改已发编码。 */
+    @PreAuthorize("hasAuthority('product:import') and hasAuthority('product:update')")
+    @PostMapping("/{id}/reviews")
+    public Result<Boolean> correct(@PathVariable String id,@RequestBody ProductEntryService.Correction correction) {
+        service.correct(id,correction);
+        return Result.ok(true);
+    }
+
+    /** 补图前取得已有图片指纹。 */
+    @PreAuthorize("hasAuthority('product:import') and hasAuthority('product:update')")
+    @GetMapping("/{id}/supplements")
+    public Result<List<String>> inventory(@PathVariable String id,@RequestParam java.util.UUID draft,@RequestParam int row) {
+        return Result.ok(service.inventory(id,draft,row));
+    }
+
+    /** 确认新增一张图片，不更改已有主图。 */
+    @PreAuthorize("hasAuthority('product:import') and hasAuthority('product:update')")
+    @PostMapping("/{id}/supplements")
+    public Result<String> supplement(@PathVariable String id,@RequestBody ProductEntryService.Supplement choice) {
+        return Result.ok(service.supplement(id,choice));
+    }
+
+    /** 选择套装明细，工厂由授权的任务确定。 */
+    @GetMapping("/{id}/supplies")
+    public Result<List<Map<String,Object>>> supplies(@PathVariable String id,@RequestParam(defaultValue="") String keyword) {
+        return Result.ok(service.available(id,keyword));
+    }
+
+    /** 关联同厂预览并核对跨表依赖。 */
+    @PostMapping("/collections")
+    public Result<java.util.UUID> connect(@RequestParam String factory,@RequestBody List<String> ids) {
+        return Result.ok(service.connect(factory,ids));
+    }
+
+    /** 恢复联合任务中尚未完成映射的文件。 */
+    @GetMapping("/{id}/mapping")
+    public Result<ExcelAiMappingResponse> mapping(@PathVariable String id) {
+        return Result.ok(service.reopen(id));
     }
 
     /** 查询本人的录入任务。 */

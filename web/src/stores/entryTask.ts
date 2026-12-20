@@ -1,19 +1,29 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
-import { confirmEntry, listEntries, openEntry, previewEntry, saveEntry } from '@/api/entryTask'
+import { confirmEntry, deleteEntry, listEntries, openEntry, previewEntry, saveEntry } from '@/api/entryTask'
 import { getExcelAiPreviewData } from '@/api/product'
 import { useUserStore } from './user'
 import { useExcelImportStore } from './excelImport'
-import type { EntryForm, EntryRecord, EntrySpec, EntrySummary, EntryTask } from '@/types/entryTask'
+import type { EntryAdvice, EntryComponent, EntryForm, EntryRecord, EntrySpec, EntrySummary, EntryTask } from '@/types/entryTask'
 import type { PriceColumnImportMode } from '@/types/product'
+
+/** 仅依据结构或来源角色建议，需在确认清单主动采用。 */
+export function suggestEntryKind(role?: string, structure?: string) {
+  if (role === 'bundle' || /经典(?:模块)?组合|整套/.test(structure ?? '')) return 'bundle'
+  if (role === 'module' || /模块\s*\d+/.test(structure ?? '')) return 'module'
+  return undefined
+}
 
 export const useEntryTask = defineStore('entryTask', () => {
   const excel = useExcelImportStore()
   const task = ref<EntryTask>()
   const records = ref<EntryRecord[]>([])
   const busy = ref(false)
+  const recognize = ref(true)
+  const vectorize = ref(true)
   const selected = ref<string[]>([])
   const summary = ref<EntrySummary>()
+  const references = ref<Record<number, EntryComponent>>({})
   const specs = ref<Record<number, EntrySpec>>({})
   const missing = computed(() => task.value?.drafts.filter(d => d.state !== 'done' && d.state !== 'excluded') ?? [])
   const done = computed(() => task.value?.drafts.filter(d => d.state === 'done') ?? [])
@@ -27,6 +37,9 @@ export const useEntryTask = defineStore('entryTask', () => {
   function reset() {
     task.value = undefined
     specs.value = {}
+    recognize.value = true
+    vectorize.value = true
+    references.value = {}
     selected.value = []
     summary.value = undefined
     pending = undefined
@@ -54,6 +67,8 @@ export const useEntryTask = defineStore('entryTask', () => {
     const rules = rows.map(row => specs.value[row]).filter(Boolean)
     const pictures = rules.flatMap(s => Object.values(s.pictures ?? {}))
     return {
+      pending: rules.filter(s => s.pendingModel).length,
+      omitted: rules.filter(s => s.omitQuote).length,
       modules: rules.filter(s => s.kind === 'module').length,
       bundles: rules.filter(s => s.kind === 'bundle').length,
       pictures: pictures.length,
@@ -72,7 +87,8 @@ export const useEntryTask = defineStore('entryTask', () => {
           throw new Error('第 ' + row + ' 行请明确模块类型或整套构型')
         }
         for (const part of spec.components ?? []) {
-          if (spec.kind !== 'bundle' || !rows.has(part.row) || specs.value[part.row]?.kind !== 'module' ||
+          const valid = part.supply ? part.row === 0 && !!part.version : rows.has(part.row) && specs.value[part.row]?.kind === 'module'
+          if (spec.kind !== 'bundle' || !valid ||
             !Number.isInteger(part.quantity) || part.quantity < 1 || part.quantity > 999) {
             throw new Error('第 ' + row + ' 行请核对本款同厂模块与数量')
           }
@@ -90,7 +106,8 @@ export const useEntryTask = defineStore('entryTask', () => {
       .filter((p): p is [string, PriceColumnImportMode] => p[1] !== 'review')
       .map(([header, role]) => ({ header, role }))
     return {
-      revision: task.value?.revision ?? 0, specifications: specs.value,
+      recognize: recognize.value, vectorize: vectorize.value,
+      revision: task.value?.revision ?? 0, specifications: specs.value, references: references.value,
       settings: {
         batchId: excel.mappingResponse?.batchId ?? '', mapping,
         expectedRevision: excel.currentRevision ?? undefined,
@@ -112,7 +129,7 @@ export const useEntryTask = defineStore('entryTask', () => {
     }
   }
 
-  watch(() => [form().settings, specs.value, excel.rowImageOverrides], () => {
+  watch(() => [form().settings, recognize.value, vectorize.value, specs.value, references.value, excel.rowImageOverrides], () => {
     if (excel.mappingResponse?.entryTask && !busy.value) {
       dirty.value = true
       summary.value = undefined
@@ -154,6 +171,20 @@ export const useEntryTask = defineStore('entryTask', () => {
     if (start === session) records.value = result
   }
 
+  async function removeRecord(record: EntryRecord) {
+    if (record.active || busy.value || !records.value.some(r => r === record)) return false
+    let removed = false
+    await run(async () => {
+      const start = session
+      if (!await deleteEntry(record.id, record.revision)) throw new Error('删除录入记录失败，请刷新后重试')
+      if (start !== session) return
+      records.value = records.value.filter(r => r.id !== record.id)
+      if (excel.mappingResponse?.batchId === record.id) excel.clearAll()
+      removed = true
+    })
+    return removed
+  }
+
   async function resume(id: string) {
     await run(async () => {
       const start = session
@@ -175,8 +206,15 @@ export const useEntryTask = defineStore('entryTask', () => {
       excel.defaultMoq = r.defaultMoq ?? null
       excel.saveAsTemplate = !!r.saveAsTemplate
       excel.templateName = r.templateName ?? ''
-      excel.priceColumnRoles = Object.fromEntries(saved.prices.map(p => [p.header,
-        r.priceColumnSelections?.find(v => v.header === p.header)?.role ?? 'review']))
+      excel.priceColumnRoles = Object.fromEntries(saved.prices.map(({ header }) => {
+        const role = r.priceColumnSelections?.find(v => v.header === header)?.role
+        if (role) return [header, role === 'factory' || role === 'none' ? role : 'review']
+        // 只延续明确选择的旧版出厂价。没有选择记录时仍需人工核实。
+        if (!r.priceColumnSelections && r.selectedPriceColumns) {
+          return [header, r.selectedPriceColumns.includes(header) ? 'factory' : 'none']
+        }
+        return [header, 'review']
+      }))
       excel.setPreviewLayout(data)
       await nextTick()
       excel.defaultShippingFrom = r.defaultShippingFrom ?? ''
@@ -189,6 +227,9 @@ export const useEntryTask = defineStore('entryTask', () => {
       excel.rowImageOverrides = Object.fromEntries(data.rows.map(row => [row.rowIndex, row.overrideImageAssetIds ?? []]))
       task.value = saved
       specs.value = saved.form.specifications ?? {}
+      recognize.value = !!saved.form.recognize
+      vectorize.value = !!saved.form.vectorize
+      references.value = saved.form.references ?? {}
       excel.currentStep = 4
       dirty.value = false
     })
@@ -201,8 +242,16 @@ export const useEntryTask = defineStore('entryTask', () => {
       checkSelection()
       const current = task.value
       const ids = [...selected.value]
+      const before = JSON.stringify(form())
       const result = await previewEntry(current.id, current.revision, ids)
-      if (task.value !== current || JSON.stringify(ids) !== JSON.stringify(selected.value)) return
+      if (task.value !== current) return
+      if (before !== JSON.stringify(form())) {
+        dirty.value = true
+        pending = undefined
+        summary.value = undefined
+        throw new Error('草稿已变化，请重新核对入库清单')
+      }
+      if (JSON.stringify(ids) !== JSON.stringify(selected.value)) return
       // 服务端确认凭据为随机 UUID，同一个摘要沿用同一提交标识。
       pending = { token: result.token, requestId: result.token }
       summary.value = result
@@ -223,6 +272,11 @@ export const useEntryTask = defineStore('entryTask', () => {
         if (task.value !== current) return
         task.value = result
         if (task.value.revision === current.revision || task.value.active) throw err
+        if (selected.value.some(id => result.drafts.find(d => d.id === id)?.state !== 'done')) {
+          selected.value = []
+          pending = undefined
+          throw new Error('任务已变化，所选商品未全部完成。请重新核对清单。')
+        }
       } finally {
         summary.value = undefined
       }
@@ -231,6 +285,29 @@ export const useEntryTask = defineStore('entryTask', () => {
     })
   }
 
-  return { task, records, selected, specs, scope, busy, summary, missing, done, locked, eligible, dirty, savedAt,
-    resume, preview, confirm, save: () => run(persist), refresh: () => run(loadRecords), reset }
+  function adopt(items: EntryAdvice[], whole: boolean) {
+    const remaining = new Set(missing.value.filter(d => d.rows.length === 1).map(d => d.rows[0]))
+    let changed = 0
+    for (const item of items) {
+      const row = item.row
+      const spec = specs.value[row]
+      if (!remaining.has(row) || excel.skippedRows.has(row) || item.issue || references.value[row] ||
+        !item.parts.length || item.parts.some(part => !part.supply || !part.version || part.issue)) continue
+      const parts = item.parts.map(({ quantity, supply, version }) => ({ row: 0, quantity, supply, version }))
+      if (item.kind === 'reference') {
+        if (parts.length !== 1 || parts[0].quantity !== 1 || spec?.pendingModel || spec?.primary ||
+          (spec?.pictures && Object.keys(spec.pictures).length) || (spec?.kind && spec.kind !== 'single')) continue
+        references.value[row] = parts[0]
+      } else {
+        if (spec?.components?.length || spec?.pendingModel || spec?.kind === 'module') continue
+        specs.value[row] = { ...(spec ?? { imageRole: 'bundle', primary: false, shareWith: [] }),
+          kind: 'bundle', structure: spec?.structure || item.name || '组合', components: parts, omitQuote: !whole }
+      }
+      changed++
+    }
+    return changed
+  }
+
+  return { task, records, recognize, vectorize, selected, specs, references, adopt, scope, busy, summary, missing, done, locked, eligible, dirty, savedAt,
+    removeRecord, resume, preview, confirm, save: () => run(persist), refresh: () => run(loadRecords), reset }
 })

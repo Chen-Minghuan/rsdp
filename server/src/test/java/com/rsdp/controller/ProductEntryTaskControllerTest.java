@@ -11,6 +11,50 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class ProductEntryTaskControllerTest {
     @Test
+    void deleteRequiresDisplayedRevision() throws Exception {
+        var service=mock(ProductEntryService.class);
+        var mvc=MockMvcBuilders.standaloneSetup(new ProductEntryTaskController(service)).build();
+        var path="/api/v1/products/entry-tasks/B1";
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(path))
+            .andExpect(status().isBadRequest());
+        verifyNoInteractions(service);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(path).param("revision","7"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data").value(true));
+        verify(service).delete("B1",7L);
+    }
+
+    @Test
+    void connectAndResumeSources() throws Exception {
+        var service=mock(ProductEntryService.class);
+        var mvc=MockMvcBuilders.standaloneSetup(new ProductEntryTaskController(service)).build();
+        mvc.perform(post("/api/v1/products/entry-tasks/collections").param("factory","T001")
+            .contentType(MediaType.APPLICATION_JSON).content("[\"B1\",\"B2\"]")).andExpect(status().isOk());
+        verify(service).connect("T001",java.util.List.of("B1","B2"));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+            "/api/v1/products/entry-tasks/B2/mapping")).andExpect(status().isOk());
+        verify(service).reopen("B2");
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+            "/api/v1/products/entry-tasks/B2/supplies").param("keyword","茶桌")).andExpect(status().isOk());
+        verify(service).available("B2","茶桌");
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+            "/api/v1/products/entry-tasks/B2/suggestions")).andExpect(status().isOk());
+        verify(service).suggestions("B2");
+        var draft=UUID.randomUUID();
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+            "/api/v1/products/entry-tasks/B2/reviews")).andExpect(status().isOk());
+        verify(service).reviews("B2");
+        mvc.perform(post("/api/v1/products/entry-tasks/B2/reviews").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"draft\":\""+draft+"\",\"original\":\"old\",\"model\":\"new\"}")).andExpect(status().isOk());
+        verify(service).correct("B2",new ProductEntryService.Correction(draft,"old","new"));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+            "/api/v1/products/entry-tasks/B2/supplements").param("draft",draft.toString()).param("row","5")).andExpect(status().isOk());
+        verify(service).inventory("B2",draft,5);
+        mvc.perform(post("/api/v1/products/entry-tasks/B2/supplements").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"row\":5}")).andExpect(status().isOk());
+        verify(service).supplement(eq("B2"),any());
+    }
+
+    @Test
     void switchSectionUsesOnlyOwnedBatchAndLocation() throws Exception {
         var service = mock(ProductEntryService.class);
         var mvc = MockMvcBuilders.standaloneSetup(new ProductEntryTaskController(service)).build();

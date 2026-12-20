@@ -5,6 +5,9 @@ const base = '/v1/products/entry-tasks'
 export async function listEntries() {
   return (await apiClient.get<ApiResult<EntryRecord[]>>(base)).data.data
 }
+export async function deleteEntry(id: string, revision: number) {
+  return (await apiClient.delete<ApiResult<boolean>>(base + '/' + encodeURIComponent(id), { params: { revision } })).data.data
+}
 export async function openEntry(id: string) {
   return (await apiClient.get<ApiResult<EntryTask>>(`${base}/${id}`)).data.data
 }
@@ -16,4 +19,48 @@ export async function previewEntry(id: string, revision: number, ids: string[]) 
 }
 export async function confirmEntry(id: string, token: string, requestId: string) {
   return (await apiClient.post<ApiResult<EntryTask>>(`${base}/${id}/confirm`, { token, requestId }, { timeout: 600000 })).data.data
+}
+
+export async function joinEntries(factory: string, ids: string[]) {
+  return (await apiClient.post<ApiResult<string>>(base + '/collections', ids, { params: { factory }, timeout: 300000 })).data.data
+}
+
+export async function reopenMapping(id: string) {
+  return (await apiClient.get<ApiResult<import('@/types/product').ExcelAiMappingResponse>>(
+    base + '/' + encodeURIComponent(id) + '/mapping', { timeout: 120000 }
+  )).data.data
+}
+
+export async function findEntrySupplies(id: string, keyword: string) {
+  return (await apiClient.get<ApiResult<import('@/types/entryTask').EntrySupply[]>>(
+    base + '/' + encodeURIComponent(id) + '/supplies', { params: { keyword } }
+  )).data.data
+}
+
+export async function entrySuggestions(id: string) {
+  return (await apiClient.get<ApiResult<import('@/types/entryTask').EntryAdvice[]>>(
+    base + '/' + encodeURIComponent(id) + '/suggestions', { timeout: 120000 }
+  )).data.data
+}
+
+export interface EntryReview {
+  draft: string
+  original: string
+  name: string
+  code: string
+}
+
+export async function listEntryReviews(id: string) {
+  return (await apiClient.get<ApiResult<EntryReview[]>>(base + '/' + encodeURIComponent(id) + '/reviews')).data.data
+}
+export async function correctEntryModel(id: string, review: EntryReview, model: string) {
+  return apiClient.post(base + '/' + encodeURIComponent(id) + '/reviews',
+    { draft: review.draft, original: review.original, model })
+}
+export async function entryInventory(id: string, draft: string, row: number) {
+  return (await apiClient.get<ApiResult<string[]>>(base + '/' + encodeURIComponent(id) + '/supplements',
+    { params: { draft, row } })).data.data
+}
+export async function supplementEntryImage(id: string, draft: string, row: number, hash: string, role: string, inventory: string[]) {
+  return apiClient.post(base + '/' + encodeURIComponent(id) + '/supplements', { draft, row, hash, role, inventory })
 }

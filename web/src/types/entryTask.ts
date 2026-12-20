@@ -7,8 +7,14 @@ export interface EntryPicture {
 }
 
 export interface EntrySpec {
+  name?: string
+  finish?: string
+  sharedPrice?: boolean
+  pendingModel?: boolean
+  priceTier?: string
+  omitQuote?: boolean
   kind?: 'single' | 'module' | 'bundle'
-  components?: { row: number; quantity: number }[]
+  components?: EntryComponent[]
   pictures?: Record<string, EntryPicture>
   direction?: string
   structure?: string
@@ -18,7 +24,35 @@ export interface EntrySpec {
   shareWith: number[]
 }
 
+export interface EntryComponent {
+  row: number
+  quantity: number
+  supply?: string
+  version?: string
+}
+
+export interface EntryAdvice {
+  row: number
+  name: string
+  kind: 'reference' | 'bundle'
+  issue?: string
+  parts: Array<{
+    task: string
+    file: string
+    row: number
+    quantity: number
+    model?: string
+    label?: string
+    supply?: string
+    version?: string
+    issue?: string
+  }>
+}
+
 export interface EntryForm {
+  recognize?: boolean
+  vectorize?: boolean
+  references?: Record<number, EntryComponent>
   revision: number
   settings: ExcelAiMappingRequest
   specifications: Record<number, EntrySpec>
@@ -46,11 +80,16 @@ export interface EntryTask {
 export interface EntrySummary {
   token: string
   products: number
+  references?: number
   rows: number
   factory: string
 }
 
 export interface EntryRecord {
+  revision: number
+  active: boolean
+  collection?: string
+  unmapped?: boolean
   sheet: number
   first_row: number
   id: string
@@ -59,4 +98,11 @@ export interface EntryRecord {
   total: number
   done: number
   remaining: number
+}
+
+export interface EntrySupply {
+  supply: string
+  variant: string
+  version: string
+  label: string
 }

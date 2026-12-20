@@ -1,3 +1,4 @@
+import { joinEntries, reopenMapping } from '@/api/entryTask'
 import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
 import axios from 'axios'
@@ -232,6 +233,37 @@ export const useExcelImportStore = defineStore('excelImport', () => {
       errorMessage.value = 'Excel 文件大小不能超过 500MB'
       return
     }
+    if (fileList.value.length > 1) {
+      uploading.value = true
+      errorMessage.value = ''
+      const sources: ExcelAiMappingResponse[] = []
+      const controller = new AbortController()
+      uploadAbortController = controller
+      try {
+        let factory = defaultFactoryCode.value
+        for (const item of fileList.value) {
+          if (!item.file || !isExcelFile(item.file) || item.file.size > MAX_FILE_SIZE_BYTES || /\.csv$/i.test(item.name)) {
+            throw new Error('联合处理仅支持有效的 Excel 工作簿，每份不超过 500MB')
+          }
+          const source = await previewExcelAiImport(item.file, 0, controller.signal)
+          if (factory && source.suggestedFactoryCode && factory !== source.suggestedFactoryCode) {
+            throw new Error(item.name + ' 的工厂与同批资料不一致，请分开处理')
+          }
+          factory ||= source.suggestedFactoryCode ?? ''
+          sources.push(source)
+        }
+        if (!factory) throw new Error('未匹配到工厂，请先选择本批文件的工厂')
+        await joinEntries(factory, sources.map(source => source.batchId))
+        if (controller.signal.aborted) return
+        defaultFactoryCode.value = factory
+        await openLinkedSource(sources[0].batchId)
+      } catch (error) {
+        if (!controller.signal.aborted) errorMessage.value = error instanceof Error ? error.message : '联合核对失败'
+      } finally {
+        uploading.value = false
+      }
+      return
+    }
     await runPreview(file, 0)
   }
 
@@ -259,13 +291,17 @@ export const useExcelImportStore = defineStore('excelImport', () => {
   /**
    * 预览指定 sheet 并按响应重建全部映射确认状态（字段映射/品类归一/价格列角色）。
    */
-  async function runPreview(source: File | string, sheetIndex: number, sectionIndex = 0) {
+  async function openLinkedSource(id: string) {
+    await runPreview(id, 0, 0, true)
+  }
+
+  async function runPreview(source: File | string, sheetIndex: number, sectionIndex = 0, linked = false) {
     errorMessage.value = ''
     uploading.value = true
     uploadAbortController = new AbortController()
 
     try {
-      const result = typeof source === 'string'
+      const result = linked ? await reopenMapping(String(source)) : typeof source === 'string'
         ? await previewWorkbookSection(source, sheetIndex, sectionIndex, uploadAbortController.signal)
         : await previewExcelAiImport(source, sheetIndex, uploadAbortController.signal, sectionIndex)
       if (result.entryTask) {
@@ -1206,6 +1242,7 @@ export const useExcelImportStore = defineStore('excelImport', () => {
     pendingTaskCount,
     batchRecovering,
     handlePreview,
+    openLinkedSource,
     handleSwitchSheet,
     switchSection,
     handleImport,

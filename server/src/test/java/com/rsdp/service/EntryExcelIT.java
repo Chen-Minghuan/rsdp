@@ -14,6 +14,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import java.io.ByteArrayOutputStream;
 import java.util.*;
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 @EnabledIfSystemProperty(named="entry.isolated", matches="true")
@@ -24,6 +25,22 @@ import static org.junit.jupiter.api.Assertions.*;
     "storage.type=local","storage.local-path=target/isolated-entry",
     "mybatis-plus.type-handlers-package=com.rsdp.config.typehandler"})
 class EntryExcelIT {
+    private static final com.github.tomakehurst.wiremock.WireMockServer models =
+        new com.github.tomakehurst.wiremock.WireMockServer(0);
+
+    @org.springframework.test.context.DynamicPropertySource
+    static void modelEndpoints(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        models.start();
+        registry.add("rsdp.ai.base-url",models::baseUrl);
+        registry.add("rsdp.ai.embedding-base-url",()->models.baseUrl()+"/embed");
+        registry.add("rsdp.ai.mock.enabled",()->false);
+        registry.add("rsdp.ai.api-key",()->"local-wiremock");
+    }
+
+    @org.junit.jupiter.api.AfterAll
+    static void closeModels() { models.stop(); }
+
+    @Autowired com.rsdp.mapper.ImageAssetsMapper imageAssets;
     @Autowired ProductEntryService service;
     @Autowired JdbcTemplate db;
 
@@ -59,6 +76,9 @@ class EntryExcelIT {
     }
 
     @Autowired ProductQueryService products;
+    @Autowired CatalogMarkup markup;
+    @Autowired com.rsdp.mapper.RspuMapper productMapper;
+    @Autowired EntryComposition composition;
     @Autowired RspuMergeService merges;
     @Autowired DataRetentionCleanupService cleanup;
     @Autowired com.rsdp.service.storage.StorageService storage;
@@ -71,6 +91,71 @@ class EntryExcelIT {
 
     private String path(String id) {
         return db.queryForObject("SELECT storage_path FROM excel_import_batch WHERE batch_id=?", String.class, id);
+    }
+
+    @Test
+    void deleteOnlyOwnedInactiveRecordAndKeepCommittedProducts() throws Exception {
+        login();
+        try (var book = new XSSFWorkbook()) {
+            String prefix="DEL"+System.nanoTime();
+            var sheet=book.createSheet("沙发");
+            var head=sheet.createRow(0);
+            int index=0;
+            for (String name:List.of("型号","名称","尺寸","出厂价")) head.createCell(index++).setCellValue(name);
+            for (int i=1;i<=2;i++) {
+                var row=sheet.createRow(i);
+                row.createCell(0).setCellValue(prefix+"-"+i);
+                row.createCell(1).setCellValue("测试沙发"+i);
+                row.createCell(2).setCellValue("1800*800*900mm");
+                row.createCell(3).setCellValue(300+i);
+            }
+            var out=new ByteArrayOutputStream();
+            book.write(out);
+            var file=new MockMultipartFile("file","删除测试.xlsx","application/octet-stream",out.toByteArray());
+            var upload=service.upload(file,0);
+            String id=upload.getBatchId();
+            var r=new ExcelAiMappingRequest();
+            r.setBatchId(id);
+            r.setDefaultFactoryCode("T001");
+            r.setDefaultMaterialCode("MT");
+            r.setExpectedRevision(upload.getPreviewRevision());
+            r.setMapping(Map.of("型号","externalCode","名称","productName","尺寸","dimensions"));
+            r.setDefaultProductLevel("A");
+            r.setCategoryMode(CategoryMode.SINGLE);
+            r.setCategoryHint("FS");
+            r.setSelectedPriceColumns(List.of("出厂价"));
+            var task=service.save(new EntryTaskRequest(0,r,Map.of()));
+            assertEquals(2,task.drafts().size());
+            var selected=List.of(task.drafts().getFirst().id());
+            var summary=service.preview(id,new EntryTaskRequest.Selection(task.revision(),selected));
+            var denied=com.rsdp.exception.BusinessException.class;
+            var auth=List.of(new SimpleGrantedAuthority("ROLE_ADMIN"),new SimpleGrantedAuthority("product:import"));
+            var other=new SecurityUser("other","other","disabled",auth);
+            SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(other,null,auth));
+            assertThrows(denied,()->service.delete(id,task.revision()));
+            login();
+            assertThrows(denied,()->service.delete(id,0));
+            db.update("UPDATE product_entry_confirmation SET status='running' WHERE token=?",summary.token());
+            assertEquals(true,service.list().stream().filter(x->id.equals(x.get("id"))).findFirst().orElseThrow().get("active"));
+            assertThrows(denied,()->service.delete(id,task.revision()));
+            db.update("UPDATE product_entry_confirmation SET status='preview' WHERE token=?",summary.token());
+            var partial=service.confirm(id,new EntryTaskRequest.Confirm(summary.token(),UUID.randomUUID()));
+            var target=partial.drafts().getFirst().target();
+            assertNotNull(target,partial.drafts().getFirst().note());
+            assertThrows(denied,()->service.delete(id,task.revision()));
+            var pending=service.preview(id,new EntryTaskRequest.Selection(partial.revision(),List.of(partial.drafts().getLast().id())));
+            service.delete(id,partial.revision());
+            assertTrue(service.list().stream().noneMatch(row->id.equals(row.get("id"))));
+            assertThrows(denied,()->service.get(id));
+            assertThrows(denied,()->excel.getAccessibleBatch(id));
+            assertThrows(denied,()->service.save(new EntryTaskRequest(partial.revision(),r,Map.of())));
+            assertThrows(denied,()->service.confirm(id,new EntryTaskRequest.Confirm(pending.token(),UUID.randomUUID())));
+            assertEquals(1,db.queryForObject("SELECT count(*) FROM rsku_supply WHERE rspu_id=?",Integer.class,target));
+            assertEquals(1,db.queryForObject("SELECT count(*) FROM product_entry_outcome WHERE target_id=?",Integer.class,target));
+            assertNotEquals(id,service.upload(file,0).getBatchId());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 
     @Test
@@ -186,7 +271,7 @@ class EntryExcelIT {
             String source = done.drafts().get(5).target();
             String metric = done.drafts().get(6).target();
             String dims = "SELECT concat(dimensions->>'w','x',dimensions->>'d','x',dimensions->>'h',dimensions->>'unit') FROM rspu_variant WHERE rspu_id=?";
-            assertEquals("180x80x90cm",db.queryForObject(dims,String.class,withCm));
+            assertEquals("1800x800x900mm",db.queryForObject(dims,String.class,withCm));
             assertEquals("1800x800x900mm",db.queryForObject(dims,String.class,metric));
             assertAmount(target,"1800");
             assertAmount(metric,"2500.50");
@@ -224,11 +309,205 @@ class EntryExcelIT {
         merges.merge(request);
         assertEquals(2,bindings.bindings(target).size());
         assertTrue(bindings.bindings(source).isEmpty());
-        long audit = db.queryForObject("SELECT max(id) FROM audit_log WHERE record_id=? AND new_value->>'action'='merge'",
-            Long.class,target);
+        // 等待这次合并对应的审计记录可见，不能在提交后立即拆箱可能为空的 max(id)。
+        long audit = org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(5)).until(
+            () -> db.queryForObject("""
+                SELECT max(id) FROM audit_log WHERE record_id=? AND new_value->>'action'='merge'
+                  AND new_value->>'sourceRspuId'=?
+                """,Long.class,target,source),java.util.Objects::nonNull);
         merges.rollbackMerge(audit);
         assertEquals(new HashSet<>(before),new HashSet<>(bindings.bindings(source)));
         assertTrue(bindings.bindings(target).isEmpty());
+    }
+
+    @Test
+    void referenceNeedsConfirmedIndependentProductAndNeverWritesItTwice() throws Exception {
+        login();
+        String code="LINK-"+System.nanoTime();
+        var requests=new ArrayList<ExcelAiMappingRequest>();
+        try {
+            for (var name:List.of("座椅","搭配")) {
+                try(var book=new XSSFWorkbook()) {
+                    var sheet=book.createSheet(name);
+                    var header=sheet.createRow(0);
+                    int col=0;
+                    for (String h:List.of("型号","名称","尺寸","出厂价")) header.createCell(col++).setCellValue(h);
+                    var row=sheet.createRow(1);
+                    row.createCell(0).setCellValue(code);
+                    row.createCell(1).setCellValue("主椅");
+                    row.createCell(2).setCellValue("580*620*800mm");
+                    var cell=row.createCell(3);
+                    cell.setCellValue(100);
+                    if (name.equals("搭配")) cell.getCTCell().addNewF().setStringValue("[1]座椅!D2");
+                    var out=new ByteArrayOutputStream();
+                    book.write(out);
+                    var upload=service.upload(new MockMultipartFile("file",name+".xlsx","application/octet-stream",out.toByteArray()),0);
+                    var r=new ExcelAiMappingRequest();
+                    r.setBatchId(upload.getBatchId());
+                    r.setExpectedRevision(upload.getPreviewRevision());
+                    r.setDefaultFactoryCode("T001");
+                    r.setMapping(Map.of("型号","externalCode","名称","productName","尺寸","dimensions"));
+                    r.setDefaultProductLevel("A");
+                    r.setCategoryMode(CategoryMode.SINGLE);
+                    r.setCategoryHint("FS");
+                    r.setSelectedPriceColumns(List.of("出厂价"));
+                    requests.add(r);
+                }
+            }
+            service.connect("T001",requests.stream().map(ExcelAiMappingRequest::getBatchId).toList());
+            var secondary=requests.getLast();
+            var held=service.save(new EntryTaskRequest(0,secondary,Map.of()));
+            assertEquals("blocked",held.drafts().getFirst().state());
+            assertNotNull(service.suggestions(held.id()).getFirst().issue());
+            var first=service.save(new EntryTaskRequest(0,requests.getFirst(),Map.of()));
+            var initial=service.preview(first.id(),new EntryTaskRequest.Selection(first.revision(),List.of(first.drafts().getFirst().id())));
+            var source=service.confirm(first.id(),new EntryTaskRequest.Confirm(initial.token(),UUID.randomUUID())).drafts().getFirst();
+            assertEquals("done",source.state(),source.note());
+            var found=service.suggestions(held.id()).getFirst();
+            assertNull(found.issue(),found.issue());
+            var part=found.parts().getFirst();
+            var stale=new EntryTaskRequest.Component(0,1,part.supply(),"stale");
+            assertThrows(com.rsdp.exception.BusinessException.class,()->service.save(
+                new EntryTaskRequest(held.revision(),secondary,Map.of(),Map.of(2,stale))));
+            var choice=new EntryTaskRequest.Component(0,1,part.supply(),part.version());
+            var picked=service.save(new EntryTaskRequest(held.revision(),secondary,Map.of(),Map.of(2,choice)));
+            var plan=service.preview(held.id(),new EntryTaskRequest.Selection(picked.revision(),List.of(held.drafts().getFirst().id())));
+            assertEquals(0,plan.products());
+            assertEquals(1,plan.references());
+            // 预检后供应变价，原凭据只能记录本组失败，重新核对前不能复用。
+            db.update("UPDATE rsku_supply SET factory_price=? WHERE rsku_id=?",
+                com.rsdp.util.AesEncryptionUtil.encrypt(java.math.BigDecimal.valueOf(101)),part.supply());
+            var changed=service.confirm(held.id(),new EntryTaskRequest.Confirm(plan.token(),UUID.randomUUID()));
+            assertEquals("failed",changed.drafts().getFirst().state());
+            assertTrue(service.suggestions(held.id()).getFirst().issue().contains("含税出厂价"));
+            db.update("UPDATE rsku_supply SET factory_price=? WHERE rsku_id=?",
+                com.rsdp.util.AesEncryptionUtil.encrypt(java.math.BigDecimal.valueOf(100)),part.supply());
+            var refreshed=service.suggestions(held.id()).getFirst().parts().getFirst();
+            assertNotEquals(part.version(),refreshed.version());
+            var replacement=new EntryTaskRequest.Component(0,1,refreshed.supply(),refreshed.version());
+            var retry=service.save(new EntryTaskRequest(changed.revision(),secondary,Map.of(),Map.of(2,replacement)));
+            var preview=service.preview(held.id(),new EntryTaskRequest.Selection(retry.revision(),List.of(held.drafts().getFirst().id())));
+            var submit=new EntryTaskRequest.Confirm(preview.token(),UUID.randomUUID());
+            var done=service.confirm(held.id(),submit);
+            assertEquals(source.target(),done.drafts().getFirst().target());
+            assertEquals(done.drafts(),service.confirm(held.id(),submit).drafts());
+            assertEquals(1,db.queryForObject("SELECT count(*) FROM rsku_supply WHERE rspu_id=?",Integer.class,source.target()));
+            assertEquals(1,service.get(first.id()).drafts().getFirst().attempts());
+            var other=new SecurityUser("someone","another","disabled",List.of(new SimpleGrantedAuthority("ROLE_ADMIN")));
+            SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(other,null,other.getAuthorities()));
+            assertThrows(com.rsdp.exception.BusinessException.class,()->service.suggestions(held.id()));
+        } finally { SecurityContextHolder.clearContext(); }
+    }
+
+    @Test
+    void sameFactorySourcesAndMergedFinishes() throws Exception {
+        login();
+        try {
+            String model="QA-"+System.nanoTime();
+            var ids=new ArrayList<String>();
+            for (String name:List.of("餐桌","餐椅")) {
+                try (var book=new XSSFWorkbook()) {
+                    var sheet=book.createSheet(name);
+                    var head=sheet.createRow(0);
+                    int col=0;
+                    for (String h:List.of("型号","品名","尺寸","材质","木质颜色","出厂价")) head.createCell(col++).setCellValue(h);
+                    for (int i=1;i<=4;i++) {
+                        var line=sheet.createRow(i);
+                        if (i==1) {
+                            line.createCell(0).setCellValue(model);
+                            line.createCell(1).setCellValue(name);
+                            line.createCell(2).setCellValue("200*95*76");
+                            line.createCell(4).setCellValue("黑色/浅色/胡桃色");
+                        }
+                        line.createCell(3).setCellValue("台面：材质"+i);
+                        line.createCell(5).setCellValue(100+i);
+                    }
+                    for (int index:List.of(0,1,2,4))
+                        sheet.addMergedRegion(new org.apache.poi.ss.util.CellRangeAddress(1,4,index,index));
+                    var out=new ByteArrayOutputStream();
+                    book.write(out);
+                    ids.add(service.upload(new MockMultipartFile("file",name+".xlsx","application/octet-stream",out.toByteArray()),0).getBatchId());
+                }
+            }
+            assertThrows(com.rsdp.exception.BusinessException.class,()->service.connect("T001",List.of(ids.getFirst(),ids.getFirst())));
+            var collection=service.connect("T001",ids.reversed());
+            assertEquals(2,service.list().stream().filter(x->collection.equals(x.get("collection"))).count());
+            var mapping=service.reopen(ids.getFirst());
+            var r=new ExcelAiMappingRequest();
+            r.setBatchId(ids.getFirst());
+            r.setDefaultFactoryCode("T001");
+            r.setExpectedRevision(mapping.getPreviewRevision());
+            r.setMapping(Map.of("型号","externalCode","品名","productName","尺寸","dimensions","材质","description"));
+            r.setDefaultProductLevel("A");
+            r.setCategoryMode(CategoryMode.SINGLE);
+            r.setCategoryHint("TB");
+            r.setSelectedPriceColumns(List.of("出厂价"));
+            var first=service.save(new EntryTaskRequest(0,r,Map.of()));
+            assertEquals(1,first.drafts().size());
+            assertTrue(first.drafts().getFirst().note().contains("跨文件"));
+            var pending=new EntryTaskRequest.Specification(null,null,"cm","variant",List.of(),false,"single",List.of(),
+                Map.of(),null,null,false,true,null,false);
+            var saved=service.save(new EntryTaskRequest(first.revision(),r,Map.of(2,pending,3,pending,4,pending,5,pending)));
+            var draft=saved.drafts().getFirst();
+            assertEquals("ready",draft.state(),draft.note());
+            var preview=service.preview(saved.id(),new EntryTaskRequest.Selection(saved.revision(),List.of(draft.id())));
+            var done=service.confirm(saved.id(),new EntryTaskRequest.Confirm(preview.token(),UUID.randomUUID())).drafts().getFirst();
+            assertEquals("done",done.state(),done.note());
+            assertEquals(4,db.queryForObject("""
+                SELECT count(*) FROM rspu_variant WHERE rspu_id=? AND dimensions->>'w'='2000'
+                AND jsonb_array_length(plan_evidence->0->'colorOptions')=3
+                """,Integer.class,done.target()));
+            assertEquals(4,db.queryForObject("SELECT count(*) FROM rsku_supply WHERE rspu_id=?",Integer.class,done.target()));
+            assertEquals(1,db.queryForObject("SELECT count(*) FROM entry_model_review WHERE rspu_id=?",Integer.class,done.target()));
+            String original=(String)service.reviews(saved.id()).getFirst().get("original");
+            assertThrows(com.rsdp.exception.BusinessException.class,()->service.correct(saved.id(),
+                new ProductEntryService.Correction(done.id(),"changed","FIXED-"+model)));
+            service.correct(saved.id(),new ProductEntryService.Correction(done.id(),original,"FIXED-"+model));
+            assertTrue(service.reviews(saved.id()).isEmpty());
+            assertThrows(com.rsdp.exception.BusinessException.class,()->service.correct(saved.id(),
+                new ProductEntryService.Correction(done.id(),original,"OTHER-"+model)));
+            var product=productMapper.selectById(done.target());
+            assertTrue(product.getDerivedPricing());
+            assertNull(product.getRetailPrice());
+            assertEquals(4,markup.prices(List.of(product),true,"T001").size());
+            assertEquals(markup.prices(List.of(product),false,null).get(done.target()),
+                db.queryForObject("SELECT "+CatalogMarkup.DISPLAY_SQL+" FROM rspu_master WHERE rspu_id=?",
+                    java.math.BigDecimal.class,done.target()));
+            var otherFactory=new CatalogSearchQuery("T002");
+            otherFactory.eq("rspu_id",done.target()).apply(otherFactory.displayPrice(markup)+" IS NULL");
+            assertEquals(1,productMapper.selectList(otherFactory).size());
+            var sameFactory=new CatalogSearchQuery("T001");
+            sameFactory.eq("rspu_id",done.target()).apply(sameFactory.displayPrice(markup)+" IS NOT NULL");
+            assertEquals(1,productMapper.selectList(sameFactory).size());
+            db.update("UPDATE rsku_supply SET tax_included=false WHERE rspu_id=?",done.target());
+            var unavailable=new CatalogSearchQuery();
+            unavailable.eq("rspu_id",done.target()).apply(unavailable.displayPrice(markup)+" IS NULL");
+            assertTrue(markup.prices(List.of(product),false,null).isEmpty());
+            assertEquals(1,productMapper.selectList(unavailable).size());
+            db.update("UPDATE rsku_supply SET tax_included=true WHERE rspu_id=?",done.target());
+            db.update("UPDATE rspu_variant SET status='discontinued' WHERE rspu_id=?",done.target());
+            var discontinued=new CatalogSearchQuery();
+            discontinued.eq("rspu_id",done.target()).apply(discontinued.displayPrice(markup)+" IS NULL");
+            assertEquals(1,productMapper.selectList(discontinued).size());
+            db.update("UPDATE rspu_variant SET status='active' WHERE rspu_id=?",done.target());
+            var offer=service.available(saved.id(),"餐桌").stream().filter(row->db.queryForObject(
+                "SELECT rspu_id FROM rsku_supply WHERE rsku_id=?",String.class,row.get("supply")).equals(done.target())).findFirst().orElseThrow();
+            var part=new EntryTaskRequest.Component(0,3,(String)offer.get("supply"),(String)offer.get("version"));
+            var byModel=service.available(saved.id(),"FIXED-"+model);
+            assertEquals(4,byModel.size());
+            assertTrue(byModel.stream().allMatch(item->item.get("label").toString().contains("FIXED-"+model)));
+            assertTrue(composition.search("T002","FIXED-"+model).isEmpty());
+            var suite=Map.of(1,bundle("一桌三椅",List.of(part)));
+            EntryComposition.validate(suite);
+            composition.verifyReferences("T001",suite);
+            assertThrows(com.rsdp.exception.BusinessException.class,()->composition.verifyReferences("T002",suite));
+            db.update("UPDATE rsku_supply SET updated_at=now() WHERE rsku_id=?",part.supply());
+            assertThrows(com.rsdp.exception.BusinessException.class,()->composition.verifyReferences("T001",suite));
+            service.delete(ids.getLast(),0);
+            assertThrows(com.rsdp.exception.BusinessException.class,()->service.reopen(ids.getLast()));
+            assertEquals(1,service.list().stream().filter(x->collection.equals(x.get("collection"))).count());
+            assertEquals(done.target(),service.get(ids.getFirst()).drafts().getFirst().target());
+        } finally { SecurityContextHolder.clearContext(); }
     }
 
     private void login() {
@@ -320,6 +599,8 @@ class EntryExcelIT {
                 manual.setDefaultFactoryCode("T001");
                 var manualTask=service.save(new EntryTaskRequest(0,manual,Map.of()));
                 assertEquals("T001",service.get(manualTask.id()).form().settings().getDefaultFactoryCode());
+                service.delete(manualTask.id(),manualTask.revision());
+                assertThrows(com.rsdp.exception.BusinessException.class,()->service.get(manualTask.id()));
                 assertNull(manualTask.drafts().getFirst().target());
             }
             var upload=service.upload(new MockMultipartFile("file","entry.xlsx","application/octet-stream",buffer.toByteArray()),0);
@@ -366,6 +647,26 @@ class EntryExcelIT {
                     SELECT b.pricing_mode FROM supply_bundle b JOIN rspu_variant v USING(variant_id)
                     WHERE v.rspu_id=? ORDER BY 1
                     """,String.class,d.target()));
+                var presetId=db.queryForObject("""
+                    SELECT b.variant_id FROM supply_bundle b JOIN rspu_variant v USING(variant_id)
+                    WHERE v.rspu_id=? AND b.pricing_mode='components'
+                    """,String.class,d.target());
+                var componentIds=db.queryForList("""
+                    SELECT i.variant_id FROM supply_bundle_item i JOIN supply_bundle b USING(bundle_id)
+                    WHERE b.variant_id=? ORDER BY i.position
+                    """,String.class,presetId);
+                var currentProduct=productMapper.selectById(d.target());
+                var amounts=markup.prices(List.of(currentProduct),true,"T001");
+                assertEquals(amounts.get(componentIds.getFirst()).multiply(java.math.BigDecimal.TWO)
+                    .add(amounts.get(componentIds.getLast())),amounts.get(presetId));
+                assertTrue(markup.prices(List.of(currentProduct),true,"T002").isEmpty());
+                var filtered=new CatalogSearchQuery();
+                String expression=filtered.displayPrice(markup);
+                assertTrue(expression.contains("jsonb_exists"));
+                filtered.eq("rspu_id",d.target()).apply(expression+" = {0}",
+                    amounts.values().stream().min(java.math.BigDecimal::compareTo).orElseThrow());
+                filtered.last("ORDER BY "+expression+" DESC");
+                assertEquals(1,productMapper.selectList(filtered).size());
                 assertEquals(List.of("正视左:2","正视右:1"),db.queryForList("""
                     SELECT v.direction_label||':'||i.quantity FROM supply_bundle_item i JOIN rspu_variant v USING(variant_id)
                     WHERE v.rspu_id=? ORDER BY i.position
@@ -479,6 +780,9 @@ class EntryExcelIT {
                 assertEquals(i==0?1:3,db.queryForObject(sql,Integer.class,id));
             }
             var sharedTarget=task.drafts().get(1).target();
+            service.delete(id,task.revision());
+            assertTrue(service.list().stream().noneMatch(row->id.equals(row.get("id"))));
+            assertEquals(1,db.queryForObject("SELECT count(*) FROM image_assets WHERE is_primary AND rspu_id=?",Integer.class,sharedTarget));
             assertEquals(3,bindings.bindings(sharedTarget).size());
             assertEquals(2,db.queryForObject("SELECT count(*) FROM image_assets WHERE rspu_id=?",Integer.class,sharedTarget));
             assertEquals(1,db.queryForObject("SELECT count(*) FROM product_image_binding WHERE rspu_id=? AND role='dimension'",
