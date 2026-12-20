@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { displayField } from '@/utils/entryDisplay'
+import { NUploadDragger, NRadioButton } from 'naive-ui'
 import { ref, computed, h, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
@@ -15,9 +17,10 @@ import { useUserStore } from '@/stores/user'
 import type { TaskItem } from '@/types/task'
 import type { DictItem } from '@/types/dict'
 import type { Factory } from '@/types/factory'
-import type { ExcelAiImportFailure, CategoryMappingItem, PriceColumnImportMode, ExcelImportRow, UnmappedColumnInfo } from '@/types/product'
+import type { ExcelAiImportFailure, CategoryMappingItem, PriceColumnImportMode, ExcelImportRow } from '@/types/product'
 
 import EntryConfirmation from '@/components/excel-import/EntryConfirmation.vue'
+import type { EntryRecord } from '@/types/entryTask'
 import { useEntryTask } from '@/stores/entryTask'
 
 const entry = useEntryTask()
@@ -184,6 +187,39 @@ const categorySelectOptions = computed(() =>
 )
 
 const dialog = useDialog()
+
+function confirmRecordDeletion(record: EntryRecord) {
+  const unsaved = Math.max(0, record.total - record.done)
+  const detail = record.unmapped ? '将移除这份尚未配置的文件记录。'
+    : unsaved ? '将同时删除 ' + unsaved + ' 款未入库草稿，删除后无法续办。' : '删除后无法从本记录查看入库结果。'
+  const modal = dialog.warning({
+    title: '删除录入记录？',
+    content: () => h('div', [
+      h('strong', record.name),
+      h('p', '工厂 ' + record.factory + ' · 第 ' + (record.sheet + 1) + ' 张表 · 从第 ' + record.first_row + ' 行开始'),
+      h('p', detail),
+      h('div', '已入库的商品、图片和报价会保留。' + (record.collection ? '同批其他文件不受影响。' : ''))
+    ]),
+    positiveText: '删除记录',
+    negativeText: '取消',
+    positiveButtonProps: { type: 'error' },
+    maskClosable: false,
+    onPositiveClick: async () => {
+      if (modal.loading || entry.busy || uploading.value) return false
+      modal.loading = true
+      try {
+        const ok = await entry.removeRecord(record)
+        if (ok) message.success('已删除录入记录')
+        else {
+          message.error(errorMessage.value || '记录已变化，请重新核对')
+          await entry.refresh()
+        }
+      } finally {
+        modal.loading = false
+      }
+    }
+  })
+}
 
 // 变更导入方式后，上一方式下的行级品类预填/建议全部失效，回到未分类状态。
 // P1-4 + Revision 语义：已有人工品类修改时先弹确认「变更将丢弃 N 行修改」，取消则还原选择；
@@ -486,7 +522,7 @@ function renderHeaderWithImageHint(header: string) {
     default: () => [
       h('span', null, header),
       h(NTag, { size: 'tiny', type: 'success', bordered: false, title: '该列内嵌图片在导入时自动按行提取为主图/详情图，无需映射为 URL 字段' },
-        { default: () => `🖼 ${count} 张图自动提取` })
+        { default: () => `已提取 ${count} 张` })
     ]
   })
 }
@@ -503,8 +539,9 @@ const mappingColumns = computed<DataTableColumns<{ header: string; value: string
     render: (row) => {
       return h(NSelect, {
         value: confirmedMapping.value[row.header] ?? '',
-        options: standardFieldOptions.value,
-        style: 'width: 260px;',
+        options: fieldChoices(row.header),
+        filterable: true,
+        style: 'max-width: 340px;',
         onUpdateValue: (value: string) => {
           confirmedMapping.value[row.header] = value
         }
@@ -520,7 +557,7 @@ const mappingColumns = computed<DataTableColumns<{ header: string; value: string
         .filter(v => !!v)
         .slice(0, 2)
         .join(' / ') ?? ''
-      return samples || '-'
+      return h('div', { class: 'sample', title: samples }, samples || (imageColumnHintMap.value.has(row.header) ? '内嵌图片无需映射' : '—'))
     }
   }
 ])
@@ -583,32 +620,29 @@ const categoryMappingColumns = computed<DataTableColumns<CategoryMappingItem>>((
   }
 ])
 
-const unmappedColumnsColumns = computed<DataTableColumns<UnmappedColumnInfo>>(() => [
-  {
-    title: 'Excel 原始表头',
-    key: 'header',
-    render: (row) => renderHeaderWithImageHint(row.header)
-  },
-  {
-    title: '样例值',
-    key: 'sampleValues',
-    render: (row) => row.sampleValues.slice(0, 2).join(' / ') || '-'
-  },
-  {
-    title: '映射到系统字段',
-    key: 'action',
-    render: (row) => {
-      return h(NSelect, {
-        value: confirmedMapping.value[row.header] ?? '',
-        options: standardFieldOptions.value,
-        style: 'width: 260px;',
-        onUpdateValue: (value: string) => {
-          confirmedMapping.value[row.header] = value
-        }
-      })
-    }
-  }
-])
+const mappingRows = computed(() => {
+  const source = mappingResponse.value
+  if (!source) return []
+  const headers = new Set([...source.headers, ...(source.unmappedColumns ?? []).map(c => c.header)])
+  return [...headers].filter(h => !source.priceColumns.some(p => p.header === h))
+    .map(header => ({ header, value: confirmedMapping.value[header] ?? '' }))
+})
+function fieldChoices(header: string) {
+  const choices = standardFieldOptions.value.map(o => ({
+    value: o.value, label: o.value ? displayField(o.value, o.label) : imageColumnHintMap.value.has(header) ? '自动提取图片 · 忽略文字' : '忽略此列'
+  }))
+  const field = confirmedMapping.value[header]
+  if (field && !choices.some(o => o.value === field)) choices.push({ value: field, label: displayField(field) })
+  return choices
+}
+const mappingHint = computed(() => {
+  if (!defaultFactoryCode.value) return '请先选择文件所属工厂'
+  if (!categoryMode.value) return '请选择导入方式'
+  if (categoryMode.value === 'SINGLE' && !categoryHint.value) return '请选择默认商品品类'
+  if (categoryMode.value === 'MIXED' && candidateCategoryCodes.value.length < 2) return '请选择至少两个候选品类'
+  return ''
+})
+const steps = ['上传报价表', '字段映射', '数据清洗', '确认入库']
 
 // ===== 数据清洗（步骤 3） =====
 /** 只看「商品品类未确定」的行（Step 3→4 被拦截时自动开启） */
@@ -646,7 +680,8 @@ function handleUpdatePreviewEdit(payload: { rowIndex: number; header: string; va
 
 const confirmingCleanReview = ref(false)
 const cleanGroups = computed(() => previewGroups.value.filter(g => !entry.locked.has(g.representativeRowIndex)))
-const cleanRows = computed(() => previewData.value.filter(r => !entry.locked.has(r.rowIndex)))
+const cleanIndexes = computed(() => new Set(cleanGroups.value.flatMap(g => g.variants.map(r => r.rowIndex))))
+const cleanRows = computed(() => previewData.value.filter(r => cleanIndexes.value.has(r.rowIndex)))
 watch(currentStep, step => { if (step === 1) void entry.refresh() })
 watch(() => fileList.value[0]?.file, (file, previous) => {
   if (previous && file !== previous && !factoryOnly.value) defaultFactoryCode.value = ''
@@ -756,14 +791,21 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
 </script>
 
 <template>
-  <n-space vertical :size="24" style="padding: 24px;">
-    <n-steps :current="currentStep" status="process">
-      <n-step title="上传 Excel" description="读取报价表并匹配工厂" />
-      <n-step title="确认字段映射" description="模板与表头规则，可手动调整" />
-      <n-step title="数据清洗" description="预览并编辑原始数据" />
-      <n-step title="确认入库" description="仅执行勾选的未完成商品" />
-    </n-steps>
-
+  <main class="entry" :class="{ intake: currentStep === 1 }">
+    <header class="mast">
+      <div class="identity">
+        <h1>批量录入</h1>
+        <span :title="entry.task?.fileName || fileList[0]?.name">{{ currentStep === 1 ? 'Excel 商品目录' : entry.task?.fileName || fileList[0]?.name || currentSheetName }}</span>
+      </div>
+      <ol aria-label="录入步骤">
+        <li
+          v-for="(step,index) in steps" :key="step" :class="{ complete: currentStep > index + 1 }"
+          :aria-current="currentStep === index + 1 ? 'step' : undefined"
+        >
+          <b>{{ currentStep > index + 1 ? '✓' : index + 1 }}</b>{{ step }}
+        </li>
+      </ol>
+    </header>
     <n-alert v-if="errorMessage" type="error" closable @close="errorMessage = ''">
       {{ errorMessage }}
       <template v-if="isDuplicateImportError">
@@ -771,68 +813,69 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
       </template>
     </n-alert>
 
+    <section v-if="currentStep === 1" class="start panel">
+      <n-upload
+        v-model:file-list="fileList" :default-upload="false" accept=".xlsx,.xls,.csv"
+        multiple :max="32" :disabled="uploading" @change="fileList = $event.fileList"
+      >
+        <n-upload-dragger>
+          <div class="drop">
+            <svg viewBox="0 0 48 48" width="46" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+              <path d="M29 41H9V6h20l9 9v9M28 6v10h10M15 22h12m-12 6h7m-7 6h7M36 43V29m-6 6 6-6 6 6" />
+            </svg>
+            <h2>拖放报价表到这里，或点击选择</h2>
+            <span>XLSX、XLS、CSV · 总计不超过 200 MB · 每张表最多 3000 行</span>
+          </div>
+        </n-upload-dragger>
+      </n-upload>
+      <div class="source">
+        <h2>文件所属工厂</h2>
+        <n-select
+          :value="defaultFactoryCode || null" :options="factorySelectOptions" :disabled="uploading"
+          @update:value="value => defaultFactoryCode = value || ''"
+          placeholder="自动匹配，也可手动选择" clearable filterable :filter="factorySelectFilter"
+        />
+        <p>每批只选同一家工厂。多文件将逐份核对首张工作表的首个区段，其余工作表和区段需另行处理。</p>
+        <n-space align="center">
+          <n-button type="primary" :disabled="!hasSelectedFile || uploading" :loading="uploading" @click="handlePreview">
+            {{ fileList.length ? '读取 ' + fileList.length + ' 份文件' : '读取报价表' }}
+          </n-button>
+          <n-button text :disabled="uploading" @click="downloadStandardTemplate">下载标准模板</n-button>
+        </n-space>
+      </div>
+    </section>
+
     <n-card v-if="currentStep === 1 && entry.records.length" title="录入记录" size="small">
       <n-list>
         <n-list-item v-for="record in entry.records" :key="record.id">
-          <n-space align="center" justify="space-between">
-            <span>{{ record.name }} · 第 {{ record.sheet + 1 }} 张表，从第 {{ record.first_row }} 行开始 · {{ record.factory }} · 已入库 {{ record.done }} / {{ record.total }}</span>
-            <n-button :loading="entry.busy" @click="entry.resume(record.id)">
-              {{ record.remaining ? '继续处理 ' + record.remaining + ' 件' : '查看结果' }}
+          <div class="record">
+            <div>
+              <strong>{{ record.name }}</strong>
+              <small>工厂 {{ record.factory || '待选择' }} · 第 {{ record.sheet + 1 }} 张表 · 从第 {{ record.first_row }} 行开始</small>
+            </div>
+            <n-tag v-if="record.collection" size="small">同厂批次 {{ record.collection.slice(0, 8) }}</n-tag>
+            <div v-if="record.total" class="progress">
+              <small>已入库 {{ record.done }} / {{ record.total }}</small>
+              <n-progress type="line" :percentage="record.done * 100 / record.total" :height="5" :show-indicator="false" />
+            </div>
+            <n-button v-if="record.unmapped" :disabled="entry.busy" :loading="uploading" @click="store.openLinkedSource(record.id)">继续配置</n-button>
+            <n-button v-else :disabled="entry.busy || uploading" @click="entry.resume(record.id)">
+              {{ record.remaining ? '继续处理 ' + record.remaining + ' 件' : '查看结果与 AI 建议' }}
             </n-button>
-          </n-space>
+            <n-button
+              quaternary type="error" :disabled="entry.busy || uploading || record.active"
+              :aria-label="'删除录入记录 ' + record.name" @click="confirmRecordDeletion(record)"
+            >
+              {{ record.active ? '执行中，暂不可删' : '删除记录' }}
+            </n-button>
+          </div>
         </n-list-item>
       </n-list>
     </n-card>
 
-    <!-- 步骤 1：上传 -->
-    <n-card v-if="currentStep === 1" title="上传 Excel 产品目录">
-      <template #header-extra>
-        <n-button size="small" tertiary @click="downloadStandardTemplate">
-          下载标准导入模板
-        </n-button>
-      </template>
-      <n-space vertical :size="16">
-        <p style="color: #666;">
-          支持 .xlsx / .xls / .csv（默认请求上限 200 MB，每个工作表最多 3000 行数据）。自动读取表头和内嵌图片。
-          可使用「标准导入模板」整理报价。首次确认时可保存字段映射，之后同结构表格自动套用，核对后再入库。
-        </p>
-        <n-space align="center" wrap>
-          <span>文件工厂（可留空）</span>
-          <n-select
-            v-model:value="defaultFactoryCode"
-            :options="factorySelectOptions"
-            placeholder="搜索工厂名称 / 编码 / 地区"
-            filterable
-            :filter="factorySelectFilter"
-            style="width: 360px;"
-          />
-          <n-text depth="3" style="font-size: 12px;">
-            每份文件对应一家工厂。优先匹配文件内厂名或编码，无法确定时手动选择。
-          </n-text>
-        </n-space>
-        <n-upload
-          v-model:file-list="fileList"
-          :default-upload="false"
-          accept=".xlsx,.xls,.csv"
-          :max="1"
-          @change="fileList = $event.fileList"
-        >
-          <n-button>选择 Excel 文件</n-button>
-        </n-upload>
-
-        <n-space>
-          <n-button
-            type="primary"
-            :disabled="!hasSelectedFile || uploading"
-            :loading="uploading"
-            @click="handlePreview"
-          >
-            读取文件并匹配工厂
-          </n-button>
-        </n-space>
-      </n-space>
-    </n-card>
-
+    <n-alert v-if="currentStep > 1 && fileList.length > 1" type="info">
+      已关联 {{ fileList.length }} 份资料。逐份核对列映射和品类，保存后从录入记录继续同批其他文件。
+    </n-alert>
     <!-- 步骤 2：确认映射 -->
     <n-card v-if="currentStep === 2" title="确认字段映射">
       <n-spin :show="uploading">
@@ -862,86 +905,55 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
               />
             </n-space>
           </n-alert>
-          <n-space v-if="mappingResponse?.entryTask" align="center">
-            <strong>{{ mappingResponse.suggestedFactoryCode ? '已匹配工厂' : '请选择文件工厂' }}</strong>
-            <n-select
-              v-model:value="defaultFactoryCode" :options="factorySelectOptions"
-              :disabled="!!mappingResponse.suggestedFactoryCode || !!entry.task" filterable
-              :filter="factorySelectFilter" placeholder="搜索厂名或编码" style="width: 320px"
-            />
-          </n-space>
-          <n-space v-if="currentSheetName" align="center">
-            <span>当前 Sheet：</span>
-            <n-tag type="info" :bordered="false">{{ currentSheetName }}</n-tag>
-          </n-space>
-
-          <n-alert v-if="mappingResponse?.templateHit" type="success" :show-icon="false">
-            已套用映射模板「{{ mappingResponse.templateName }}」（表头结构匹配，未调用 AI 识别）。请检查映射是否符合预期。
-          </n-alert>
-          <n-alert v-else type="info" :show-icon="false">
-            请核对表头匹配结果。单一品类可批量填充，混合品类按字典匹配，存疑商品可暂存。
-          </n-alert>
-
-          <!-- 原表预览：原始表格前 5 行（含内嵌图），供录入人确认每列映射去向 -->
-          <n-collapse v-if="mappingResponse && mappingResponse.previewRows?.length">
-            <n-collapse-item name="source-preview">
-              <template #header>
-                <span style="font-size: 13px;">
-                  原表预览（前 {{ mappingResponse.previewRows.length }} 行 · 对照确认每列映射到哪个字段）
-                </span>
-              </template>
-              <ExcelSourcePreview
-                :batch-id="mappingResponse.batchId"
-                :headers="mappingResponse.headers"
-                :rows="mappingResponse.previewRows"
+          <div class="config">
+            <div>
+              文件工厂 {{ mappingResponse?.suggestedFactoryCode ? '· 已匹配' : '' }}
+              <n-select
+                :value="defaultFactoryCode || null" :options="factorySelectOptions" @update:value="value => defaultFactoryCode = value || ''"
+                :disabled="!!mappingResponse?.suggestedFactoryCode || !!entry.task" filterable
+                :filter="factorySelectFilter" placeholder="搜索厂名或编码"
               />
+            </div>
+            <div>
+              导入方式
+              <n-radio-group v-model:value="categoryMode">
+                <n-radio-button value="SINGLE">单一品类</n-radio-button>
+                <n-radio-button value="MIXED">混合品类</n-radio-button>
+              </n-radio-group>
+            </div>
+            <div v-if="categoryMode === 'MIXED'">
+              候选品类
+              <n-select
+                v-model:value="candidateCategoryCodes" :options="categorySelectOptions"
+                placeholder="至少选择两个品类" multiple filterable
+              />
+            </div>
+            <div v-else>
+              默认商品品类 · 仅补空值
+              <n-select
+                v-model:value="categoryHint" :disabled="!categoryMode" :options="categorySelectOptions"
+                placeholder="选择商品品类" filterable
+              />
+            </div>
+            <div>
+              默认产品等级 · 仅补空值
+              <n-select
+                v-model:value="defaultProductLevel"
+                :options="productLevelOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
+                placeholder="可在确认时补选" clearable
+              />
+            </div>
+          </div>
+          <n-space align="center">
+            <strong>工作表 · {{ currentSheetName }}</strong>
+            <n-tag v-if="mappingResponse?.templateHit" size="small" type="success">{{ mappingResponse.templateName }}</n-tag>
+            <span>已识别 {{ mappingResponse?.priceColumns.length || 0 }} 个价格列，确认入库时核对。忽略的文字列不会入库。</span>
+          </n-space>
+          <n-collapse v-if="mappingResponse?.previewRows?.length">
+            <n-collapse-item title="查看原表与内嵌图片" name="source-preview">
+              <ExcelSourcePreview :batch-id="mappingResponse.batchId" :headers="mappingResponse.headers" :rows="mappingResponse.previewRows" />
             </n-collapse-item>
           </n-collapse>
-
-          <!-- 导入方式（§4：per-sheet，放在 Step 2 顶部；SINGLE 复用 categoryHint，不并存两套品类选择） -->
-          <div>
-            <span><span class="required-star">*</span>导入方式</span>
-            <n-radio-group v-model:value="categoryMode" style="display: block; margin-top: 8px;">
-              <n-space vertical :size="8">
-                <n-radio value="SINGLE">
-                  单一品类导入
-                  <span style="color: #999; font-size: 12px;">&nbsp;&nbsp;当前 Sheet 中的商品均属于同一个品类</span>
-                </n-radio>
-                <n-radio value="MIXED">
-                  混合品类导入
-                  <span style="color: #999; font-size: 12px;">&nbsp;&nbsp;当前 Sheet 中包含多个商品品类</span>
-                </n-radio>
-              </n-space>
-            </n-radio-group>
-          </div>
-          <n-space v-if="categoryMode === 'SINGLE'" align="center">
-            <span><span class="required-star">*</span>默认商品品类</span>
-            <n-select
-              v-model:value="categoryHint"
-              :options="categorySelectOptions"
-              placeholder="整批商品默认使用该品类"
-              filterable
-              style="width: 260px;"
-            />
-            <n-text depth="3" style="font-size: 12px;">
-              行内类别列可识别的行以行内值为准，默认品类只补空值行；请在清洗时核对异常行
-            </n-text>
-          </n-space>
-          <n-space v-if="categoryMode === 'MIXED'" align="center">
-            <span><span class="required-star">*</span>该 Sheet 包含的品类</span>
-            <n-select
-              v-model:value="candidateCategoryCodes"
-              :options="categorySelectOptions"
-              placeholder="至少选择两个候选品类"
-              multiple
-              filterable
-              style="width: 420px; max-width: 100%;"
-            />
-            <n-text depth="3" style="font-size: 12px;">
-              未匹配的品类留空，可在数据清洗页批量选择
-            </n-text>
-          </n-space>
-
           <n-checkbox v-if="!mappingResponse?.entryTask" v-model:checked="updateIfExists">
             当外部编码已存在时更新已有产品
           </n-checkbox>
@@ -951,24 +963,8 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
 
           <n-data-table
             :columns="mappingColumns"
-            :data="mappingResponse?.headers
-              .filter(h => !mappingResponse?.priceColumns.some(p => p.header === h))
-              .map(h => ({ header: h, value: confirmedMapping[h] ?? '' })) ?? []"
-            :bordered="true"
-            :single-line="false"
+            :data="mappingRows" :scroll-x="760" :bordered="false"
           />
-
-          <n-card v-if="mappingResponse?.unmappedColumns && mappingResponse.unmappedColumns.length > 0" title="未映射列（工厂自定义列）" size="small">
-            <n-alert type="warning" :show-icon="false" style="margin-bottom: 12px;">
-              下列字段尚未映射，请核对是否需要保留。忽略的列不会入库。
-            </n-alert>
-            <n-data-table
-              :columns="unmappedColumnsColumns"
-              :data="mappingResponse.unmappedColumns"
-              :bordered="true"
-              :single-line="false"
-            />
-          </n-card>
 
           <n-card v-if="mappingResponse?.categoryMappings && mappingResponse.categoryMappings.length > 0" title="品类名归一" size="small">
             <n-alert type="info" :show-icon="false" style="margin-bottom: 12px;">
@@ -982,27 +978,21 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
             />
           </n-card>
 
-          <n-space>
-            <n-button @click="currentStep = 1">
-              上一步
-            </n-button>
-            <n-button type="primary" :loading="uploading" :disabled="!defaultFactoryCode" @click="handleGoToCleanStep">
-              下一步：数据清洗
-            </n-button>
-          </n-space>
+          <div class="actions">
+            <n-button @click="currentStep = 1">返回上传</n-button>
+            <span class="warning">{{ mappingHint }}</span>
+            <n-button type="primary" :loading="uploading" :disabled="!!mappingHint" @click="handleGoToCleanStep">进入数据清洗 →</n-button>
+          </div>
         </n-space>
       </n-spin>
     </n-card>
 
     <!-- 步骤 3：数据清洗 -->
-    <n-card v-if="currentStep === 3" title="数据清洗">
+    <section v-if="currentStep === 3" class="panel">
       <n-spin :show="uploading || confirmingCleanReview">
-        <n-space vertical :size="16" :inert="uploading || confirmingCleanReview || entry.busy">
-          <n-alert type="info" :show-icon="false">
-            左侧选择商品，右侧核对字段与图片。保存后可从录入记录续办，下一步选择本次入库范围。
-          </n-alert>
-
+        <div :inert="uploading || confirmingCleanReview || entry.busy">
           <ExcelCleanReviewView
+            :key="mappingResponse?.batchId"
             v-model:show-only-undetermined="showOnlyUndetermined"
             v-model:show-only-failed="showOnlyFailed"
             :failed-row-indexes="failedRowIndexes"
@@ -1017,7 +1007,7 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
             :category-mode="categoryMode"
             :category-select-options="categorySelectOptions"
             :skipped-rows="skippedRows"
-            :undetermined-category-row-indexes="undeterminedCategoryRowIndexes"
+            :undetermined-category-row-indexes="undeterminedCategoryRowIndexes.filter(n => cleanIndexes.has(n))"
             :mapping-response="mappingResponse"
             :standard-field-options="standardFieldOptions"
             :copied-image-row-index="copiedImageRowIndex"
@@ -1033,127 +1023,125 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
             @paste-row-images="handlePasteRowImages"
           />
 
-          <n-space>
+          <div class="actions clean">
+            <n-button :disabled="confirmingCleanReview || entry.busy || !!entry.done.length" @click="currentStep = 2">返回映射</n-button>
+            <span>{{ entry.done.length ? '已锁定 ' + entry.done.length + ' 款已入库商品' : '下一步可选择本次入库范围' }}</span>
             <n-button v-if="mappingResponse?.entryTask" :loading="entry.busy" @click="entry.save">
               {{ entry.savedAt && !entry.dirty ? '已保存 ' + entry.savedAt : '保存草稿' }}
             </n-button>
-            <n-button :disabled="confirmingCleanReview || entry.busy || !!entry.done.length" @click="currentStep = 2">
-              上一步
-            </n-button>
-            <n-button type="primary" :loading="confirmingCleanReview" :disabled="entry.busy" @click="goToConfirmStep">
-              下一步：核对入库清单
-            </n-button>
-          </n-space>
-        </n-space>
+            <n-button type="primary" :loading="confirmingCleanReview" :disabled="entry.busy" @click="goToConfirmStep">核对入库清单 →</n-button>
+          </div>
+        </div>
       </n-spin>
-    </n-card>
+    </section>
 
     <!-- 步骤 4：价格/工厂配置与导入 -->
-    <n-card v-if="currentStep === 4 && !importResult && !batchRecovering" title="价格与工厂配置" :inert="entry.busy">
+    <section v-if="currentStep === 4 && !importResult && !batchRecovering" :inert="entry.busy">
       <n-space vertical :size="16">
-        <n-alert type="info" :show-icon="false">
-          核对文件工厂、价格列与默认值，保存草稿后勾选本次入库的商品。
-        </n-alert>
+        <details class="panel settings" :open="!!unconfirmedPriceColumns.length || !!(missingProductLevelRowCount && !defaultProductLevel) || !defaultFactoryCode || !mappingResponse?.entryTask">
+          <summary>工厂 {{ defaultFactoryCode || '待选择' }} · 含税出厂价 {{ Object.keys(priceColumnRoles).filter(k => priceColumnRoles[k] === 'factory').join('、') || '未指定' }} · {{ defaultProductLevel || '按原表等级' }} <span>核对价格、默认值和模板</span></summary>
+          <div class="settings-body">
+            <n-card v-if="mappingResponse?.priceColumns && mappingResponse.priceColumns.length > 0" title="含税出厂价" size="small">
+              <n-space vertical :size="12">
+                <n-alert type="info" :show-icon="false">
+                  仅录入含税出厂价。单价列默认按含税出厂价处理，销售价由品类或全局倍率计算。
+                </n-alert>
+                <n-alert v-if="unconfirmedPriceColumns.length" type="warning">
+                  请确认 {{ unconfirmedPriceColumns.join('、') }} 是否为含税出厂价，其余价格列请选择不导入。
+                </n-alert>
+                <n-space
+                  v-for="col in mappingResponse.priceColumns"
+                  :key="col.header"
+                  align="center"
+                  justify="space-between"
+                >
+                  <span>{{ col.header }}（材质：{{ col.materialName || '未知' }}）</span>
+                  <n-select
+                    :value="priceColumnRoles[col.header] === 'review' ? null : priceColumnRoles[col.header] ?? 'factory'"
+                    :options="priceRoleOptions"
+                    :disabled="col.role === 'none'"
+                    placeholder="请选择价格用途"
+                    style="width: 260px;"
+                    @update:value="(value: PriceColumnImportMode) => priceColumnRoles[col.header] = value"
+                  />
+                </n-space>
+              </n-space>
+            </n-card>
 
-        <n-card v-if="mappingResponse?.priceColumns && mappingResponse.priceColumns.length > 0" title="含税出厂价" size="small">
-          <n-space vertical :size="12">
-            <n-alert type="info" :show-icon="false">
-              导入整理好的含税出厂金额，按尺寸和材质生成规格报价。销售价在商品列表单独设置。
-            </n-alert>
-            <n-alert v-if="unconfirmedPriceColumns.length" type="warning">
-              请确认 {{ unconfirmedPriceColumns.join('、') }} 是否为含税出厂价，其余价格列请选择不导入。
-            </n-alert>
-            <n-space
-              v-for="col in mappingResponse.priceColumns"
-              :key="col.header"
-              align="center"
-              justify="space-between"
-            >
-              <span>{{ col.header }}（材质：{{ col.materialName || '未知' }}）</span>
-              <n-select
-                :value="priceColumnRoles[col.header] === 'review' ? null : priceColumnRoles[col.header] ?? 'factory'"
-                :options="priceRoleOptions"
-                :disabled="col.role === 'none'"
-                placeholder="请选择价格用途"
-                style="width: 260px;"
-                @update:value="(value: PriceColumnImportMode) => priceColumnRoles[col.header] = value"
-              />
-            </n-space>
-          </n-space>
-        </n-card>
+            <n-card title="默认工厂信息" size="small">
+              <n-space vertical :size="12">
+                <n-alert v-if="missingProductLevelRowCount > 0 && !defaultProductLevel" type="warning">
+                  有 {{ missingProductLevelRowCount }} 行缺少产品等级，请选择默认产品等级后再导入。
+                </n-alert>
+                <n-space align="center" wrap>
+                  <span class="factory-field-label">
+                    <span v-if="factoryRequired" class="required-star">*</span>工厂编码
+                  </span>
+                  <n-select
+                    v-model:value="defaultFactoryCode"
+                    :disabled="!!entry.task"
+                    :options="factorySelectOptions"
+                    placeholder="搜索工厂名称 / 编码 / 地区"
+                    clearable
+                    filterable
+                    :filter="factorySelectFilter"
+                    style="width: 320px;"
+                  />
+                  <n-text v-if="factoryRequired" depth="3" style="font-size: 12px;">
+                    文件工厂已确定，全部商品和报价均归属此厂
+                  </n-text>
+                </n-space>
+                <n-space align="center" wrap>
+                  <span class="factory-field-label">发货地</span>
+                  <n-input v-model:value="defaultShippingFrom" placeholder="默认发货地（可选）" style="width: 180px;" />
+                  <span class="factory-field-label">MOQ</span>
+                  <n-input-number v-model:value="defaultMoq" placeholder="默认 MOQ（可选）" :min="1" style="width: 140px;" />
+                </n-space>
+                <n-space align="center" wrap>
+                  <span class="factory-field-label">
+                    <span v-if="missingProductLevelRowCount > 0" class="required-star">*</span>产品等级
+                  </span>
+                  <n-select
+                    v-model:value="defaultProductLevel"
+                    :options="productLevelOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
+                    :placeholder="missingProductLevelRowCount ? '请先选择产品等级' : '按原表等级'"
+                    clearable
+                    style="width: 200px;"
+                  />
+                  <span class="factory-field-label">默认材质</span>
+                  <n-select
+                    v-model:value="defaultMaterialCode"
+                    :options="materialOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
+                    placeholder="默认材质（可选）"
+                    clearable
+                    filterable
+                    style="width: 200px;"
+                  />
+                </n-space>
+                <n-text depth="3" style="font-size: 12px;">
+                  默认产品等级只填补空值。原表各行已填的等级优先。默认材质用于价格列和数据行均无法识别材质时。
+                </n-text>
+              </n-space>
+            </n-card>
 
-        <n-card title="默认工厂信息" size="small">
-          <n-space vertical :size="12">
-            <n-alert v-if="missingProductLevelRowCount > 0 && !defaultProductLevel" type="warning">
-              有 {{ missingProductLevelRowCount }} 行缺少产品等级，请选择默认产品等级后再导入。
-            </n-alert>
-            <n-space align="center" wrap>
-              <span class="factory-field-label">
-                <span v-if="factoryRequired" class="required-star">*</span>工厂编码
-              </span>
-              <n-select
-                v-model:value="defaultFactoryCode"
-                :disabled="!!entry.task"
-                :options="factorySelectOptions"
-                placeholder="搜索工厂名称 / 编码 / 地区"
-                clearable
-                filterable
-                :filter="factorySelectFilter"
-                style="width: 320px;"
-              />
-              <n-text v-if="factoryRequired" depth="3" style="font-size: 12px;">
-                文件工厂已确定，全部商品和报价均归属此厂
-              </n-text>
-            </n-space>
-            <n-space align="center" wrap>
-              <span class="factory-field-label">发货地</span>
-              <n-input v-model:value="defaultShippingFrom" placeholder="默认发货地（可选）" style="width: 180px;" />
-              <span class="factory-field-label">MOQ</span>
-              <n-input-number v-model:value="defaultMoq" placeholder="默认 MOQ（可选）" :min="1" style="width: 140px;" />
-            </n-space>
-            <n-space align="center" wrap>
-              <span class="factory-field-label">
-                <span v-if="missingProductLevelRowCount > 0" class="required-star">*</span>产品等级
-              </span>
-              <n-select
-                v-model:value="defaultProductLevel"
-                :options="productLevelOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
-                placeholder="默认产品等级（可选）"
-                clearable
-                style="width: 200px;"
-              />
-              <span class="factory-field-label">默认材质</span>
-              <n-select
-                v-model:value="defaultMaterialCode"
-                :options="materialOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
-                placeholder="默认材质（可选）"
-                clearable
-                filterable
-                style="width: 200px;"
-              />
-            </n-space>
-            <n-text depth="3" style="font-size: 12px;">
-              默认产品等级只填补空值。原表各行已填的等级优先。默认材质用于价格列和数据行均无法识别材质时。
-            </n-text>
-          </n-space>
-        </n-card>
-
-        <n-card title="映射模板" size="small">
-          <n-space align="center">
-            <n-checkbox v-model:checked="saveAsTemplate">
-              保存为映射模板（下次同结构表头自动套用）
-            </n-checkbox>
-            <n-input
-              v-if="saveAsTemplate"
-              v-model:value="templateName"
-              placeholder="模板名称，如：XX 工厂标准报价模板"
-              style="width: 320px;"
-              :maxlength="128"
-            />
-          </n-space>
-        </n-card>
-
-        <n-space>
+            <n-card title="映射模板" size="small">
+              <n-space align="center">
+                <n-checkbox v-model:checked="saveAsTemplate">
+                  保存为映射模板（下次同结构表头自动套用）
+                </n-checkbox>
+                <n-input
+                  v-if="saveAsTemplate"
+                  v-model:value="templateName"
+                  placeholder="模板名称，如：XX 工厂标准报价模板"
+                  style="width: 320px;"
+                  :maxlength="128"
+                />
+              </n-space>
+            </n-card>
+            <n-button v-if="mappingResponse?.entryTask && entry.dirty" :loading="entry.busy" :disabled="!!entry.task?.active" @click="entry.save">保存并重新核对清单</n-button>
+          </div>
+        </details>
+        <n-space v-if="!mappingResponse?.entryTask">
           <n-button :disabled="uploading || entry.busy || !!entry.task?.active" @click="currentStep = 3">
             上一步
           </n-button>
@@ -1167,9 +1155,9 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
             开始导入
           </n-button>
         </n-space>
-        <EntryConfirmation v-if="mappingResponse?.entryTask" />
+        <EntryConfirmation v-if="mappingResponse?.entryTask" :categories="categoryOptions" />
       </n-space>
-    </n-card>
+    </section>
 
     <n-card v-if="currentStep === 4 && batchRecovering" title="导入进行中">
       <n-space vertical :size="16">
@@ -1338,10 +1326,58 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
         </n-space>
       </n-spin>
     </n-modal>
-  </n-space>
+  </main>
 </template>
 
 <style scoped>
+.entry.intake { max-width: 1280px; }
+.entry { font-family: var(--rsdp-font-body); max-width: 1640px; margin: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 20px clamp(12px, 2vw, 32px) 24px; color: var(--rsdp-text); }
+.mast, .identity, ol, li, .actions { display: flex; align-items: center; }
+.mast, .actions { flex-wrap: wrap; gap: 12px; justify-content: space-between; }
+.identity { gap: 16px; min-width: 0; }
+.identity span { max-width: 30vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+h1, h2 { font-weight: 600; margin: 0; font-size: 22px; white-space: nowrap; }
+h2 { font-size: 17px; white-space: normal; }
+ol { padding: 0; margin: 0; font-size: 13px; }
+li { gap: 8px; color: var(--rsdp-text-secondary); }
+li + li::before { content: ''; width: clamp(20px,3vw,60px); height: 1px; background: var(--rsdp-border); margin: 0 8px 0 16px; }
+li b { border-radius: 50%; width: 26px; height: 26px; display: grid; place-items: center; background: var(--rsdp-bg); font-size: 12px; }
+li.complete b { background: var(--rsdp-success-bg); color: var(--rsdp-success); }
+li[aria-current] { font-weight: 600; color: var(--rsdp-text); }
+li[aria-current] b { color: var(--rsdp-card-bg); background: var(--rsdp-text); }
+.panel { border: 1px solid var(--rsdp-border); border-radius: var(--rsdp-radius-lg); background: var(--rsdp-card-bg); }
+.record { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+.record > :first-child { flex: 1; min-width: 170px; overflow-wrap: anywhere; }
+.record small { display: block; color: var(--rsdp-text-secondary); margin-top: 3px; font-size: 12px; }
+.progress { width: 150px; }
+.start { display: grid; grid-template-columns: 1.6fr 1fr; padding: clamp(20px,3vw,44px); gap: 5%; align-items: start; }
+.drop, .source, .config > div { display: grid; gap: 10px; min-width: 0; }
+.drop { min-height: 168px; align-content: center; justify-items: center; }
+.drop svg { color: var(--rsdp-success); }
+.source { gap: 16px; }
+.identity span, .drop span, .source p, .actions span, summary span, .entry :deep(.sample) { font-size: 13px; color: var(--rsdp-text-secondary); margin: 0; }
+.entry :deep(.sample) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.config { display: grid; grid-template-columns: 1.25fr auto 1fr 1fr; gap: 22px; align-items: start; padding: 18px; background: var(--rsdp-bg); border-radius: var(--rsdp-radius); }
+.actions { position: sticky; bottom: 0; padding: 14px 0; background: var(--rsdp-card-bg); z-index: 2; border-top: 1px solid var(--rsdp-border); }
+.actions span { flex: 1; }
+.actions .warning { color: var(--rsdp-warning); }
+.clean { padding: 14px 54px 14px 20px; border-radius: 0 0 12px 12px; }
+summary { padding: 16px 20px; cursor: pointer; font-weight: 500; }
+summary span { float: right; }
+.settings-body { display: grid; grid-template-columns: 1fr 1.3fr; padding: 0 16px 16px; gap: 12px; }
+.settings-body > :last-child { grid-column: 1 / -1; }
+@media (max-width: 980px) {
+  .start, .settings-body, .config { grid-template-columns: minmax(0,1fr); gap: 16px; }
+  .identity span { max-width: 55vw; }
+  summary span { float: none; }
+}
+@media (max-width: 640px) {
+  ol { width: 100%; justify-content: space-between; font-size: 12px; }
+  li { flex-direction: column; gap: 3px; }
+  li + li::before, .actions span:empty, .clean span { display: none; }
+  .clean { padding: 10px 6px; gap: 4px; }
+  .clean :deep(.n-button) { padding-inline: 6px; font-size: 12px; }
+}
 .factory-field-label {
   display: inline-block;
   min-width: 64px;

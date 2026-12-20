@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { NSelect, NTag, NInput, NUpload, NButton, NSpace, NForm, NFormItem, type UploadFileInfo } from 'naive-ui'
-import { getExcelAiPreviewImageUrl } from '@/api/product'
+import { NSelect, NTag, NInput, NButton, NPopover } from 'naive-ui'
+import EntryPhotos from './EntryPhotos.vue'
+import { displayField, rowNumbers, sizeHint, sourceUnit } from '@/utils/entryDisplay'
+import { useEntryTask } from '@/stores/entryTask'
+import { useExcelImportStore } from '@/stores/excelImport'
 import type { PreviewDataGroup, PreviewRowImage } from '@/types/product'
 
 interface Props {
+  thumbnails: (row: number) => PreviewRowImage[] | undefined
   group: PreviewDataGroup | null
   previewEdits: Record<string, import('@/types/product').PreviewEdit>
   rowImageOverrides: Record<number, string[]>
@@ -37,9 +41,44 @@ const emit = defineEmits<{
 
 const editedValues = ref<Record<string, string>>({})
 
-const descriptionHeader = computed(() => {
-  if (props.group == null) return null
-  return props.productHeaders.find(h => props.group!.productMappedFieldByHeader[h] === 'description') ?? null
+const collapsed = ref(false)
+const entry = useEntryTask()
+const excel = useExcelImportStore()
+const rows = computed(() => props.group?.variants.map(v => v.rowIndex) ?? [])
+const sourceRows = computed(() => new Map(excel.previewData.map(r => [r.rowIndex, r])))
+const showFinish = computed(() => props.mappingResponse?.entryTask && rows.value.some(row =>
+  entry.specs[row]?.finish != null || sourceRows.value.get(row)?.suggestedFinish))
+function specification(row: number) {
+  return entry.specs[row] ??= { imageRole: 'variant', primary: false, shareWith: [] }
+}
+const unitOptions = [{ label: '按原表', value: '' }, { label: '毫米 mm', value: 'mm' },
+  { label: '厘米 cm', value: 'cm' }, { label: '米 m', value: 'm' }]
+const activeRows = computed(() => rows.value.filter(n => !props.skippedRows.has(n)))
+const commonUnit = computed(() => {
+  const values = new Set(activeRows.value.map(n => entry.specs[n]?.unit || ''))
+  return values.size === 1 ? [...values][0] : null
+})
+function changeUnit(unit: string) {
+  for (const n of activeRows.value) specification(n).unit = unit || undefined
+}
+const priceHeaders = computed(() => new Set(props.mappingResponse?.priceColumns.map(p => p.header)))
+const columns = computed(() => props.variantHeaders.filter(header => {
+  const mapped = props.group?.variants.some(v => v.mappedFieldByHeader[header])
+  return mapped || priceHeaders.value.has(header)
+}))
+function fieldName(header: string, field?: string | null) {
+  if (!field) return header
+  return displayField(field, props.standardFieldOptions.find(o => o.value === field)?.label)
+}
+const dimensions = computed(() => columns.value.find(h => props.group?.variants.some(v => v.mappedFieldByHeader[h] === 'dimensions')))
+function preview(row: number, header: string) {
+  return sizeHint(currentValue(row, header), entry.specs[row]?.unit || sourceUnit(header))
+}
+const oversized = computed(() => {
+  const h = dimensions.value
+  if (!h || sourceUnit(h) !== 'cm') return []
+  return activeRows.value.filter(n => !entry.specs[n]?.unit && !sourceUnit(currentValue(n,h)) &&
+    Number(preview(n,h).replace('Φ','').split(' ')[0]) >= 10000)
 })
 
 watch(() => props.group?.representativeRowIndex, () => {
@@ -66,7 +105,7 @@ function onFieldBlur(rowIndex: number, header: string) {
   const key = `${rowIndex}:${header}`
   const edited = editedValues.value[key]
   if (edited === undefined) return
-  const original = displayValue(rowIndex, header)
+  const original = props.group?.variants.find(v => v.rowIndex === rowIndex)?.rawValues[header] ?? ''
   if (edited === original) {
     emit('update:previewEdit', { rowIndex, header, value: null })
   } else {
@@ -75,8 +114,15 @@ function onFieldBlur(rowIndex: number, header: string) {
   delete editedValues.value[key]
 }
 
+const categorySource = computed(() => {
+  const row = props.group?.representativeRowIndex
+  if (!row) return
+  return props.rowCategorySourceTags[row] || (props.rowCategorySelections[row] ? 'saved' : undefined)
+})
+
 function sourceTagText(source: string | undefined): string {
   switch (source) {
+    case 'saved': return '草稿品类'
     case 'manual': return '人工修改'
     case 'ai': return 'AI 建议'
     case 'dict': return '类别列识别'
@@ -87,30 +133,13 @@ function sourceTagText(source: string | undefined): string {
 
 function sourceTagType(source: string | undefined): 'default' | 'info' | 'success' | 'warning' {
   switch (source) {
+    case 'saved': return 'default'
     case 'manual': return 'default'
     case 'ai': return 'info'
     case 'dict': return 'success'
     case 'default': return 'default'
     default: return 'warning'
   }
-}
-
-function productColumnTitle(header: string, group: PreviewDataGroup): string {
-  const mapped = group.productMappedFieldByHeader[header]
-  if (mapped) {
-    const fieldLabel = props.standardFieldOptions.find(f => f.value === mapped)?.label ?? mapped
-    return `${header} → ${fieldLabel}`
-  }
-  return header
-}
-
-function variantColumnTitle(header: string, mappedFieldByHeader: Record<string, string | null>): string {
-  const mapped = mappedFieldByHeader[header]
-  if (mapped) {
-    const fieldLabel = props.standardFieldOptions.find(f => f.value === mapped)?.label ?? mapped
-    return `${header} → ${fieldLabel}`
-  }
-  return header
 }
 
 function onProductFieldInput(group: PreviewDataGroup, header: string, value: string) {
@@ -139,27 +168,6 @@ function onVariantFieldBlur(rowIndex: number, header: string) {
   onFieldBlur(rowIndex, header)
 }
 
-/** 已懒加载的缩略图缓存：rowIndex -> PreviewRowImage[] */
-const loadedThumbnails = ref<Map<number, PreviewRowImage[]>>(new Map())
-/** 正在加载缩略图的行，防止重复请求 */
-const loadingThumbnails = ref<Set<number>>(new Set())
-
-async function loadRowThumbnails(rowIndex: number, batchId: string) {
-  if (loadedThumbnails.value.has(rowIndex) || loadingThumbnails.value.has(rowIndex)) {
-    return
-  }
-  loadingThumbnails.value.add(rowIndex)
-  try {
-    const { getExcelAiPreviewRowImages } = await import('@/api/product')
-    const images = await getExcelAiPreviewRowImages(batchId, rowIndex)
-    loadedThumbnails.value.set(rowIndex, images)
-  } catch (e) {
-    console.error(`加载第 ${rowIndex} 行缩略图失败`, e)
-  } finally {
-    loadingThumbnails.value.delete(rowIndex)
-  }
-}
-
 function getRowImages(rowIndex: number, productLevel = false): PreviewRowImage[] {
   if (props.group == null) return []
   const metaImages = productLevel
@@ -168,14 +176,9 @@ function getRowImages(rowIndex: number, productLevel = false): PreviewRowImage[]
   const imageRowIndex = productLevel
     ? (props.group.imageRowIndex || rowIndex)
     : rowIndex
-  const loaded = loadedThumbnails.value.get(imageRowIndex)
-  if (!loaded) {
-    const batchId = props.mappingResponse?.batchId
-    if (batchId && metaImages.length > 0) {
-      loadRowThumbnails(imageRowIndex, batchId)
-    }
-    return metaImages
-  }
+  if (!metaImages.length) return []
+  const loaded = props.thumbnails(imageRowIndex)
+  if (!loaded) return metaImages
   return metaImages.map(meta => ({
     ...meta,
     thumbnailBase64: loaded.find(image => image.imageKey === meta.imageKey)?.thumbnailBase64
@@ -197,429 +200,172 @@ function productImageSourceRow(group: PreviewDataGroup): number {
     : (group.imageRowIndex || group.representativeRowIndex)
 }
 
-function onBeforeUploadRowImage(rowIndex: number, data: { file: UploadFileInfo }) {
-  const file = data.file.file
-  if (file) {
-    emit('uploadRowImage', rowIndex, file)
-  }
-  return false
-}
-
-function variantFieldClasses(group: PreviewDataGroup, rowIndex: number, header: string): string {
-  const mapped = group.variants.find(v => v.rowIndex === rowIndex)?.mappedFieldByHeader[header]
-  if (!mapped) return 'variant-field-unmapped'
-  if (['externalCode', 'productName', 'categoryCode'].includes(mapped)) return 'variant-field-product'
-  return ''
-}
-
-function variantFieldLabelClass(mapped: string | null | undefined): string {
-  if (!mapped) return 'variant-field-label-unmapped'
-  if (['externalCode', 'productName', 'categoryCode'].includes(mapped)) return 'variant-field-label-product'
-  return ''
-}
-
 function isGroupSkipped(group: PreviewDataGroup): boolean {
   return group.variants.every(v => props.skippedRows.has(v.rowIndex))
 }
 </script>
 
 <template>
-  <div v-if="group" class="inspector-container">
-    <div class="inspector-header">
-      <div class="inspector-identity">
-        <div class="inspector-title">
-          {{ group.productName || `第 ${group.representativeRowIndex} 行` }}
-        </div>
-        <div v-if="group.externalCode" class="inspector-model">
-          型号 {{ group.externalCode }}
-        </div>
+  <article v-if="group" :class="{ focused: collapsed }">
+    <div v-show="!collapsed" class="overview">
+      <div>
+        <EntryPhotos
+          :batch="mappingResponse?.batchId ?? ''" :images="getRowImages(group!.representativeRowIndex, true)"
+          :overrides="getOverrideKeys(group!.representativeRowIndex)" :copyable="hasRowImages(group!.representativeRowIndex, true)"
+          :pasteable="copiedImageRowIndex != null" :compact="!true"
+          @preview="$emit('previewImage', $event)" @copy="$emit('copyRowImages', productImageSourceRow(group!))"
+          @paste="$emit('pasteRowImages', group!.representativeRowIndex)" @upload="$emit('uploadRowImage', group!.representativeRowIndex, $event)"
+          @remove="$emit('deleteRowImage', group!.representativeRowIndex, $event)"
+        />
       </div>
-      <n-space>
-        <n-tag type="default">共 {{ group!.variants.length }} 个变体</n-tag>
-        <n-tag v-if="categoryMode" :type="sourceTagType(rowCategorySourceTags[group!.representativeRowIndex])" size="small" :bordered="false">
-          {{ sourceTagText(rowCategorySourceTags[group!.representativeRowIndex]) }}
-        </n-tag>
-      </n-space>
-    </div>
-
-    <n-form label-placement="left" label-width="auto" :show-feedback="false">
-      <!-- 商品品类 -->
-      <div v-if="categoryMode" class="inspector-group">
-        <div class="inspector-group-title">基础信息</div>
-        <n-form-item label="商品品类">
-          <n-space align="center">
+      <div>
+        <div class="headline">
+          <h2>{{ group.externalCode || group.productName || '商品信息' }}</h2>
+          <span>原表第 {{ rowNumbers(rows) }} 行</span>
+          <n-tag v-if="categoryMode" :type="sourceTagType(categorySource)" size="small" :bordered="false">
+            {{ sourceTagText(categorySource) }}
+          </n-tag>
+        </div>
+        <div class="fields">
+          <slot name="name" />
+          <div v-if="categoryMode">
+            商品品类
             <n-select
-              :value="rowCategorySelections[group!.representativeRowIndex] ?? null"
-              :options="categorySelectOptions"
-              placeholder="请选择品类"
-              clearable
-              filterable
-              style="width: 260px;"
-              @update:value="(value: string | null) => $emit('setGroupCategory', group!.variants.map(v => v.rowIndex), value)"
+              :value="rowCategorySelections[group.representativeRowIndex] ?? null" :options="categorySelectOptions"
+              placeholder="请选择品类" clearable filterable
+              @update:value="(value: string | null) => $emit('setGroupCategory', rows, value)"
             />
-            <span v-if="group!.variants.length > 1" style="color: #999; font-size: 12px;">
-              将应用到本商品全部 {{ group!.variants.filter(v => !skippedRows.has(v.rowIndex)).length }} 个非跳过变体行
-            </span>
-          </n-space>
-        </n-form-item>
-      </div>
-
-      <!-- 商品级字段 -->
-      <div class="inspector-group">
-        <div class="inspector-group-title">商品信息</div>
-        <n-form-item
-          v-for="header in productHeaders.filter(h => group!.productMappedFieldByHeader[h] !== 'categoryCode' && group!.productMappedFieldByHeader[h] !== 'description')"
-          :key="header"
-          :label="productColumnTitle(header, group!)"
-        >
-          <n-input
-            :value="currentValue(group!.representativeRowIndex, header)"
-            type="textarea"
-            :autosize="{ minRows: 1, maxRows: 4 }"
-            @update:value="(value: string) => onProductFieldInput(group!, header, value)"
-            @blur="onProductFieldBlur(group!, header)"
-          />
-        </n-form-item>
-
-        <!-- 描述/配置说明：单独放在商品信息底部并完整展示 -->
-        <n-form-item
-          v-if="descriptionHeader"
-          :label="productColumnTitle(descriptionHeader!, group!)"
-        >
-          <n-input
-            :value="currentValue(group!.representativeRowIndex, descriptionHeader!)"
-            type="textarea"
-            :autosize="{ minRows: 2, maxRows: 20 }"
-            @update:value="(value: string) => onProductFieldInput(group!, descriptionHeader!, value)"
-            @blur="onProductFieldBlur(group!, descriptionHeader!)"
-          />
-        </n-form-item>
-      </div>
-
-      <!-- 图片 -->
-      <div class="inspector-group">
-        <div class="inspector-group-title">图片</div>
-        <n-space align="center" wrap :size="8">
-          <template v-for="key in getOverrideKeys(group!.representativeRowIndex)" :key="key">
-            <div style="position: relative;">
-              <img
-                :src="getExcelAiPreviewImageUrl(mappingResponse!.batchId, key)"
-                title="用户覆盖图片"
-                style="width: 64px; height: 64px; object-fit: contain; border-radius: 4px; cursor: pointer; border: 2px solid #52c41a;"
-                @click="$emit('previewImage', getExcelAiPreviewImageUrl(mappingResponse!.batchId, key))"
-              >
-              <n-button
-                size="tiny"
-                circle
-                style="position: absolute; top: -6px; right: -6px; width: 16px; height: 16px; padding: 0;"
-                @click.stop="$emit('deleteRowImage', group!.representativeRowIndex, key)"
-              >
-                ×
-              </n-button>
-            </div>
-          </template>
-          <template v-for="(img, idx) in getRowImages(group!.representativeRowIndex, true)" :key="`excel-${idx}`">
-            <img
-              v-if="img.thumbnailBase64"
-              :src="img.thumbnailBase64"
-              :title="img.columnHeader + (img.primaryCandidate ? '（主图候选）' : '')"
-              :style="{ width: '64px', height: '64px', objectFit: 'contain', borderRadius: '4px', cursor: 'pointer', border: '1px solid #999', opacity: getOverrideKeys(group!.representativeRowIndex).length ? 0.4 : 1 }"
-              @click="$emit('previewImage', img.thumbnailBase64)"
-            >
-            <div
-              v-else
-              style="width: 64px; height: 64px; border-radius: 4px; border: 1px dashed #ccc; display: flex; align-items: center; justify-content: center; color: #999; font-size: 10px;"
-            >
-              加载中
-            </div>
-          </template>
-          <span v-if="!hasRowImages(group!.representativeRowIndex, true)" style="color: #999; font-size: 12px;">无图</span>
-        </n-space>
-        <n-space size="small" style="margin-top: 8px;">
-          <n-upload :show-file-list="false" :on-before-upload="(data) => onBeforeUploadRowImage(group!.representativeRowIndex, data)">
-            <n-button size="tiny" type="primary">上传</n-button>
-          </n-upload>
-          <n-button size="tiny" :disabled="!hasRowImages(group!.representativeRowIndex, true)" @click="$emit('copyRowImages', productImageSourceRow(group!))">复制</n-button>
-          <n-button size="tiny" :disabled="copiedImageRowIndex == null" @click="$emit('pasteRowImages', group!.representativeRowIndex)">粘贴</n-button>
-        </n-space>
-      </div>
-
-      <!-- 变体卡片网格 -->
-      <div class="inspector-group variant-section">
-        <div class="inspector-group-title">
-          <n-space align="center" justify="space-between" style="width: 100%;">
-            <span>变体列表</span>
-            <n-button
-              v-if="!isGroupSkipped(group!)"
-              size="tiny"
-              type="warning"
-              @click="$emit('setRowsSkipped', group!.variants.map(v => v.rowIndex), true)"
-            >
-              跳过全部变体
-            </n-button>
-            <n-button
-              v-else
-              size="tiny"
-              @click="$emit('setRowsSkipped', group!.variants.map(v => v.rowIndex), false)"
-            >
-              恢复全部变体
-            </n-button>
-          </n-space>
-        </div>
-        <div class="variant-grid">
+          </div>
           <div
-            v-for="variant in group!.variants"
-            :key="variant.rowIndex"
-            class="variant-card"
-            :class="{ 'variant-card-skipped': skippedRows.has(variant.rowIndex) }"
+            v-for="header in productHeaders" :key="header" :title="header"
+            :class="{ wide: group.productMappedFieldByHeader[header] === 'description' }"
           >
-            <div class="variant-card-header">
-              <n-space align="center" :size="8">
-                <span class="variant-row-index">行 {{ variant.rowIndex }}</span>
-                <n-tag size="tiny" :type="skippedRows.has(variant.rowIndex) ? 'default' : 'info'" :bordered="false">
-                  {{ skippedRows.has(variant.rowIndex) ? '已跳过' : '有效' }}
-                </n-tag>
-              </n-space>
-              <n-button
-                size="tiny"
-                :type="skippedRows.has(variant.rowIndex) ? 'default' : 'warning'"
-                @click="$emit('toggleSkipRow', variant.rowIndex)"
-              >
-                {{ skippedRows.has(variant.rowIndex) ? '恢复' : '跳过' }}
-              </n-button>
-            </div>
-
-            <div class="variant-card-images">
-              <n-space align="center" wrap :size="6">
-                <template v-for="key in getOverrideKeys(variant.rowIndex)" :key="key">
-                  <div style="position: relative;">
-                    <img
-                      :src="getExcelAiPreviewImageUrl(mappingResponse!.batchId, key)"
-                      title="用户覆盖图片"
-                      style="width: 48px; height: 48px; object-fit: contain; border-radius: 4px; cursor: pointer; border: 2px solid #52c41a;"
-                      @click="$emit('previewImage', getExcelAiPreviewImageUrl(mappingResponse!.batchId, key))"
-                    >
-                    <n-button
-                      size="tiny"
-                      circle
-                      style="position: absolute; top: -5px; right: -5px; width: 14px; height: 14px; padding: 0; font-size: 10px;"
-                      @click.stop="$emit('deleteRowImage', variant.rowIndex, key)"
-                    >
-                      ×
-                    </n-button>
-                  </div>
-                </template>
-                <template v-for="(img, idx) in getRowImages(variant.rowIndex)" :key="`excel-${idx}`">
-                  <img
-                    v-if="img.thumbnailBase64"
-                    :src="img.thumbnailBase64"
-                    :title="img.columnHeader + (img.primaryCandidate ? '（主图候选）' : '')"
-                    :style="{ width: '48px', height: '48px', objectFit: 'contain', borderRadius: '4px', cursor: 'pointer', border: '1px solid #999', opacity: getOverrideKeys(variant.rowIndex).length ? 0.4 : 1 }"
-                    @click="$emit('previewImage', img.thumbnailBase64)"
-                  >
-                  <div
-                    v-else
-                    style="width: 48px; height: 48px; border-radius: 4px; border: 1px dashed #ccc; display: flex; align-items: center; justify-content: center; color: #999; font-size: 10px;"
-                  >
-                    加载中
-                  </div>
-                </template>
-                <span v-if="!hasRowImages(variant.rowIndex)" style="color: #999; font-size: 11px;">无图</span>
-              </n-space>
-              <n-space size="small" style="margin-top: 6px;">
-                <n-upload :show-file-list="false" :on-before-upload="(data) => onBeforeUploadRowImage(variant.rowIndex, data)">
-                  <n-button size="tiny" type="primary">上传</n-button>
-                </n-upload>
-                <n-button size="tiny" :disabled="!hasRowImages(variant.rowIndex)" @click="$emit('copyRowImages', variant.rowIndex)">复制</n-button>
-                <n-button size="tiny" :disabled="copiedImageRowIndex == null" @click="$emit('pasteRowImages', variant.rowIndex)">粘贴</n-button>
-              </n-space>
-            </div>
-
-            <div class="variant-card-fields">
-              <div
-                v-for="header in variantHeaders"
-                :key="header"
-                class="variant-field"
-                :class="variantFieldClasses(group!, variant.rowIndex, header)"
-              >
-                <span
-                  class="variant-field-label"
-                  :class="variantFieldLabelClass(variant.mappedFieldByHeader[header])"
-                >
-                  {{ variantColumnTitle(header, variant.mappedFieldByHeader) }}
-                </span>
-                <n-input
-                  :value="currentValue(variant.rowIndex, header)"
-                  type="textarea"
-                  :autosize="{ minRows: 1, maxRows: 3 }"
-                  size="small"
-                  :placeholder="variant.mappedFieldByHeader[header] ? '' : '未映射'"
-                  @update:value="(value: string) => onVariantFieldInput(variant.rowIndex, header, value)"
-                  @blur="onVariantFieldBlur(variant.rowIndex, header)"
-                />
-              </div>
-            </div>
+            {{ fieldName(header, group.productMappedFieldByHeader[header]) }}
+            <n-input
+              type="textarea" :autosize="{ minRows: 1, maxRows: 4 }"
+              :value="currentValue(group.representativeRowIndex, header)" placeholder="待填写"
+              @update:value="(value: string) => onProductFieldInput(group!, header, value)"
+              @blur="onProductFieldBlur(group!, header)"
+            />
           </div>
         </div>
       </div>
-    </n-form>
-  </div>
-  <div v-else class="inspector-empty">
-    请选择左侧商品进行校验
-  </div>
+    </div>
+
+    <div class="table-bar">
+      <n-button size="small" secondary :aria-expanded="!collapsed" @click="collapsed = !collapsed">
+        {{ collapsed ? '展开商品信息' : '专注报价' }}
+      </n-button>
+      <h3><template v-if="collapsed">{{ group.externalCode || group.productName }} · </template>规格与报价 <small>{{ activeRows.length }} / {{ rows.length }} 行</small></h3>
+      <template v-if="dimensions && mappingResponse?.entryTask">
+        <span>本款原始单位</span>
+        <n-select
+          size="small" style="width: 120px" :disabled="!activeRows.length" :options="unitOptions"
+          :value="commonUnit" placeholder="各行不同" @update:value="changeUnit"
+        />
+      </template>
+      <n-button
+        v-if="rows.length > 1" size="small" quaternary
+        @click="$emit('setRowsSkipped', rows, !isGroupSkipped(group!))"
+      >
+        {{ isGroupSkipped(group) ? '恢复整款' : '跳过整款' }}
+      </n-button>
+    </div>
+    <div v-if="oversized.length && mappingResponse?.entryTask" class="notice">
+      第 {{ rowNumbers(oversized) }} 行按表头厘米换算后达到 10 米或以上。请核对原表，若本款均为毫米，可在上方统一选择。
+    </div>
+    <div class="sheet">
+      <table>
+        <thead>
+          <tr>
+            <th>原表行</th><th>规格图</th>
+            <th v-for="h in columns" :key="h" :title="h">
+              {{ priceHeaders.has(h) ? h : fieldName(h, group.variants[0]?.mappedFieldByHeader[h]) }}
+              <small v-if="h === dimensions">{{ commonUnit || (commonUnit === null ? '混合单位' : sourceUnit(h)) }}</small>
+            </th>
+            <th v-if="showFinish">材质 / 配置</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="item in group.variants" :key="item.rowIndex" :class="{ skipped: skippedRows.has(item.rowIndex) }">
+            <td>{{ item.rowIndex }}</td>
+            <td>
+              <n-popover trigger="click" placement="bottom-start" style="width: 208px">
+                <template #trigger>
+                  <n-button text size="small">{{ hasRowImages(item.rowIndex) ? '查看图片' : hasRowImages(group.representativeRowIndex,true) ? '沿用款图' : '添加图片' }}</n-button>
+                </template>
+                <EntryPhotos
+                  :batch="mappingResponse?.batchId ?? ''" :images="getRowImages(item.rowIndex, false)"
+                  :overrides="getOverrideKeys(item.rowIndex)" :copyable="hasRowImages(item.rowIndex, false)"
+                  :pasteable="copiedImageRowIndex != null" :compact="!false"
+                  @preview="$emit('previewImage', $event)" @copy="$emit('copyRowImages', item.rowIndex)"
+                  @paste="$emit('pasteRowImages', item.rowIndex)" @upload="$emit('uploadRowImage', item.rowIndex, $event)"
+                  @remove="$emit('deleteRowImage', item.rowIndex, $event)"
+                />
+              </n-popover>
+            </td>
+            <td v-for="h in columns" :key="h" :class="{ money: priceHeaders.has(h), size: h === dimensions }">
+              <n-input
+                :value="currentValue(item.rowIndex,h)" :disabled="skippedRows.has(item.rowIndex)" :title="h"
+                :placeholder="h === dimensions ? '填写尺寸' : '—'"
+                @update:value="(value: string) => onVariantFieldInput(item.rowIndex,h,value)"
+                @blur="onVariantFieldBlur(item.rowIndex,h)"
+              />
+              <small v-if="h === dimensions && preview(item.rowIndex,h)" :class="{ warn: oversized.includes(item.rowIndex) }">
+                {{ preview(item.rowIndex,h) }}
+              </small>
+            </td>
+            <td v-if="showFinish">
+              <n-input
+                :value="entry.specs[item.rowIndex]?.finish ?? sourceRows.get(item.rowIndex)?.suggestedFinish"
+                type="textarea" :autosize="{ minRows: 1, maxRows: 4 }" :disabled="skippedRows.has(item.rowIndex)" placeholder="材质 / 配置"
+                @update:value="(v: string) => specification(item.rowIndex).finish = v"
+              />
+            </td>
+            <td>
+              <n-button text size="small" @click="$emit('toggleSkipRow',item.rowIndex)">
+                {{ skippedRows.has(item.rowIndex) ? '恢复' : '跳过' }}
+              </n-button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p v-if="dimensions">上方保留原表尺寸，下方预览毫米值。复合尺寸和单行单位可在入库清单里核对。</p>
+  </article>
 </template>
 
 <style scoped>
-.inspector-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  color: #999;
-  font-size: 14px;
-}
-
-.inspector-container {
-  height: 100%;
-  overflow-y: auto;
-  padding: 16px;
-}
-
-.inspector-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid #eee;
-}
-
-.inspector-identity {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.inspector-title {
-  font-size: 16px;
-  font-weight: 500;
-}
-
-.inspector-model {
-  color: var(--rsdp-text-secondary);
-  font-size: 12px;
-}
-
-.inspector-group {
-  margin-bottom: 20px;
-}
-
-.inspector-group-title {
-  font-size: 14px;
-  font-weight: 500;
-  color: #333;
-  margin-bottom: 12px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid #f0f0f0;
-}
-
-.variant-section {
-  width: 100%;
-}
-
-.variant-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 12px;
-}
-
-.variant-card {
-  border: 1px solid #f0f0f0;
-  border-radius: 6px;
-  padding: 12px;
-  background-color: #fafafa;
-}
-
-.variant-card-skipped {
-  background-color: #fff1f0;
-  text-decoration: line-through;
-  color: #999;
-  opacity: 0.8;
-}
-
-.variant-card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid #eee;
-}
-
-.variant-row-index {
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.variant-card-images {
-  margin-bottom: 10px;
-  padding-bottom: 10px;
-  border-bottom: 1px dashed #e0e0e0;
-}
-
-.variant-card-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 8px;
-}
-
-.variant-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.variant-field-label {
-  font-size: 11px;
-  color: #666;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.variant-field-label-unmapped {
-  color: #999;
-  font-style: italic;
-}
-
-.variant-field-label-product {
-  color: #1890ff;
-}
-
-.variant-field-unmapped :deep(.n-input__input) {
-  color: #999;
-}
-
-.variant-field-product :deep(.n-input__input) {
-  color: #1890ff;
-}
-
-:deep(.n-form-item) {
-  margin-bottom: 12px;
-}
-
-:deep(.n-form-item-label) {
-  color: #666;
-  font-size: 13px;
-}
-
-@media (max-width: 768px) {
-  .variant-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .variant-card-fields {
-    grid-template-columns: 1fr 1fr;
-  }
+.overview { display: grid; grid-template-columns: clamp(172px, 17vw, 246px) minmax(0,1fr); gap: 24px; }
+.headline, .table-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.headline { margin: 0 0 16px; }
+h2, h3 { margin: 0; font-size: 20px; font-weight: 600; }
+h3 { margin-right: auto; font-size: 16px; }
+.headline span, .table-bar span, small, p { font-size: 12px; color: var(--rsdp-text-secondary); font-weight: 400; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px,100%), 1fr)); gap: 14px 18px; font-size: 13px; }
+.fields > div, .fields :slotted(div) { min-width: 0; }
+.fields :deep(.n-input), .fields :deep(.n-select) { margin-top: 6px; display: flex; }
+.wide { grid-column: 1/-1; }
+.table-bar { border-top: 1px solid var(--rsdp-border); margin-top: 22px; padding: 18px 0 12px; }
+.focused .table-bar { margin-top: 0; padding-top: 0; border: 0; }
+.sheet { overflow-x: auto; border-radius: 8px; border: 1px solid var(--rsdp-border); }
+table { border-spacing: 0; text-align: left; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+th, td { white-space: nowrap; padding: 10px 12px; }
+th { background: var(--rsdp-bg); font-weight: 500; }
+td { border-top: 1px solid var(--rsdp-border); }
+td:first-child, th:first-child { text-align: center; width: 50px; }
+td:last-child, td:nth-child(2) { width: 64px; }
+td:has(.n-input) { min-width: 130px; }
+td.size:has(.n-input) { min-width: 185px; }
+td small { display: block; margin-top: 3px; }
+.money :deep(input) { font-weight: 600; }
+tr:hover, .skipped { background: var(--rsdp-serve-bg); }
+.skipped td:first-child { text-decoration: line-through; }
+.notice, .warn { color: var(--rsdp-warning); }
+.notice { padding: 10px 14px; border-radius: 6px; background: var(--rsdp-warning-bg); font-size: 13px; margin-bottom: 10px; }
+@media(max-width: 660px) {
+  .overview { grid-template-columns: 100%; gap: 16px; }
+  .overview > :first-child { max-width: 240px; margin: auto; width: 100%; }
 }
 </style>

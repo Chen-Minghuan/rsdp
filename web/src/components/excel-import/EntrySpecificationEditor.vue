@@ -1,11 +1,32 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { getExcelAiPreviewRowImages } from '@/api/product'
-import { useEntryTask } from '@/stores/entryTask'
-import type { EntryPicture, EntrySpec } from '@/types/entryTask'
+import { useExcelImportStore } from '@/stores/excelImport'
+import { useEntryTask, suggestEntryKind } from '@/stores/entryTask'
+import { findEntrySupplies } from '@/api/entryTask'
+import type { EntryPicture, EntrySpec, EntrySupply } from '@/types/entryTask'
 
 const props = defineProps<{ rows: number[] }>()
 const entry = useEntryTask()
+const excel = useExcelImportStore()
+const sources = computed(() => new Map(excel.previewData.map(item => [item.rowIndex, item])))
+function suggestion(row: number) {
+  const source = sources.value.get(row)
+  return suggestEntryKind(source?.entryRole, source?.suggestedStructure)
+}
+const suggestedRows = computed(() => props.rows.filter(row =>
+  suggestion(row) && !entry.specs[row]?.kind && !entry.specs[row]?.components?.length))
+function applySuggestions() {
+  for (const row of suggestedRows.value) {
+    const kind = suggestion(row)
+    if (kind) setKind(row, kind)
+  }
+}
+function commonUnit(unit: string) {
+  for (const row of props.rows) {
+    if (!entry.specs[row].unit) entry.specs[row].unit = unit
+  }
+}
 const kinds = [{ label: '普通单件', value: 'single' }, { label: '原子模块', value: 'module' }, { label: '整套 / 预设', value: 'bundle' }]
 const roles = ['规格图', '款式封面', '模块图', '组合图', '场景图', '尺寸图', '工厂实拍'].map((label, i) =>
   ({ label, value: ['variant', 'style', 'module', 'bundle', 'scene', 'dimension', 'factory'][i] }))
@@ -28,6 +49,32 @@ function setKind(row: number, kind: EntrySpec['kind']) {
 function choose(row: number, selection: number[]) {
   const spec = entry.specs[row]
   spec.components = selection.map(n => ({ row: n, quantity: spec.components?.find(c => c.row === n)?.quantity ?? 1 }))
+}
+
+const optionsBySupply = ref<Record<string, EntrySupply>>({})
+const results = ref<EntrySupply[]>([])
+const searching = ref(false)
+let seq = 0
+async function searchSupplies(keyword = '') {
+  const task = entry.task
+  if (!task) return
+  const current = ++seq
+  searching.value = true
+  try {
+    const matches = await findEntrySupplies(task.id, keyword)
+    if (task !== entry.task || current !== seq) return
+    results.value = matches
+    for (const option of matches) optionsBySupply.value[option.supply] = option
+  } catch {
+    error.value = '无法读取本厂可售单品，请重新搜索'
+  } finally {
+    if (current === seq) searching.value = false
+  }
+}
+function chooseSupplies(row: number, values: string[]) {
+  const spec = entry.specs[row]
+  spec.components = values.map(supply => spec.components?.find(c => c.supply === supply)
+    ?? { row: 0, quantity: 1, supply, version: optionsBySupply.value[supply].version })
 }
 
 interface Photo { hash: string; src?: string | null; rows: number[] }
@@ -87,10 +134,39 @@ async function load() {
 
 <template>
   <div class="editor">
-    <n-text depth="3">仅可组合本款同厂的模块。整套有独立报价时按套计价，无独立报价时保留模块和数量。</n-text>
+    <n-text depth="3">可选本款模块或本厂已建档单品。整套有独立报价时按套计价，选择不采用本行报价后按明细计价。</n-text>
+    <n-button v-if="suggestedRows.length" size="small" @click="applySuggestions">
+      采用 {{ suggestedRows.length }} 行模块与整套建议
+    </n-button>
+    <n-space v-if="rows.length > 1" align="center">
+      <n-text depth="3">补齐本组未指定单位</n-text>
+      <n-button v-for="unit in ['mm','cm','m']" :key="unit" size="small" @click="commonUnit(unit)">{{ unit }}</n-button>
+    </n-space>
     <div v-for="row in rows" :key="row" class="spec">
       <n-space align="center">
+        <n-input v-if="row === rows[0]" v-model:value="entry.specs[row].name" :maxlength="96" placeholder="商品名称" style="width: 208px" />
+        <n-input v-model:value="entry.specs[row].finish" :maxlength="64" placeholder="变体材质 / 台面" style="width: 192px" />
+        <n-input v-model:value="entry.specs[row].priceTier" :maxlength="96" placeholder="单列报价档位" style="width: 156px" />
+        <n-text v-if="sources.get(row)?.colorOptions?.length" depth="3">可选 {{ sources.get(row)?.colorOptions?.join('、') }}</n-text>
+      </n-space>
+      <n-space align="center">
+        <n-checkbox v-model:checked="entry.specs[row].sharedPrice">可选尺寸确认共价</n-checkbox>
+        <n-checkbox v-model:checked="entry.specs[row].omitQuote">不采用本行报价</n-checkbox>
+        <n-checkbox
+          v-if="row === rows[0]" :checked="!!entry.specs[row].pendingModel"
+          @update:checked="(value: boolean) => rows.forEach(n => { entry.specs[n].pendingModel = value })"
+        >
+          独立建档，厂号待校正
+        </n-checkbox>
+      </n-space>
+      <n-space>
+        <n-text v-for="(origin, field) in sources.get(row)?.inherited" :key="field" depth="3">{{ field }} 沿用第 {{ origin }} 行</n-text>
+        <n-text v-for="(status, field) in sources.get(row)?.formulaStatus" :key="field" depth="3">{{ field }} · {{ status }}</n-text>
+      </n-space>
+      <n-space align="center">
         <strong>第 {{ row }} 行</strong>
+        <n-tag v-if="suggestion(row) === 'module'" type="info">建议原子模块</n-tag>
+        <n-tag v-if="suggestion(row) === 'bundle'" type="warning">请核对整套计价</n-tag>
         <n-select
           :value="entry.specs[row].kind ?? 'single'" :options="kinds" style="width: 130px"
           @update:value="(v: EntrySpec['kind']) => setKind(row, v)"
@@ -104,11 +180,20 @@ async function load() {
       </n-space>
       <n-space v-if="entry.specs[row].kind === 'bundle'" align="center">
         <n-select
+          v-if="!entry.specs[row].components?.some(c => c.supply) && modules.length"
           multiple clearable :options="modules" :value="entry.specs[row].components?.map(c => c.row) ?? []"
           style="min-width: 265px" placeholder="勾选组成模块，可只报整套价" @update:value="(v: number[]) => choose(row, v)"
         />
-        <n-space v-for="part in entry.specs[row].components" :key="part.row" align="center">
-          第 {{ part.row }} 行 ×
+        <n-select
+          v-if="!entry.specs[row].components?.some(c => !c.supply)"
+          multiple filterable remote clearable :loading="searching" style="min-width: 280px; max-width: 480px"
+          :options="results.map(s => ({ value: s.supply, label: s.label }))"
+          :value="entry.specs[row].components?.map(c => c.supply ?? '') ?? []"
+          placeholder="输入本厂型号、商品名称或供应编码"
+          @focus="searchSupplies()" @search="searchSupplies" @update:value="(v: string[]) => chooseSupplies(row, v)"
+        />
+        <n-space v-for="part in entry.specs[row].components" :key="part.supply ?? part.row" align="center">
+          {{ part.supply ? optionsBySupply[part.supply]?.label ?? part.supply : '第 ' + part.row + ' 行' }} ×
           <n-input-number v-model:value="part.quantity" :min="1" :max="999" :precision="0" style="width: 108px" />
         </n-space>
       </n-space>
