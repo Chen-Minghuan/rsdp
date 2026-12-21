@@ -130,6 +130,13 @@ export const navGroups: NavGroup[] = [
         roles: [ROLES.ADMIN, ROLES.EDITOR]
       },
       {
+        key: 'pdf-entry',
+        label: '画册录入与草稿',
+        path: '/products/pdf-entry',
+        permission: PERMISSIONS.PRODUCT_IMPORT,
+        roles: [ROLES.ADMIN, ROLES.EDITOR]
+      },
+      {
         key: 'document-import',
         label: 'PDF 导入',
         path: '/products/document-import',
@@ -154,7 +161,7 @@ export const navGroups: NavGroup[] = [
         path: '/products',
         permission: PERMISSIONS.PRODUCT_READ,
         activeMatch: 'prefix',
-        activeExcludes: ['/products/document-import', '/products/excel-ai-import', '/products/manual-entry', '/products/single-entry', '/products/classification', '/products/office-reviews']
+        activeExcludes: ['/products/pdf-entry', '/products/document-import', '/products/excel-ai-import', '/products/manual-entry', '/products/single-entry', '/products/classification', '/products/office-reviews']
       },
       {
         key: 'classification',

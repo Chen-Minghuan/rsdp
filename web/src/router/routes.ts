@@ -68,6 +68,12 @@ export const routes = [
     meta: { requiresAuth: true, permissions: [PERMISSIONS.PRODUCT_CREATE], roles: [ROLES.ADMIN, ROLES.EDITOR] }
   },
   {
+    path: '/products/pdf-entry',
+    name: 'PdfEntry',
+    component: () => import('@/views/PdfEntryView.vue'),
+    meta: { requiresAuth: true, permissions: [PERMISSIONS.PRODUCT_IMPORT], roles: [ROLES.ADMIN, ROLES.EDITOR] }
+  },
+  {
     path: '/products/document-import',
     name: 'ProductDocumentImport',
     component: () => import('@/views/ProductDocumentImportView.vue'),

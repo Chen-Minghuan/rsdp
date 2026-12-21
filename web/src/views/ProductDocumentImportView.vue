@@ -134,6 +134,10 @@ const failureColumns: DataTableColumns<DocumentImportFailure> = [
 <template>
   <n-space vertical :size="24" style="padding: 24px;">
     <n-card title="PDF 批量导入">
+      <p>
+        此旧入口会直接建档。需要先选页、裁剪、核对后再入库，请使用
+        <n-button text type="primary" @click="router.push('/products/pdf-entry')">画册录入与草稿 →</n-button>
+      </p>
       <n-space vertical :size="16">
         <n-alert v-if="errorMessage" type="error" closable @close="errorMessage = ''">
           {{ errorMessage }}
