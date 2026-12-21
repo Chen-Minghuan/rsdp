@@ -72,10 +72,6 @@ public class SecurityConfig {
                     && !isOfficeCatalogReadRequest(request)).denyAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/products/office", "/api/v1/products/office/**").denyAll()
                 .requestMatchers(HttpMethod.PUT, "/api/v1/products/office/**").denyAll()
-                .requestMatchers(HttpMethod.POST, "/api/v1/products/entry", "/api/v1/products/entry/**",
-                    "/api/v1/products/manual-entry")
-                .access((authentication, context) -> new AuthorizationDecision(SecurityOperatorContext.isPlatformStaff()
-                    && SecurityOperatorContext.hasAuthority(Permissions.PRODUCT_CREATE)))
                 .requestMatchers(HttpMethod.POST, "/api/v1/products/document-import")
                 .access((authentication, context) -> new AuthorizationDecision(SecurityOperatorContext.isPlatformStaff()
                     && SecurityOperatorContext.hasAuthority(Permissions.PRODUCT_IMPORT)))
@@ -174,11 +170,7 @@ public class SecurityConfig {
                     "/api/v1/products/catalog-search/rank").hasAuthority(Permissions.PRODUCT_READ)
 
                 // 产品录入与批量导入
-                .requestMatchers(HttpMethod.POST, "/api/v1/products/entry").hasAuthority(Permissions.PRODUCT_CREATE)
-                .requestMatchers(HttpMethod.POST, "/api/v1/products/entry/detect-regions").hasAuthority(Permissions.PRODUCT_CREATE)
-                .requestMatchers(HttpMethod.POST, "/api/v1/products/entry/by-regions").hasAuthority(Permissions.PRODUCT_CREATE)
                 .requestMatchers(HttpMethod.POST, "/api/v1/products/factory-entry").hasAuthority(Permissions.PRODUCT_CREATE)
-                .requestMatchers(HttpMethod.POST, "/api/v1/products/manual-entry").hasAuthority(Permissions.PRODUCT_CREATE)
 
                 // RSKU 写接口：必须放在产品写通配规则之前
                 .requestMatchers(HttpMethod.POST, "/api/v1/products/*/rsku/batch").hasAuthority(Permissions.RSKU_CREATE)

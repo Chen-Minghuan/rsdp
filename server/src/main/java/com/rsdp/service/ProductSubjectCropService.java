@@ -37,11 +37,6 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class ProductSubjectCropService {
 
-    // 与自动裁图的 -cropped.jpg 区分。对象键由服务端生成，重试和重新识别也能复用人工选择。
-    static String confirmedSubjectKey(String imageId) {
-        return "images/" + imageId + "-subject.jpg";
-    }
-
     private final VisionService visionService;
     private final StorageService storageService;
     private final ImageAssetsMapper imageAssetsMapper;
@@ -206,7 +201,7 @@ public class ProductSubjectCropService {
                 original.setPrimary(false);
                 original.setAiProcessed(false);
                 // content_hash 写原图字节的真实哈希（original 资产内容=原图），不复制主图行的值——
-                // 历史主图行 hash 可能为 null（2.5 前手工/工厂录入不写 hash）。
+                // 历史主图行 hash 可能为 null（早期数据未写 hash）。
                 // 主图行 content_hash 不改（仍保留原图哈希），original 资产与主图行会同 hash：
                 // selectByContentHash 命中任一未删行都会定位到同一 RSPU（describeDuplicateProduct
                 // 仅取 rspuId），查重本就该命中，两条未删行同 hash 不影响判定

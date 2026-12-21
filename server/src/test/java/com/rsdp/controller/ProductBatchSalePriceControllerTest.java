@@ -9,7 +9,6 @@ import com.rsdp.service.ProductQueryService;
 import com.rsdp.service.ProductService;
 import com.rsdp.service.RspuMergeService;
 import com.rsdp.util.ImageUploadValidator;
-import jakarta.validation.Validator;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -31,7 +30,7 @@ class ProductBatchSalePriceControllerTest {
     private final ObjectMapper mapper = new ObjectMapper();
     private final ProductController controller = new ProductController(mock(ProductService.class),
         mock(FactoryProductEntrySubmission.class), query, mock(RspuMergeService.class),
-        mock(ImageUploadValidator.class), mapper, mock(Validator.class));
+        mock(ImageUploadValidator.class));
     private final org.springframework.test.web.servlet.MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
 
     @Test

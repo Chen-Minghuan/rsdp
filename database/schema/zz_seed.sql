@@ -1652,7 +1652,7 @@ ON CONFLICT (role_code) DO NOTHING;
 -- 权限
 INSERT INTO sys_permission (permission_code, permission_name) VALUES
 ('product:read', '查看产品'),
-('product:create', '新品录入'),
+('product:create', '创建商品'),
 ('product:update', '编辑产品元数据'),
 ('product:delete', '删除产品'),
 ('product:import', '批量导入产品'),

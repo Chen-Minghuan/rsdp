@@ -44,8 +44,6 @@ import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
-import com.rsdp.util.CategoryPaths;
 import com.rsdp.util.IdGenerator;
 
 /**
@@ -68,10 +66,8 @@ public class AsyncTaskProcessor {
     private final StorageService storageService;
     private final AiRecognitionPersistenceService persistenceService;
     private final CategoryShadowService categoryShadowService;
-    private final AuditLogService auditLogService;
     private final StyleMatchingService styleMatchingService;
     private final RspuVariantService rspuVariantService;
-    private final ProductSubjectCropService subjectCropService;
     private final FloorPlanAnalysisMapper floorPlanAnalysisMapper;
     private final RspuDuplicateSuspectMapper duplicateSuspectMapper;
     /** 户型图解析器注册表（CAD 户型导入 P3）：按扩展名路由 dwg/dxf → CAD，图片/PDF → 视觉识别。 */
@@ -120,8 +116,7 @@ public class AsyncTaskProcessor {
             return;
         }
 
-        // 任务记录入口一次读取（B5）：审计操作人与 input_data 各标记位共用同一次 selectById + JSON 解析，
-        // 不再由 isDocumentImportTask/isExcelImportTask/isCategoryAutoDetectTask/extractPageOcr 各自重复查询解析
+        // 审计操作人和输入数据共用一次任务查询。
         AsyncTask task = loadTaskQuietly(taskId);
         // 审计操作人：异步线程无 SecurityContext（ThreadLocal 为空会落成 anonymous），
         // 显式取任务创建人（async_task.created_by）透传给所有写库审计；取不到按 system
@@ -185,56 +180,8 @@ public class AsyncTaskProcessor {
             return;
         }
 
-        // 主图智能裁剪：AI 识别产品主体并替换主图，识别失败时回退原图不影响流程。
-        // 命中时向量计算基于裁剪图（保证以图搜图语义一致）；
-        // AI 识别走双图模式（裁剪图看形态 + 原图提取 OCR 文字），避免裁剪裁掉品名/尺寸文字。
-        // 文档导入（PDF/PPT）的图片已经过页面级主体裁剪，跳过二次检测；
-        // Excel 导入的图片为表格内嵌/链接直接提取的成品图，直接使用原图，不做 AI 裁剪。
-        byte[] originalImageBytes = imageBytes;
-        boolean subjectCropped = false;
-        // 人工确认的主图已是目标商品。分类、OCR、六维、旁路分类和向量均只读这张图。
-        boolean confirmedSubject = ProductSubjectCropService.confirmedSubjectKey(imageId).equals(objectKey);
-        if (!confirmedSubject && !"re_recognize".equals(inputSource(inputRoot))
-                && !isDocumentImportTask(inputRoot) && !isExcelImportTask(inputRoot)) {
-            Optional<byte[]> croppedImage = subjectCropService.cropAndReplacePrimary(
-                imageBytes, rspuId, null, imageId, objectKey);
-            if (croppedImage.isPresent()) {
-                imageBytes = croppedImage.get();
-                // 裁剪服务成功替换一次时内容版本只增 1，不能取并发换图后的最新版本。
-                currentRevision++;
-                subjectCropped = true;
-            }
-        }
-
+        // 文档和表格导入、已建档商品的重新识别均使用已确定的图片与品类。
         ProductVisionContext context = productContext(rspu, imageVariantId);
-        // 品类自动判定：录入时用户未选品类（系统兜底 FS）时，用原图（含品名/规格文字版面）
-        // 轻量判定品类并纠正——后续六维 schema、风格匹配、业务编码都按正确品类执行。
-        // 判定失败不影响主流程，沿用兜底品类。
-        if (isCategoryAutoDetectTask(inputRoot)) {
-            try {
-                var original = new ByteArrayInputStream(originalImageBytes);
-                String detected = context.available() ? visionService.classifyCategory(original, context)
-                    : visionService.classifyCategory(original);
-                if (StringUtils.hasText(detected) && !detected.equalsIgnoreCase(categoryCode) && rspu != null
-                        && !StringUtils.hasText(rspu.getProductTypeCode())) {
-                    String previous = categoryCode;
-                    // 审计旧快照（P0-2）：品类纠正此前绕过审计日志
-                    RspuMaster oldSnapshot = new RspuMaster();
-                    oldSnapshot.setRspuId(rspu.getRspuId());
-                    oldSnapshot.setCategoryCode(rspu.getCategoryCode());
-                    oldSnapshot.setCategoryPath(rspu.getCategoryPath());
-                    rspu.setCategoryCode(detected);
-                    rspu.setCategoryPath(CategoryPaths.resolve(detected));
-                    rspu.setUpdatedAt(LocalDateTime.now());
-                    rspuMapper.updateById(rspu);
-                    auditLogService.logUpdate("rspu_master", rspuId, oldSnapshot, rspu, operator);
-                    categoryCode = detected;
-                    log.info("AI 品类判定纠正品类：{} → {}，rspuId={}", previous, detected, rspuId);
-                }
-            } catch (Exception e) {
-                log.warn("品类自动判定失败，沿用兜底品类，taskId={}", taskId, e);
-            }
-        }
 
         AiLabels labels;
         // 识别成功结果是否已提交：已提交后，后续非关键步骤（默认变体/向量/结果序列化）失败
@@ -243,15 +190,13 @@ public class AsyncTaskProcessor {
         try (InputStream imageStream = new ByteArrayInputStream(imageBytes)) {
             long aiStart = System.currentTimeMillis();
             if (context.available()) {
-                labels = visionService.recognizeTypedImage(imageStream, subjectCropped ? originalImageBytes : null,
+                labels = visionService.recognizeTypedImage(imageStream, null,
                     categoryCode, rspu.getProductTypeCode(), context);
             } else if (rspu != null && StringUtils.hasText(rspu.getProductTypeCode())) {
-                labels = visionService.recognizeTypedImage(imageStream, subjectCropped ? originalImageBytes : null,
+                labels = visionService.recognizeTypedImage(imageStream, null,
                     categoryCode, rspu.getProductTypeCode());
             } else {
-                labels = subjectCropped
-                    ? visionService.recognizeImage(imageStream, originalImageBytes, categoryCode)
-                    : visionService.recognizeImage(imageStream, categoryCode);
+                labels = visionService.recognizeImage(imageStream, categoryCode);
             }
             processingTime = (int) (System.currentTimeMillis() - aiStart);
 
@@ -286,7 +231,7 @@ public class AsyncTaskProcessor {
             try {
                 if (categoryShadowService.isEnabled()) {
                     categoryShadowService.evaluateAndStore(
-                        recognitionId, rspuId, imageId, categoryCode, originalImageBytes, context);
+                        recognitionId, rspuId, imageId, categoryCode, imageBytes, context);
                 }
             } catch (Exception e) {
                 log.warn("提交扩展品类 Shadow 任务失败，忽略旁路，recognitionId={}", recognitionId, e);
@@ -687,7 +632,7 @@ public class AsyncTaskProcessor {
     }
 
     /**
-     * 入口一次性解析任务 input_data（B5）：product_entry 的 source/categoryAutoDetect/pageOcr
+     * 入口一次性解析任务 input_data（B5）：product_entry 的 source/pageOcr
      * 各标记位共用该解析结果，避免每个判断各自 selectById + JSON 解析。
      *
      * @param task 任务记录（可为 null）
@@ -705,33 +650,9 @@ public class AsyncTaskProcessor {
         }
     }
 
-    /**
-     * 判断任务是否来自文档导入（PDF/PPT）。
-     * 文档导入的图片已经过页面级主体裁剪，无需再做单图主体检测。
-     */
-    private boolean isDocumentImportTask(com.fasterxml.jackson.databind.JsonNode inputRoot) {
-        return "document_import".equals(inputSource(inputRoot));
-    }
-
-    /**
-     * 判断任务是否来自 Excel 导入。
-     * Excel 导入的图片为表格内嵌/链接直接提取的成品图，直接使用原图，无需 AI 主体裁剪。
-     */
-    private boolean isExcelImportTask(com.fasterxml.jackson.databind.JsonNode inputRoot) {
-        return "excel_import".equals(inputSource(inputRoot));
-    }
-
     private String inputSource(com.fasterxml.jackson.databind.JsonNode inputRoot) {
         com.fasterxml.jackson.databind.JsonNode source = inputRoot != null ? inputRoot.get("source") : null;
         return source != null ? source.asText() : null;
-    }
-
-    /**
-     * 判断任务是否需要 AI 自动判定品类（录入时用户未选品类，系统在 input_data 打了标记）。
-     */
-    private boolean isCategoryAutoDetectTask(com.fasterxml.jackson.databind.JsonNode inputRoot) {
-        com.fasterxml.jackson.databind.JsonNode flag = inputRoot != null ? inputRoot.get("categoryAutoDetect") : null;
-        return flag != null && flag.asBoolean(false);
     }
 
     private ProductVisionContext productContext(RspuMaster product, String imageVariantId) {

@@ -36,7 +36,7 @@ class FactoryEntryAuthorizationTest {
         try (var context = new AnnotationConfigApplicationContext()) {
             context.register(MethodSecurity.class);
             context.registerBean(ProductController.class,
-                () -> new ProductController(null, submission, null, null, null, null, null));
+                () -> new ProductController(null, submission, null, null, null));
             context.refresh();
             var mvc = MockMvcBuilders.standaloneSetup(context.getBean(ProductController.class))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();

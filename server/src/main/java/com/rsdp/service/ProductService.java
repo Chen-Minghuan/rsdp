@@ -15,8 +15,6 @@ import com.rsdp.exception.BusinessException;
 import com.rsdp.mapper.AsyncTaskMapper;
 import com.rsdp.mapper.ImageAssetsMapper;
 import com.rsdp.mapper.RspuMapper;
-import com.rsdp.mapper.RspuSceneMapper;
-import com.rsdp.mapper.RspuStyleMapper;
 import com.rsdp.security.datascope.DataScopeHelper;
 import com.rsdp.service.storage.StorageService;
 import com.rsdp.util.CategoryPaths;
@@ -25,11 +23,9 @@ import com.rsdp.util.DictNormalizes;
 import com.rsdp.util.ImageDimensions;
 import com.rsdp.util.ImageUploadValidator;
 import com.rsdp.dto.request.FactoryProductEntryRequest;
-import com.rsdp.dto.request.ManualProductEntryRequest;
 import com.rsdp.dto.request.OfficeProductIntakeRequest.Image;
 import com.rsdp.dto.request.OfficeProductIntakeRequest.Product;
 import com.rsdp.dto.request.OfficeProductIntakeRequest.Variant;
-import com.rsdp.dto.request.RegionEntryRequest;
 import com.rsdp.dto.request.RspuVariantCreateRequest;
 import com.rsdp.dto.request.RskuCreateRequest;
 import com.rsdp.dto.OcrResult;
@@ -41,7 +37,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -69,8 +64,6 @@ import com.rsdp.util.IdGenerator;
 public class ProductService {
 
     private final RspuMapper rspuMapper;
-    private final RspuStyleMapper rspuStyleMapper;
-    private final RspuSceneMapper rspuSceneMapper;
     private final AsyncTaskMapper asyncTaskMapper;
     private final ImageAssetsMapper imageAssetsMapper;
     private final AsyncTaskProcessor asyncTaskProcessor;
@@ -87,220 +80,12 @@ public class ProductService {
     private final RskuService rskuService;
     private final UserFactoryService userFactoryService;
     private final RspuCodeService rspuCodeService;
-    private final RskuCodeService rskuCodeService;
     private final ProductSubjectCropService subjectCropService;
-    private final VisionService visionService;
     private final DataScopeHelper dataScopeHelper;
     private final DictUnresolvedService dictUnresolvedService;
-    private final org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     @Value("${spring.servlet.multipart.max-file-size:20MB}")
     private String maxFileSize;
-
-    /**
-     * 新品录入入口。
-     *
-     * <p>同步完成：图片校验、本地落盘、RSPU 草稿、图片记录、异步任务记录。
-     * AI 识别在后台异步执行，调用方通过返回的 {@code taskId} 轮询任务状态。
-     *
-     * <p>支持一次上传多张图片：第一张图作为主图（{@code white_bg}）参与 AI 识别，
-     * 其余图作为非主图（{@code detail}）仅做存档展示。
-     *
-     * @param images       产品图片列表，第一张为主图
-     * @param categoryCode 品类码，如 FS/DT/CB；为空时默认 FS
-     * @return 包含 taskId、rspuId、imageIds 的映射
-     * @throws IOException 文件保存失败
-     */
-    @Transactional
-    public Map<String, Object> createEntry(List<MultipartFile> images, String categoryCode) throws IOException {
-        return createEntry(images, categoryCode, false);
-    }
-
-    /**
-     * 新品录入（带图片内容查重）。
-     *
-     * @param images       产品图片列表，第一张为主图
-     * @param categoryCode 品类码，如 FS/DT/CB；为空时默认 FS
-     * @param force        跳过图片内容查重（用户确认"仍然导入"时传 true）
-     * @return 包含 taskId、rspuId、imageIds 的映射
-     * @throws IOException 文件保存失败
-     */
-    @Transactional
-    public Map<String, Object> createEntry(List<MultipartFile> images, String categoryCode, boolean force) throws IOException {
-        return createEntry(images, categoryCode, force, null, null);
-    }
-
-    /** 新品图文录入。说明写入主档，明确提供的单一成品规格先建变体，避免异步 OCR 覆盖。 */
-    @Transactional(rollbackFor = IOException.class)
-    public Map<String, Object> createEntry(List<MultipartFile> images, String categoryCode, boolean force,
-                                           String description, String dimensions) throws IOException {
-        return createEntry(images, categoryCode, force, description, dimensions, null);
-    }
-
-    /** 创建单款图文录入任务。传入人工框选图时，以框选图为主图，首张源图另存为 original。 */
-    @Transactional(rollbackFor = IOException.class)
-    public Map<String, Object> createEntry(List<MultipartFile> images, String categoryCode, boolean force,
-                                           String description, String dimensions, MultipartFile subjectImage) throws IOException {
-        long start = System.currentTimeMillis();
-
-        if (images == null || images.isEmpty()) {
-            throw new BusinessException("请至少上传一张图片");
-        }
-        String sizeText = normalizeEntrySize(dimensions);
-        boolean confirmed = subjectImage != null;
-        if (confirmed) {
-            images = new ArrayList<>(images);
-            images.addFirst(subjectImage);
-        }
-
-        long maxSize = parseMaxFileSize(maxFileSize);
-        for (MultipartFile image : images) {
-            imageUploadValidator.validate(image, maxSize);
-        }
-
-        // 本地存储的 transferTo 可能移走上传临时文件。查重时一并提取元数据，存储后不再读文件。
-        record UploadMetadata(String hash, long size, int[] dimensions) {}
-        List<UploadMetadata> metadata = new ArrayList<>();
-        for (MultipartFile image : images) {
-            byte[] bytes = image.getBytes();
-            int[] pixels = ImageDimensions.read(bytes);
-            if (image == subjectImage && (pixels == null || bytes.length < 3 || bytes[0] != (byte) 0xff
-                    || bytes[1] != (byte) 0xd8 || bytes[2] != (byte) 0xff
-                    || !"image/jpeg".equalsIgnoreCase(image.getContentType()))) {
-                throw new BusinessException("主体图无效，请重新框选并确认");
-            }
-            metadata.add(new UploadMetadata(ContentHashes.sha256Hex(bytes), bytes.length, pixels));
-        }
-
-        String rspuId = IdGenerator.rspuId();
-        String taskId = IdGenerator.taskId();
-
-        String effectiveCategoryCode = (categoryCode == null || categoryCode.isBlank()) ? "FS" : categoryCode.trim().toUpperCase();
-        validateCategoryCode(effectiveCategoryCode);
-
-        // 图片内容查重：同一文件已入库时拒绝（force 跳过），防重复导入产生重复产品
-        if (!force) {
-            for (int i = 0; i < images.size(); i++) {
-                String hash = metadata.get(i).hash();
-                if (hash == null) {
-                    continue;
-                }
-                ImageAssets duplicate = imageAssetsMapper.selectByContentHash(hash);
-                if (duplicate != null) {
-                    throw new BusinessException(buildDuplicateEntryMessage(images.get(i).getOriginalFilename(), duplicate));
-                }
-            }
-        }
-
-        // 创建 RSPU 草稿
-        RspuMaster rspu = new RspuMaster();
-        rspu.setRspuId(rspuId);
-        rspu.setCategoryCode(effectiveCategoryCode);
-        rspu.setCategoryPath(CategoryPaths.resolve(effectiveCategoryCode));
-        rspu.setPositioningLabel("待识别");
-        rspu.setStatus("processing");
-        rspu.setCreatedBy(SecurityOperatorContext.currentUserId());
-        rspu.setCreatedAt(LocalDateTime.now());
-        rspu.setUpdatedAt(LocalDateTime.now());
-        dataScopeHelper.applyOwnershipOnCreate(rspu, null);
-        recordEntry(rspu, "ROOMVIP_IMAGE");
-        if (StringUtils.hasText(description)) rspu.setDescription(description.strip());
-        if (sizeText != null) rspu.setKeySpecs(objectMapper.writeValueAsString(Map.of("dimensions", sizeText)));
-        rspuMapper.insert(rspu);
-        auditLogService.logCreate("rspu_master", rspuId, rspu, SecurityOperatorContext.currentUsername());
-
-        String variantId = null;
-        if (sizeText != null) {
-            var size = com.rsdp.util.SizeSpecParser.parseFirst(sizeText);
-            var request = new RspuVariantCreateRequest();
-            request.setDisplayName(sizeText);
-            request.setSizeText(sizeText);
-            request.setDimensions(objectMapper.writeValueAsString(size.dimensions()));
-            variantId = rspuVariantService.createVariantForEntry(rspuId, request).getVariantId();
-        }
-
-        List<String> imageIds = new ArrayList<>();
-        List<String> storedObjectKeys = new ArrayList<>();
-        registerStorageRollbackCleanup(storedObjectKeys);
-        List<ImageAssets> imageAssets = new ArrayList<>();
-        String primaryImageId = null;
-        String primaryObjectKey = null;
-
-        for (int i = 0; i < images.size(); i++) {
-            MultipartFile image = images.get(i);
-            String imageId = IdGenerator.imageId();
-            boolean isPrimary = i == 0;
-            String format = confirmed && isPrimary ? "jpg" : getExtension(image.getOriginalFilename());
-            String objectKey = confirmed && isPrimary ? ProductSubjectCropService.confirmedSubjectKey(imageId)
-                : "images/" + imageId + "." + format;
-            String storagePath = storageService.store(image, objectKey);
-            storedObjectKeys.add(storagePath);
-
-            ImageAssets imageAsset = new ImageAssets();
-            imageAsset.setImageId(imageId);
-            imageAsset.setRspuId(rspuId);
-            imageAsset.setVariantId(variantId);
-            imageAsset.setImageType(isPrimary ? "white_bg" : (confirmed && i == 1 ? "original" : "detail"));
-            imageAsset.setStoragePath(storagePath);
-            imageAsset.setPrimary(isPrimary);
-            imageAsset.setAiProcessed(false);
-            UploadMetadata upload = metadata.get(i);
-            imageAsset.setFileSize(upload.size());
-            imageAsset.setFormat(format);
-            imageAsset.setContentHash(upload.hash());
-            int[] dims = upload.dimensions();
-            if (dims != null) {
-                imageAsset.setWidth(dims[0]);
-                imageAsset.setHeight(dims[1]);
-            }
-            imageAsset.setUploadedBy(SecurityOperatorContext.currentUsername());
-            imageAsset.setCreatedAt(LocalDateTime.now());
-            imageAssets.add(imageAsset);
-            auditLogService.logCreate("image_assets", imageId, imageAsset, SecurityOperatorContext.currentUsername());
-
-            imageIds.add(imageId);
-            if (isPrimary) {
-                primaryImageId = imageId;
-                primaryObjectKey = storagePath;
-            }
-        }
-
-        if (!imageAssets.isEmpty()) {
-            imageAssetsMapper.insertBatch(imageAssets);
-        }
-
-        // 创建异步任务（仅针对主图做 AI 识别）；用户未选品类时打标记，异步阶段先 AI 判定品类再识别
-        boolean categoryAutoDetect = (categoryCode == null || categoryCode.isBlank());
-        AsyncTask task = new AsyncTask();
-        task.setTaskId(taskId);
-        task.setTaskType("product_entry");
-        task.setStatus("pending");
-        task.setProgress(0);
-        MultipartFile primaryImage = images.get(confirmed ? 1 : 0);
-        task.setInputData(objectMapper.writeValueAsString(Map.of(
-            "rspuId", rspuId,
-            "imageId", primaryImageId,
-            "objectKey", primaryObjectKey,
-            "originalFilename", primaryImage.getOriginalFilename(),
-            "categoryAutoDetect", categoryAutoDetect
-        )));
-        task.setCreatedBy(SecurityOperatorContext.currentUsername());
-        task.setCreatedAt(LocalDateTime.now());
-        asyncTaskMapper.insert(task);
-
-        // 触发后台 AI 识别：若处于事务中，则在事务提交后触发；否则立即触发
-        triggerAsyncProcess(taskId, rspuId, primaryImageId, primaryObjectKey);
-
-        log.info("产品录入任务已创建，共 {} 张图片，总耗时 {}ms，taskId={}",
-            images.size(), System.currentTimeMillis() - start, taskId);
-
-        return Map.of(
-            "taskId", taskId,
-            "rspuId", rspuId,
-            "imageIds", imageIds,
-            "message", "任务已创建，正在后台识别中"
-        );
-    }
 
     /**
      * 工厂单条录入新产品。
@@ -359,43 +144,6 @@ public class ProductService {
         result.put("imageIds", imageIds);
         result.put("rspuCode", rspuCode);
         result.put("message", "工厂产品录入成功");
-        addSixDimWarning(result, rspu);
-        return result;
-    }
-
-    /**
-     * 传统手工录入新产品（不关联工厂报价；主图 AI 智能裁剪在事务提交后异步执行，不阻塞录入响应）。
-     *
-     * <p>在一个事务中完成 RSPU、默认变体、图片资源（可选）的创建。
-     * 供平台运营人员按传统表单方式维护产品使用；工厂报价可后续在产品详情页补充。</p>
-     *
-     * @param request 手工录入请求
-     * @param images  产品图片，可选
-     * @return 创建结果，包含 rspuId、variantId、rspuCode（发号失败为 null）
-     * @throws IOException 图片存储失败
-     */
-    @Transactional
-    public Map<String, Object> createManualEntry(ManualProductEntryRequest request, List<MultipartFile> images) throws IOException {
-        validateCategoryCode(request.getCategoryCode());
-
-        RspuMaster rspu = insertRspuForEntry(
-            request.getCategoryCode(), request.getPositioningLabel(), request.getColorPrimaryName(),
-            request.getMaterialTags(), request.getFabricTags(), request.getSceneTags(), request.getSixDimTags(), request.getProductTypeCode(),
-            request.getProductLevel(), request.getWarrantyYears(), null,
-            request.getProductName(), null, null, null, "ROOMVIP_MANUAL", null);
-        String rspuCode = assignRspuCode(rspu);
-        String variantId = createDefaultVariantForEntry(
-            rspu.getRspuId(), rspu.getProductLevel(), request.getVariantDisplayName(),
-            request.getSizeCode(), request.getDimensions(), request.getColorCode(),
-            request.getVariantMaterialCode(), request.getMaterialMix());
-        List<String> imageIds = storeEntryImages(rspu.getRspuId(), variantId, images);
-
-        Map<String, Object> result = new java.util.HashMap<>();
-        result.put("rspuId", rspu.getRspuId());
-        result.put("variantId", variantId);
-        result.put("imageIds", imageIds);
-        result.put("rspuCode", rspuCode);
-        result.put("message", "手工录入产品成功");
         addSixDimWarning(result, rspu);
         return result;
     }
@@ -569,7 +317,7 @@ public class ProductService {
         rspu.setCreatedBy(SecurityOperatorContext.currentUserId());
         rspu.setCreatedAt(LocalDateTime.now());
         rspu.setUpdatedAt(LocalDateTime.now());
-        // INTEG-001：录入归属打标（谁录入谁负责）——factory-entry 归请求工厂，手工录入按当前账号身份
+        // INTEG-001：录入归属打标（谁录入谁负责）——factory-entry 归请求工厂，单品录入按当前账号身份
         rspu.setDescription(description);
         if (officeEntry == null) {
             dataScopeHelper.applyOwnershipOnCreate(rspu, entryFactoryCode);
@@ -601,7 +349,7 @@ public class ProductService {
      * 录入场景补写 rspu_style / rspu_scene 关联表（2.6）。
      *
      * <p>产品列表的风格/场景筛选走 {@code EXISTS rspu_style/rspu_scene} 子查询，
-     * 只写 rspu_master 的 JSONB 列会导致手工/工厂录入的产品在风格/场景筛选下查不到。</p>
+     * 只写 rspu_master 的 JSONB 列会导致录入的产品在风格/场景筛选下查不到。</p>
      *
      * <p>口径与既有写入方（Excel 导入 saveStyles/saveScenes、Excel AI 导入 saveStylesAndScenes、
      * AI 识别回填 refreshStyleAssociations/refreshSceneAssociations）对齐：</p>
@@ -690,7 +438,7 @@ public class ProductService {
     /**
      * 容错生成并写入 RSPU 业务编码（rspu_code）。
      *
-     * <p>手工/工厂录入链路不调 AI：风格缺失/未归一时风格段降级 TBD 照常发号；
+     * <p>发号不依赖 AI：风格缺失/未归一时风格段降级 TBD 照常发号；
      * 发号失败仅留空不中断录入。</p>
      *
      * @return 发放的编码；null 表示发号失败，rspu_code 留空
@@ -723,10 +471,7 @@ public class ProductService {
      * 而是收集主图信息后注册 afterCommit 回调，事务提交后异步投递到 taskExecutor 执行；
      * 事务回滚时裁剪不会执行，也不会产生孤儿裁剪文件。异步裁剪失败只记日志，主图保持原图。</p>
      *
-     * <p>图片内容查重（2.5）：每张图写入 {@code content_hash}（SHA-256）；同内容图片已在库
-     * （未软删）时抛错拦截——手工/工厂录入每次都新建 RSPU，同图即重复建档，与 createEntry
-     * 同语义但不提供 force 跳过参数；同一请求内多图相同（用户重复选同一张图）仅保留首次
-     * 出现的图、静默跳过重登记，不拦截整单。</p>
+     * <p>图片内容查重（2.5）：每张图写入 {@code content_hash}（SHA-256）。已入库的图片阻止重复建档，单次请求内的重复图片只登记一次。</p>
      */
     private List<String> storeEntryImages(String rspuId, String variantId, List<MultipartFile> images) throws IOException {
         List<String> imageIds = new ArrayList<>();
@@ -752,12 +497,12 @@ public class ProductService {
                 log.info("同一请求内重复图片，跳过重登记，rspuId={}, filename={}", rspuId, image.getOriginalFilename());
                 continue;
             }
-            // 全库查重（对齐 createEntry 语义，脱敏口径同 1.5）：拦截在存储之前，不产生孤儿文件
+            // 全库查重：拦截在存储之前，不产生孤儿文件
             if (contentHash != null) {
                 ImageAssets duplicate = imageAssetsMapper.selectByContentHash(contentHash);
                 if (duplicate != null) {
                     throw new BusinessException(
-                        buildEntryDuplicateMessageWithoutForce(image.getOriginalFilename(), duplicate));
+                        buildFactoryDuplicateMessage(image.getOriginalFilename(), duplicate));
                 }
             }
             String imageId = IdGenerator.imageId();
@@ -823,28 +568,7 @@ public class ProductService {
     }
 
     /**
-     * 从图片流创建单产品录入。
-     *
-     * <p>与 {@link #createEntry(List, String)} 行为一致，但输入为已校验过的图片字节流，
-     * 用于 PDF/PPT 等文档导入后裁剪出的单产品图。</p>
-     *
-     * @param imageStream  产品主图输入流
-     * @param filename     原始文件名，用于生成对象键和记录格式
-     * @param size         图片字节数
-     * @param categoryCode 品类码
-     * @param pageOcr      页面级检测提取的产品旁说明文字（可为空），随任务传递，
-     *                     异步识别时作为裁剪图 OCR 的补充合并进识别结果
-     * @return 包含 taskId、rspuId、imageIds 的映射
-     * @throws IOException 文件保存失败
-     */
-    @Transactional
-    public Map<String, Object> createEntryFromStream(InputStream imageStream, String filename, long size,
-                                                     String categoryCode, OcrResult pageOcr) throws IOException {
-        return createEntryFromStream(imageStream, filename, size, categoryCode, pageOcr, null);
-    }
-
-    /**
-     * 从图片流创建单产品录入（可显式指定录入人）。
+     * 从 PDF 图片流建档，页面文字随识别任务传递。
      *
      * @param createdByUserId 录入人（sys_user.user_id，写 rspu_master.created_by）：
      *                        PDF 文档导入等在异步线程执行、无 SecurityContext 的场景由调用方
@@ -882,7 +606,7 @@ public class ProductService {
         rspu.setCreatedAt(LocalDateTime.now());
         rspu.setUpdatedAt(LocalDateTime.now());
         dataScopeHelper.applyOwnershipOnCreate(rspu, null);
-        recordEntry(rspu, createdByUserId == null ? "ROOMVIP_IMAGE" : "ROOMVIP_DOCUMENT");
+        recordEntry(rspu, "ROOMVIP_DOCUMENT");
         rspuMapper.insert(rspu);
         auditLogService.logCreate("rspu_master", rspuId, rspu, SecurityOperatorContext.currentUsername());
 
@@ -944,107 +668,6 @@ public class ProductService {
             "imageIds", List.of(imageId),
             "message", "任务已创建，正在后台识别中"
         );
-    }
-
-    /**
-     * 一图多产品区域检测：AI 在单张图片中检测每个产品的位置框、预估品类与产品旁说明文字。
-     *
-     * @param imageBytes 图片字节
-     * @return 检测到的产品区域列表（可能为空）
-     */
-    public List<com.rsdp.dto.DocumentProductRegion.PageProduct> detectRegionsInImage(byte[] imageBytes) {
-        if (imageBytes == null || imageBytes.length == 0) {
-            throw new BusinessException("图片内容为空");
-        }
-        List<com.rsdp.dto.DocumentProductRegion> pages = visionService.detectPageRegions(
-            List.of(new ByteArrayInputStream(imageBytes)), null);
-        if (pages == null || pages.isEmpty() || pages.get(0).getProducts() == null) {
-            return List.of();
-        }
-        return pages.get(0).getProducts();
-    }
-
-    /**
-     * 按选中的产品区域拆分建档：每个区域裁剪后独立走完整录入流程
-     * （各自 RSPU + 异步 AI 识别；区域已裁剪，异步管线跳过二次主体检测）。
-     *
-     * @param imageBytes 原图字节
-     * @param regions    选中的产品区域
-     * @return 每个区域的录入结果（taskId/rspuId/imageIds，与传入顺序一致）
-     * @throws IOException 图片解码或裁剪失败
-     */
-    public List<Map<String, Object>> createEntriesFromRegions(byte[] imageBytes,
-                                                              List<RegionEntryRequest.RegionSelection> regions) throws IOException {
-        if (imageBytes == null || imageBytes.length == 0) {
-            throw new BusinessException("图片内容为空");
-        }
-        if (regions == null || regions.isEmpty()) {
-            throw new BusinessException("请至少选择一个产品区域");
-        }
-        java.awt.image.BufferedImage source = javax.imageio.ImageIO.read(new ByteArrayInputStream(imageBytes));
-        if (source == null) {
-            throw new BusinessException("图片解码失败");
-        }
-
-        // 先裁剪全部区域：任一区域裁剪失败时不产生任何建档，避免半成品
-        List<byte[]> croppedImages = new ArrayList<>();
-        for (int i = 0; i < regions.size(); i++) {
-            com.rsdp.dto.ProductBoundingBox bbox = regions.get(i).bbox();
-            if (bbox == null || !bbox.isValid()) {
-                throw new BusinessException("第 " + (i + 1) + " 个产品区域框无效（须在 0~1 相对坐标内且面积大于 0）");
-            }
-            try {
-                croppedImages.add(com.rsdp.util.ImageCropper.cropToJpeg(source, bbox, 0.9f));
-            } catch (Exception e) {
-                throw new BusinessException("第 " + (i + 1) + " 个产品区域裁剪失败: " + e.getMessage());
-            }
-        }
-
-        // 逐区域独立事务建档（TransactionTemplate 代理 @Transactional 的 createEntryFromStream，
-        // 避免 this 自调用导致事务失效）：单区域失败回滚自身并清理已存文件，不影响已建档区域。
-        // 收集式返回（阶段 5.1）：单区域失败不再整单 500——结果与输入区域同序，
-        // 每项 success=true（含 taskId/rspuId/imageIds）或 success=false（含 region/reason），
-        // 客户端可感知部分成功并精确重试，避免"已成功但拿不到 rspuId → 重试重复建档"
-        TransactionTemplate regionTx = new TransactionTemplate(transactionManager);
-        List<Map<String, Object>> results = new ArrayList<>();
-        for (int i = 0; i < regions.size(); i++) {
-            RegionEntryRequest.RegionSelection region = regions.get(i);
-            byte[] cropped = croppedImages.get(i);
-
-            // 区域检测提取的品名/尺寸文字作为 pageOcr 随任务传递，异步识别时合并进 OCR
-            com.rsdp.dto.OcrResult pageOcr = null;
-            if (StringUtils.hasText(region.productName()) || StringUtils.hasText(region.dimensionText())) {
-                pageOcr = new com.rsdp.dto.OcrResult();
-                pageOcr.setProductName(region.productName());
-                pageOcr.setDimensionText(region.dimensionText());
-            }
-
-            String filename = "region-" + (i + 1) + ".jpg";
-            int regionNo = i + 1;
-            com.rsdp.dto.OcrResult finalPageOcr = pageOcr;
-            Map<String, Object> outcome = new LinkedHashMap<>();
-            try {
-                Map<String, Object> entry = regionTx.execute(status -> {
-                    try {
-                        return createEntryFromStream(new ByteArrayInputStream(cropped), filename, cropped.length,
-                            region.categoryCode(), finalPageOcr);
-                    } catch (IOException e) {
-                        throw new BusinessException("第 " + regionNo + " 个产品区域建档失败: " + e.getMessage());
-                    }
-                });
-                outcome.putAll(entry);
-                outcome.put("success", true);
-                outcome.put("region", regionNo);
-                log.info("区域拆分建档：第 {} 个区域（品类 {}）→ rspuId={}", regionNo, region.categoryCode(), entry.get("rspuId"));
-            } catch (Exception e) {
-                outcome.put("success", false);
-                outcome.put("region", regionNo);
-                outcome.put("reason", e.getMessage());
-                log.warn("区域拆分建档失败：第 {} 个区域（品类 {}）: {}", regionNo, region.categoryCode(), e.getMessage());
-            }
-            results.add(outcome);
-        }
-        return results;
     }
 
     /**
@@ -1143,23 +766,6 @@ public class ProductService {
         }
     }
 
-    private static String normalizeEntrySize(String dimensions) {
-        if (!StringUtils.hasText(dimensions)) return null;
-        String text = dimensions.strip().replaceAll("(?i)(mm|毫米)$", "").strip()
-            .replaceAll("\\s*[*×xX]\\s*", "×").replaceAll("\\s*[-~～至]\\s*", "-");
-        if (!text.matches("(?:[1-9]\\d{0,4}×[1-9]\\d{0,4}(?:×[1-9]\\d{0,4})?|[ΦφØ][1-9]\\d{0,4}×[1-9]\\d{0,4})(?:-[1-9]\\d{0,4})?")) {
-            throw new BusinessException("请填写一组成品尺寸（毫米），例如 600×675×940 或 Φ800×740");
-        }
-        if (text.contains("-")) {
-            int dash = text.indexOf('-');
-            if ((!text.startsWith("Φ") && !text.startsWith("φ") && !text.startsWith("Ø") && text.indexOf('×') == text.lastIndexOf('×'))
-                || Integer.parseInt(text.substring(text.lastIndexOf('×') + 1, dash)) >= Integer.parseInt(text.substring(dash + 1))) {
-                throw new BusinessException("高度区间须在宽×深×高或直径×高之后，且上限大于下限");
-            }
-        }
-        return text + "mm";
-    }
-
     private String toJson(Object value) {
         if (value == null) {
             return null;
@@ -1222,30 +828,12 @@ public class ProductService {
      * @param duplicate 哈希命中的图片资产
      * @return 报错文案
      */
-    private String buildDuplicateEntryMessage(String filename, ImageAssets duplicate) {
-        if (!SecurityOperatorContext.isPlatformStaff()) {
-            return "图片「" + filename + "」已录入过系统，如确属新品请使用「仍然导入」";
-        }
-        return "图片「" + filename + "」已录入过，对应产品：" + describeDuplicateProduct(duplicate)
-            + "。如确认是不同产品，请使用「仍然导入」";
-    }
-
-    /**
-     * 手工/工厂录入的图片查重命中报错文案（2.5）。
-     *
-     * <p>与 {@link #buildDuplicateEntryMessage} 同脱敏口径，但手工/工厂录入接口不提供
-     * force 跳过参数，文案不含「仍然导入」指引，改为说明当前不支持强制跳过。</p>
-     *
-     * @param filename  本次上传的文件名（用户自己的文件，可保留）
-     * @param duplicate 哈希命中的图片资产
-     * @return 报错文案
-     */
-    private String buildEntryDuplicateMessageWithoutForce(String filename, ImageAssets duplicate) {
+    private String buildFactoryDuplicateMessage(String filename, ImageAssets duplicate) {
         if (!SecurityOperatorContext.isPlatformStaff()) {
             return "图片「" + filename + "」已录入过系统，请勿重复录入；如确属新品请联系平台管理员处理";
         }
         return "图片「" + filename + "」已录入过，对应产品：" + describeDuplicateProduct(duplicate)
-            + "。手工/工厂录入暂不支持强制跳过查重，请确认是否为重复录入";
+            + "。工厂录入暂不支持强制跳过查重，请确认是否为重复录入";
     }
 
     /**

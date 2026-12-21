@@ -42,7 +42,7 @@ public class AsyncConfig {
     @Value("${rsdp.async.image-recognition.pool-size:4}")
     private int imageRecognitionPoolSize;
 
-    /** 图片 AI 识别专用池排队容量（需覆盖单批最大导入行数 500 + 手工录入余量）。 */
+    /** 图片 AI 识别专用池排队容量（需覆盖单批最大导入行数 500 + 重新识别余量）。 */
     @Value("${rsdp.async.image-recognition.queue-capacity:1000}")
     private int imageRecognitionQueueCapacity;
 

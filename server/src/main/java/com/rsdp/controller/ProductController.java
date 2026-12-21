@@ -4,7 +4,6 @@ import com.rsdp.common.PageResult;
 import com.rsdp.common.Result;
 import com.rsdp.dto.request.CatalogPageRequest;
 import com.rsdp.dto.request.FactoryProductEntryRequest;
-import com.rsdp.dto.request.ManualProductEntryRequest;
 import com.rsdp.dto.request.ProductBatchDeleteRequest;
 import com.rsdp.dto.request.ProductBatchSalePriceRequest;
 import com.rsdp.dto.request.ProductListRequest;
@@ -67,83 +66,6 @@ public class ProductController {
     private final ProductQueryService productQueryService;
     private final RspuMergeService rspuMergeService;
     private final ImageUploadValidator imageUploadValidator;
-    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
-    private final jakarta.validation.Validator validator;
-
-    /**
-     * 新品录入，支持为一个 RSPU 上传多张图片。
-     *
-     * @param images       产品图片列表，第一张为主图
-     * @param categoryCode 品类码，如 FS/DT/CB；为空时默认 FS
-     * @param force        强制导入：跳过图片内容查重（用户确认"仍然导入"时传 true）
-     * @param description  本款商品的可选说明
-     * @param dimensions   单一成品规格（毫米）
-     * @param subjectImage 从首图手动框选并确认的主体图（可选）
-     * @return 任务信息
-     * @throws IOException 文件保存失败
-     */
-    @PostMapping("/entry")
-    public Result<Map<String, Object>> entry(@RequestParam("images") List<MultipartFile> images,
-                                             @RequestParam(value = "categoryCode", required = false) String categoryCode,
-                                             @RequestParam(value = "force", defaultValue = "false") boolean force,
-                                             @RequestParam(required = false) @Size(max = 2000) String description,
-                                             @RequestParam(required = false) @Size(max = 64) String dimensions,
-                                             @RequestParam(required = false) MultipartFile subjectImage) throws IOException {
-        validateImages(images);
-        if (subjectImage != null) imageUploadValidator.validate(subjectImage, MAX_IMAGE_SIZE_BYTES);
-        Map<String, Object> result = productService.createEntry(images, categoryCode, force, description, dimensions, subjectImage);
-        return Result.ok(result);
-    }
-
-    /**
-     * 一图多产品区域检测：AI 检测图内每个产品的位置框、预估品类与产品旁说明文字。
-     *
-     * @param image 单张产品图片
-     * @return 检测到的产品区域列表
-     * @throws IOException 文件读取失败
-     */
-    @PostMapping("/entry/detect-regions")
-    public Result<List<com.rsdp.dto.DocumentProductRegion.PageProduct>> detectRegions(
-        @RequestParam("image") MultipartFile image) throws IOException {
-        imageUploadValidator.validate(image, MAX_IMAGE_SIZE_BYTES);
-        return Result.ok(productService.detectRegionsInImage(image.getBytes()));
-    }
-
-    /**
-     * 按选中的产品区域拆分建档：每个区域裁剪后独立创建产品与异步识别任务。
-     *
-     * @param image       原图（与 detect-regions 同一张）
-     * @param regionsJson 选中的产品区域 JSON（RegionEntryRequest 结构）
-     * @return 每个区域的录入结果（与传入顺序一致）
-     * @throws IOException 文件读取或裁剪失败
-     */
-    @PostMapping("/entry/by-regions")
-    public Result<List<Map<String, Object>>> entryByRegions(
-        @RequestParam("image") MultipartFile image,
-        @RequestParam("regions") String regionsJson) throws IOException {
-        imageUploadValidator.validate(image, MAX_IMAGE_SIZE_BYTES);
-        com.rsdp.dto.request.RegionEntryRequest request = objectMapper.readValue(
-            regionsJson, com.rsdp.dto.request.RegionEntryRequest.class);
-        // 手动 JSON 解析不触发 @Valid，这里显式走 Bean Validation（@NotEmpty/@NotNull/嵌套 @Valid）
-        var violations = validator.validate(request);
-        if (!violations.isEmpty()) {
-            String message = violations.stream()
-                .map(jakarta.validation.ConstraintViolation::getMessage)
-                .distinct()
-                .collect(java.util.stream.Collectors.joining("；"));
-            throw new com.rsdp.exception.BusinessException(message);
-        }
-        return Result.ok(productService.createEntriesFromRegions(image.getBytes(), request.regions()));
-    }
-
-    private void validateImages(List<MultipartFile> images) {
-        if (images == null || images.isEmpty()) {
-            throw new IllegalArgumentException("请至少上传一张图片");
-        }
-        for (MultipartFile image : images) {
-            imageUploadValidator.validate(image, MAX_IMAGE_SIZE_BYTES);
-        }
-    }
 
     /**
      * 工厂单条录入新产品（事务内不调用 AI；主图 AI 裁剪在事务提交后异步执行）。
@@ -160,29 +82,8 @@ public class ProductController {
         @RequestHeader("Idempotency-Key") String requestId,
         @Valid @RequestPart("request") FactoryProductEntryRequest request,
         @RequestParam(value = "images", required = false) List<MultipartFile> images) throws IOException {
-        if (images != null && !images.isEmpty()) {
-            validateImages(images);
-        }
+        if (images != null) images.forEach(image -> imageUploadValidator.validate(image, MAX_IMAGE_SIZE_BYTES));
         return Result.ok(factorySubmission.create(request, images, requestId));
-    }
-
-    /**
-     * 传统手工录入新产品（不关联工厂报价；主图 AI 裁剪在事务提交后异步执行）。
-     *
-     * @param request 录入请求（RSPU + 默认变体信息）
-     * @param images  产品图片，可选
-     * @return 创建结果
-     * @throws IOException 文件保存失败
-     */
-    @PostMapping("/manual-entry")
-    @PreAuthorize("hasAuthority('" + Permissions.PRODUCT_CREATE + "')")
-    public Result<Map<String, Object>> manualEntry(
-        @Valid @RequestPart("request") ManualProductEntryRequest request,
-        @RequestParam(value = "images", required = false) List<MultipartFile> images) throws IOException {
-        if (images != null && !images.isEmpty()) {
-            validateImages(images);
-        }
-        return Result.ok(productService.createManualEntry(request, images));
     }
 
     /**

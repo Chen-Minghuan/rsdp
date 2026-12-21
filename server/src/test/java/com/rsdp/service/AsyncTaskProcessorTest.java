@@ -71,9 +71,6 @@ class AsyncTaskProcessorTest {
     private CategoryShadowService categoryShadowService;
 
     @Mock
-    private AuditLogService auditLogService;
-
-    @Mock
     private com.rsdp.mapper.RspuDuplicateSuspectMapper duplicateSuspectMapper;
 
     @Mock
@@ -84,9 +81,6 @@ class AsyncTaskProcessorTest {
 
     @Mock
     private RspuVariantService rspuVariantService;
-
-    @Mock
-    private ProductSubjectCropService subjectCropService;
 
     private ObjectMapper objectMapper = new ObjectMapper();
 
@@ -243,35 +237,7 @@ class AsyncTaskProcessorTest {
         when(visionService.recognizeImage(any(), eq("FS"))).thenReturn(new AiLabels());
         when(embeddingService.embedImageWithHash(any())).thenReturn(new ImageEmbedding(new float[]{0.1f}, "hash"));
         asyncTaskProcessor.processProductEntry(taskId, rspuId, imageId, objectKey);
-        verify(subjectCropService, times(0)).cropAndReplacePrimary(any(), any(), any(), any(), any());
         verify(productVectorStore).upsert(eq(imageId), eq(1L), eq("hash"), any());
-    }
-
-    @Test
-    void firstCropPersistsVectorAtCroppedRevision() throws Exception {
-        when(asyncTaskMapper.selectById(taskId)).thenReturn(new AsyncTask());
-        when(storageService.get(objectKey)).thenReturn(new ByteArrayInputStream("raw".getBytes()));
-        when(subjectCropService.cropAndReplacePrimary(any(), any(), any(), any(), any()))
-            .thenReturn(java.util.Optional.of("crop".getBytes()));
-        when(visionService.recognizeImage(any(), any(byte[].class), eq("FS"))).thenReturn(new AiLabels());
-        when(embeddingService.embedImageWithHash(any())).thenReturn(new ImageEmbedding(new float[]{0.1f}, "hash"));
-        asyncTaskProcessor.processProductEntry(taskId, rspuId, imageId, objectKey);
-        verify(productVectorStore).upsert(eq(imageId), eq(2L), eq("hash"), any());
-    }
-
-    @Test
-    void confirmedSubjectIsNotRecroppedOnReRecognition() throws Exception {
-        var task = new AsyncTask();
-        task.setInputData("{\"source\":\"re_recognize\"}");
-        when(asyncTaskMapper.selectById(taskId)).thenReturn(task);
-        String key = ProductSubjectCropService.confirmedSubjectKey(imageId);
-        when(storageService.get(key)).thenReturn(new ByteArrayInputStream("crop".getBytes()));
-        when(visionService.recognizeImage(any(), eq("FS"))).thenReturn(new AiLabels());
-        when(embeddingService.embedImageWithHash(any())).thenReturn(new ImageEmbedding(new float[]{0.1f}, "hash"));
-        asyncTaskProcessor.processProductEntry(taskId, rspuId, imageId, key);
-        verify(subjectCropService, times(0)).cropAndReplacePrimary(any(), any(), any(), any(), any());
-        verify(visionService).recognizeImage(any(), eq("FS"));
-        verify(embeddingService).embedImageWithHash(any());
     }
 
     @Test
@@ -295,7 +261,6 @@ class AsyncTaskProcessorTest {
         asyncTaskProcessor.processProductEntry(taskId, rspuId, imageId, objectKey);
 
         // Then：不做 AI 主体裁剪，直接使用原图走单图识别
-        verify(subjectCropService, times(0)).cropAndReplacePrimary(any(), any(), any(), any(), any());
         verify(visionService).recognizeImage(any(), eq("FS"));
         verify(visionService, times(0)).recognizeImage(any(), any(byte[].class), any());
     }
@@ -648,37 +613,6 @@ class AsyncTaskProcessorTest {
         verify(persistenceService).saveSuccess(eq(taskId), eq(rspuId), eq(imageId), anyString(), anyString(),
             any(), org.mockito.ArgumentMatchers.anyInt(), any());
     }
-
-    @Test
-    void processProductEntry_shouldAuditCategoryCorrectionWithTaskCreator() throws Exception {
-        // Given：P0-2 品类自动判定纠正此前绕过审计；任务创建人 editor01
-        AsyncTask task = new AsyncTask();
-        task.setTaskId(taskId);
-        task.setCreatedBy("editor01");
-        task.setInputData("{\"categoryAutoDetect\":true}");
-        when(asyncTaskMapper.selectById(anyString())).thenReturn(task);
-
-        when(storageService.get(objectKey)).thenReturn(new ByteArrayInputStream("fake-image".getBytes()));
-        when(visionService.classifyCategory(any())).thenReturn("TB");
-
-        AiLabels labels = new AiLabels();
-        labels.setStyle("中古风");
-        when(visionService.recognizeImage(any(), eq("TB"))).thenReturn(labels);
-        when(embeddingService.embedImageWithHash(any())).thenReturn(new ImageEmbedding(new float[]{0.1f}, "hash-abc"));
-
-        // When
-        asyncTaskProcessor.processProductEntry(taskId, rspuId, imageId, objectKey);
-
-        // Then：品类纠正有 logUpdate 审计，操作人=任务创建人，旧值 FS → 新值 TB
-        ArgumentCaptor<Object> oldCaptor = ArgumentCaptor.forClass(Object.class);
-        ArgumentCaptor<Object> newCaptor = ArgumentCaptor.forClass(Object.class);
-        verify(auditLogService).logUpdate(eq("rspu_master"), eq(rspuId),
-            oldCaptor.capture(), newCaptor.capture(), eq("editor01"));
-        assertThat(((RspuMaster) oldCaptor.getValue()).getCategoryCode()).isEqualTo("FS");
-        assertThat(((RspuMaster) newCaptor.getValue()).getCategoryCode()).isEqualTo("TB");
-    }
-
-    // ==================== 文档导入批次任务（阶段 3.1） ====================
 
     @Test
     void processDocumentImport_shouldCompleteTaskWithBatchFinalStatus() throws Exception {

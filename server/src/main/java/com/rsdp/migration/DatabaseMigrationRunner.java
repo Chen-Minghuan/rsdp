@@ -24,6 +24,7 @@ public class DatabaseMigrationRunner implements ApplicationRunner, Ordered {
     private final DesignerCollectionPermissionMigration designerCollectionPermissionMigration;
     private final RspuCreatedByBackfillMigration rspuCreatedByBackfillMigration;
     private final AgentUsePermissionMigration agentUsePermissionMigration;
+    private final ProductCreatePermissionMigration productCreatePermissionMigration;
 
     @Override
     public int getOrder() {
@@ -41,6 +42,7 @@ public class DatabaseMigrationRunner implements ApplicationRunner, Ordered {
         designerCollectionPermissionMigration.execute();
         rspuCreatedByBackfillMigration.execute();
         agentUsePermissionMigration.execute();
+        productCreatePermissionMigration.execute();
         log.info("启动期数据修正任务完成");
     }
 }

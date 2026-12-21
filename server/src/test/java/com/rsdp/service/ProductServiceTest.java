@@ -13,8 +13,6 @@ import com.rsdp.exception.BusinessException;
 import com.rsdp.mapper.AsyncTaskMapper;
 import com.rsdp.mapper.ImageAssetsMapper;
 import com.rsdp.mapper.RspuMapper;
-import com.rsdp.mapper.RspuSceneMapper;
-import com.rsdp.mapper.RspuStyleMapper;
 import com.rsdp.service.storage.StorageService;
 import com.rsdp.util.ContentHashes;
 import com.rsdp.util.ImageUploadValidator;
@@ -39,10 +37,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.TransactionStatus;
-import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -60,13 +54,10 @@ import static org.mockito.Mockito.*;
 class ProductServiceTest {
 
     @Mock
+    private com.rsdp.mapper.SysUserMapper sysUserMapper;
+
+    @Mock
     private RspuMapper rspuMapper;
-
-    @Mock
-    private RspuStyleMapper rspuStyleMapper;
-
-    @Mock
-    private RspuSceneMapper rspuSceneMapper;
 
     @Mock
     private AsyncTaskMapper asyncTaskMapper;
@@ -90,9 +81,6 @@ class ProductServiceTest {
     private RspuCodeService rspuCodeService;
 
     @Mock
-    private RskuCodeService rskuCodeService;
-
-    @Mock
     private RspuVariantService rspuVariantService;
 
     @Mock
@@ -103,9 +91,6 @@ class ProductServiceTest {
 
     @Mock
     private ProductSubjectCropService subjectCropService;
-
-    @Mock
-    private VisionService visionService;
 
     @Mock
     private com.rsdp.security.datascope.DataScopeHelper dataScopeHelper;
@@ -131,28 +116,6 @@ class ProductServiceTest {
         setField("auditLogService", auditLogService);
         setField("dictService", dictService);
         setField("rspuCodeService", rspuCodeService);
-        setField("rskuCodeService", rskuCodeService);
-        setField("transactionManager", syncTransactionManager());
-    }
-
-    /** 同步事务桩：TransactionTemplate 直接在当前线程执行，不产生真实事务。 */
-    private static PlatformTransactionManager syncTransactionManager() {
-        return new PlatformTransactionManager() {
-            @Override
-            public TransactionStatus getTransaction(TransactionDefinition definition) {
-                return new SimpleTransactionStatus();
-            }
-
-            @Override
-            public void commit(TransactionStatus status) {
-                // 无真实事务，直接成功
-            }
-
-            @Override
-            public void rollback(TransactionStatus status) {
-                // 无真实事务，直接成功
-            }
-        };
     }
 
     private void setField(String name, Object value) throws Exception {
@@ -228,355 +191,6 @@ class ProductServiceTest {
     }
 
     @Test
-    void createEntry_shouldRejectDuplicateImageByContentHash() throws Exception {
-        // 平台员工（ADMIN）视角：查重报错保留品名 + 业务编码定位信息
-        authenticateWithRoles("admin", "ADMIN");
-        MockMultipartFile image = new MockMultipartFile(
-            "image", "sofa.jpg", "image/jpeg", "fake-image".getBytes()
-        );
-        when(dictService.listByType("category")).thenReturn(categoryDicts());
-        // 库内已有同内容图片（对应已有产品）
-        when(imageAssetsMapper.selectByContentHash(anyString())).thenReturn(duplicateImageAsset());
-        when(rspuMapper.selectById("RSPU-DUP")).thenReturn(duplicateRspu());
-
-        assertThatThrownBy(() -> productService.createEntry(List.of(image), null))
-            .isInstanceOf(com.rsdp.exception.BusinessException.class)
-            .hasMessageContaining("已录入过")
-            .hasMessageContaining("扶摇沙发")
-            .hasMessageContaining("FS-WJ-001-M");
-        verify(rspuMapper, org.mockito.Mockito.never()).insert(any(RspuMaster.class));
-    }
-
-    @Test
-    void createEntry_duplicate_forDesigner_shouldMaskDuplicateProductInfo() throws Exception {
-        // 非平台员工（DESIGNER）视角：查重报错脱敏，不含已有产品的品名/编码（跨数据归属防泄露）
-        authenticateWithRoles("designer", "DESIGNER");
-        MockMultipartFile image = new MockMultipartFile(
-            "image", "sofa.jpg", "image/jpeg", "fake-image".getBytes()
-        );
-        when(dictService.listByType("category")).thenReturn(categoryDicts());
-        when(imageAssetsMapper.selectByContentHash(anyString())).thenReturn(duplicateImageAsset());
-
-        assertThatThrownBy(() -> productService.createEntry(List.of(image), null))
-            .isInstanceOf(com.rsdp.exception.BusinessException.class)
-            .hasMessageContaining("已录入过系统")
-            .hasMessageContaining("仍然导入")
-            .hasMessageNotContaining("扶摇沙发")
-            .hasMessageNotContaining("FS-WJ-001-M")
-            .hasMessageNotContaining("RSPU-DUP");
-        // 脱敏分支不查询已有产品主档
-        verify(rspuMapper, never()).selectById(anyString());
-        verify(rspuMapper, never()).insert(any(RspuMaster.class));
-    }
-
-    @Test
-    void createEntry_duplicate_forFactoryAdmin_shouldMaskDuplicateProductInfo() throws Exception {
-        // 非平台员工（FACTORY_ADMIN）视角：查重报错同样脱敏
-        authenticateWithRoles("factory", "FACTORY_ADMIN");
-        MockMultipartFile image = new MockMultipartFile(
-            "image", "sofa.jpg", "image/jpeg", "fake-image".getBytes()
-        );
-        when(dictService.listByType("category")).thenReturn(categoryDicts());
-        when(imageAssetsMapper.selectByContentHash(anyString())).thenReturn(duplicateImageAsset());
-
-        assertThatThrownBy(() -> productService.createEntry(List.of(image), null))
-            .isInstanceOf(com.rsdp.exception.BusinessException.class)
-            .hasMessageContaining("已录入过系统")
-            .hasMessageNotContaining("扶摇沙发")
-            .hasMessageNotContaining("FS-WJ-001-M");
-        verify(rspuMapper, never()).selectById(anyString());
-        verify(rspuMapper, never()).insert(any(RspuMaster.class));
-    }
-
-    @Test
-    void createEntry_withForce_shouldSkipDuplicateCheck() throws Exception {
-        MockMultipartFile image = new MockMultipartFile(
-            "image", "sofa.jpg", "image/jpeg", "fake-image".getBytes()
-        );
-        ImageAssets dup = new ImageAssets();
-        dup.setImageId("IMG-DUP");
-        dup.setRspuId("RSPU-DUP");
-        lenient().when(imageAssetsMapper.selectByContentHash(anyString())).thenReturn(dup);
-        when(dictService.listByType("category")).thenReturn(categoryDicts());
-        when(storageService.store(any(), anyString())).thenReturn("images/IMG-XXX.jpg");
-
-        Map<String, Object> result = productService.createEntry(List.of(image), null, true);
-
-        assertThat(result).containsKeys("taskId", "rspuId");
-        verify(rspuMapper, times(1)).insert(any(RspuMaster.class));
-        // 落库的图片资产应携带内容哈希
-        ArgumentCaptor<List<ImageAssets>> imageCaptor = ArgumentCaptor.forClass(List.class);
-        verify(imageAssetsMapper).insertBatch(imageCaptor.capture());
-        assertThat(imageCaptor.getValue().get(0).getContentHash()).isNotBlank();
-    }
-
-    @Test
-    void createEntry_shouldCreateDraftAndTriggerAsyncTask() throws Exception {
-        MockMultipartFile image = new MockMultipartFile(
-            "image", "chair.jpg", "image/jpeg", "fake-image".getBytes()
-        );
-        when(dictService.listByType("category")).thenReturn(categoryDicts());
-        when(storageService.store(any(), anyString())).thenReturn("images/IMG-XXX.jpg");
-
-        Map<String, Object> result = productService.createEntry(List.of(image), null);
-
-        assertThat(result).containsKeys("taskId", "rspuId", "imageIds", "message");
-        assertThat(result.get("imageIds")).asList().hasSize(1);
-
-        ArgumentCaptor<RspuMaster> rspuCaptor = ArgumentCaptor.forClass(RspuMaster.class);
-        verify(rspuMapper, times(1)).insert(rspuCaptor.capture());
-        assertThat(rspuCaptor.getValue().getStatus()).isEqualTo("processing");
-        assertThat(rspuCaptor.getValue().getCategoryCode()).isEqualTo("FS");
-
-        ArgumentCaptor<List<ImageAssets>> imageCaptor = ArgumentCaptor.forClass(List.class);
-        verify(imageAssetsMapper, times(1)).insertBatch(imageCaptor.capture());
-        assertThat(imageCaptor.getValue()).hasSize(1);
-        ImageAssets capturedImage = imageCaptor.getValue().get(0);
-        assertThat(capturedImage.getFormat()).isEqualTo("jpg");
-        assertThat(capturedImage.getAiProcessed()).isFalse();
-        assertThat(capturedImage.getStoragePath()).startsWith("images/");
-        assertThat(capturedImage.getPrimary()).isTrue();
-        assertThat(capturedImage.getImageType()).isEqualTo("white_bg");
-
-        ArgumentCaptor<AsyncTask> taskCaptor = ArgumentCaptor.forClass(AsyncTask.class);
-        verify(asyncTaskMapper, times(1)).insert(taskCaptor.capture());
-        assertThat(taskCaptor.getValue().getStatus()).isEqualTo("pending");
-
-        verify(storageService, times(1)).store(any(), anyString());
-        verify(asyncTaskProcessor, times(1))
-            .processProductEntry(anyString(), anyString(), anyString(), anyString());
-    }
-
-    @Test
-    void confirmedSubjectKeepsOriginalAndDetailsButDispatchesOnlyCrop() throws Exception {
-        var source = new MockMultipartFile("images", "room.png", "image/png", new byte[]{1});
-        var detail = new MockMultipartFile("images", "leg.png", "image/png", new byte[]{2});
-        var jpeg = com.rsdp.util.ImageCropper.encodeJpeg(new java.awt.image.BufferedImage(
-            160, 80, java.awt.image.BufferedImage.TYPE_INT_RGB), 0.9f);
-        var crop = new MockMultipartFile("subjectImage", "subject.jpg", "image/jpeg", jpeg);
-        when(dictService.listByType("category")).thenReturn(categoryDicts());
-        when(storageService.store(any(), anyString())).thenAnswer(call -> call.getArgument(1));
-        var result = productService.createEntry(List.of(source, detail), null, false, "单人位", null, crop);
-        ArgumentCaptor<List<ImageAssets>> images = ArgumentCaptor.forClass(List.class);
-        verify(imageAssetsMapper).insertBatch(images.capture());
-        var assets = images.getValue();
-        assertThat(assets).extracting(ImageAssets::getImageType).containsExactly("white_bg", "original", "detail");
-        assertThat(assets).extracting(ImageAssets::getContentHash).doesNotHaveDuplicates();
-        assertThat(assets).extracting(ImageAssets::getRspuId).containsOnly((String) result.get("rspuId"));
-        var primary = assets.getFirst();
-        assertThat(primary.getWidth()).isEqualTo(160);
-        assertThat(primary.getStoragePath()).isEqualTo(ProductSubjectCropService.confirmedSubjectKey(primary.getImageId()));
-        verify(asyncTaskProcessor).processProductEntry((String) result.get("taskId"), primary.getRspuId(),
-            primary.getImageId(), primary.getStoragePath());
-        verify(imageAssetsMapper, times(3)).selectByContentHash(anyString());
-    }
-
-    @Test
-    void corruptSubjectNeverFallsBackToScene() {
-        var source = new MockMultipartFile("images", "room.png", "image/png", new byte[]{1});
-        var crop = new MockMultipartFile("subjectImage", "subject.jpg", "image/jpeg", new byte[]{2});
-        assertThatThrownBy(() -> productService.createEntry(List.of(source), null, true, null, null, crop))
-            .hasMessageContaining("主体图无效");
-        verify(rspuMapper, never()).insert(any(RspuMaster.class));
-    }
-
-    @Test
-    void createEntry_persistsSuppliedSizeBeforeRecognitionAndLinksImage() throws Exception {
-        var image = new MockMultipartFile("images", "chair.jpg", "image/jpeg", "test".getBytes());
-        when(dictService.listByType("category")).thenReturn(categoryDicts());
-        when(storageService.store(any(), anyString())).thenReturn("images/test.jpg");
-        var variant = new RspuVariantResponse();
-        variant.setVariantId("V-01");
-        when(rspuVariantService.createVariantForEntry(anyString(), any())).thenReturn(variant);
-        productService.createEntry(List.of(image), "FS", false, " 软包坐面 ", "600 * 675 * 895-965 mm");
-        var saved = ArgumentCaptor.forClass(RspuMaster.class);
-        verify(rspuMapper).insert(saved.capture());
-        assertThat(saved.getValue().getDescription()).isEqualTo("软包坐面");
-        assertThat(saved.getValue().getKeySpecs()).contains("600×675×895-965mm");
-        var req = ArgumentCaptor.forClass(com.rsdp.dto.request.RspuVariantCreateRequest.class);
-        verify(rspuVariantService).createVariantForEntry(eq(saved.getValue().getRspuId()), req.capture());
-        var size = objectMapper.readTree(req.getValue().getDimensions());
-        assertThat(size.path("w").asInt()).isEqualTo(600);
-        assertThat(size.path("d").asInt()).isEqualTo(675);
-        assertThat(size.hasNonNull("h")).isFalse();
-        ArgumentCaptor<List<ImageAssets>> images = ArgumentCaptor.forClass(List.class);
-        verify(imageAssetsMapper).insertBatch(images.capture());
-        assertThat(images.getValue().getFirst().getVariantId()).isEqualTo("V-01");
-    }
-
-    @Test
-    void createEntry_rejectsInvalidDimensionsBeforeWriting() {
-        var image = new MockMultipartFile("images", "chair.jpg", "image/jpeg", "test".getBytes());
-        for (String text : List.of("包装：600×700×900", "1600/2000*800*730", "500×500×900-800", "500×500-700")) {
-            assertThatThrownBy(() -> productService.createEntry(List.of(image), "FS", false, null, text))
-                .isInstanceOf(BusinessException.class);
-        }
-        verifyNoInteractions(rspuMapper, storageService);
-    }
-
-    @Test
-    void createEntry_keepsDimensionsWhenStorageMovesTemporaryUpload() throws Exception {
-        var bytes = new java.io.ByteArrayOutputStream();
-        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(32, 24,
-            java.awt.image.BufferedImage.TYPE_INT_RGB), "png", bytes);
-        var image = spy(new MockMultipartFile("images", "chair.png", "image/png", bytes.toByteArray()));
-        when(dictService.listByType("category")).thenReturn(categoryDicts());
-        when(storageService.store(eq(image), anyString())).thenAnswer(invocation -> {
-            lenient().doThrow(new java.io.FileNotFoundException("moved")).when(image).getBytes();
-            return "images/chair.png";
-        });
-
-        productService.createEntry(List.of(image), "FS");
-
-        verify(storageService).store(eq(image), anyString());
-        ArgumentCaptor<List<ImageAssets>> saved = ArgumentCaptor.forClass(List.class);
-        verify(imageAssetsMapper).insertBatch(saved.capture());
-        ImageAssets asset = saved.getValue().getFirst();
-        assertThat(asset.getWidth()).isEqualTo(32);
-        assertThat(asset.getHeight()).isEqualTo(24);
-        assertThat(asset.getFileSize()).isEqualTo((long) bytes.size());
-    }
-
-    @Test
-    void createEntry_withMultipleImages_shouldCreateOneRspuAndMultipleImages() throws Exception {
-        MockMultipartFile primary = new MockMultipartFile(
-            "image", "chair.jpg", "image/jpeg", "fake-image".getBytes()
-        );
-        MockMultipartFile detail = new MockMultipartFile(
-            "image", "chair-detail.jpg", "image/jpeg", "fake-detail".getBytes()
-        );
-        when(dictService.listByType("category")).thenReturn(categoryDicts());
-        when(storageService.store(any(), anyString())).thenReturn("images/IMG-XXX.jpg");
-
-        Map<String, Object> result = productService.createEntry(List.of(primary, detail), "DT");
-
-        assertThat(result).containsKeys("taskId", "rspuId", "imageIds", "message");
-        assertThat(result.get("imageIds")).asList().hasSize(2);
-
-        ArgumentCaptor<RspuMaster> rspuCaptor = ArgumentCaptor.forClass(RspuMaster.class);
-        verify(rspuMapper, times(1)).insert(rspuCaptor.capture());
-        assertThat(rspuCaptor.getValue().getCategoryCode()).isEqualTo("DT");
-        assertThat(rspuCaptor.getValue().getCategoryPath()).contains("桌子");
-        ArgumentCaptor<List<ImageAssets>> imageListCaptor = ArgumentCaptor.forClass(List.class);
-        verify(imageAssetsMapper, times(1)).insertBatch(imageListCaptor.capture());
-        assertThat(imageListCaptor.getValue()).hasSize(2);
-        verify(asyncTaskMapper, times(1)).insert(any(AsyncTask.class));
-        verify(asyncTaskProcessor, times(1))
-            .processProductEntry(anyString(), anyString(), anyString(), anyString());
-    }
-
-    @Test
-    void createEntry_shouldRejectEmptyFile() {
-        MockMultipartFile emptyFile = new MockMultipartFile(
-            "image", "empty.jpg", "image/jpeg", new byte[0]
-        );
-
-        assertThatThrownBy(() -> productService.createEntry(List.of(emptyFile), null))
-            .isInstanceOf(BusinessException.class)
-            .hasMessageContaining("请上传图片文件");
-
-        verifyNoInteractions(rspuMapper, asyncTaskMapper, imageAssetsMapper, asyncTaskProcessor);
-    }
-
-    @Test
-    void createEntry_shouldRejectNonImageFile() {
-        MockMultipartFile textFile = new MockMultipartFile(
-            "image", "readme.txt", "text/plain", "hello".getBytes()
-        );
-
-        assertThatThrownBy(() -> productService.createEntry(List.of(textFile), null))
-            .isInstanceOf(BusinessException.class)
-            .hasMessageContaining("图片格式");
-    }
-
-    @Test
-    void createEntry_shouldRejectEmptyImageList() {
-        assertThatThrownBy(() -> productService.createEntry(List.of(), null))
-            .isInstanceOf(BusinessException.class)
-            .hasMessageContaining("请至少上传一张图片");
-
-        verifyNoInteractions(rspuMapper, asyncTaskMapper, imageAssetsMapper, asyncTaskProcessor);
-    }
-
-    @Test
-    void createEntry_shouldRejectInvalidCategoryCode() {
-        MockMultipartFile image = new MockMultipartFile(
-            "image", "chair.jpg", "image/jpeg", "fake-image".getBytes()
-        );
-        when(dictService.listByType("category")).thenReturn(categoryDicts());
-
-        assertThatThrownBy(() -> productService.createEntry(List.of(image), "XX"))
-            .isInstanceOf(BusinessException.class)
-            .hasMessageContaining("品类不存在");
-
-        verifyNoInteractions(rspuMapper, asyncTaskMapper, imageAssetsMapper, asyncTaskProcessor);
-    }
-
-    @Test
-    void createEntry_shouldNormalizeCategoryCodeToUpperCase() throws Exception {
-        MockMultipartFile image = new MockMultipartFile(
-            "image", "chair.jpg", "image/jpeg", "fake-image".getBytes()
-        );
-        when(dictService.listByType("category")).thenReturn(categoryDicts());
-        when(storageService.store(any(), anyString())).thenReturn("images/IMG-XXX.jpg");
-
-        productService.createEntry(List.of(image), "fs");
-
-        ArgumentCaptor<RspuMaster> rspuCaptor = ArgumentCaptor.forClass(RspuMaster.class);
-        verify(rspuMapper).insert(rspuCaptor.capture());
-        assertThat(rspuCaptor.getValue().getCategoryCode()).isEqualTo("FS");
-    }
-
-    @Test
-    void createEntry_shouldDeleteStoredFilesWhenTransactionRollsBack() throws Exception {
-        MockMultipartFile image = new MockMultipartFile(
-            "image", "chair.jpg", "image/jpeg", "fake-image".getBytes()
-        );
-        when(dictService.listByType("category")).thenReturn(categoryDicts());
-        when(storageService.store(any(), anyString())).thenReturn("images/IMG-XXX.jpg");
-
-        TransactionSynchronizationManager.initSynchronization();
-        TransactionSynchronizationManager.setActualTransactionActive(true);
-        try {
-            productService.createEntry(List.of(image), null);
-
-            List<TransactionSynchronization> syncs = TransactionSynchronizationManager.getSynchronizations();
-            assertThat(syncs).isNotEmpty();
-            for (TransactionSynchronization sync : syncs) {
-                sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
-            }
-
-            verify(storageService).delete("images/IMG-XXX.jpg");
-        } finally {
-            TransactionSynchronizationManager.clear();
-        }
-    }
-
-    @Test
-    void createEntry_shouldNotDeleteStoredFilesWhenTransactionCommits() throws Exception {
-        MockMultipartFile image = new MockMultipartFile(
-            "image", "chair.jpg", "image/jpeg", "fake-image".getBytes()
-        );
-        when(dictService.listByType("category")).thenReturn(categoryDicts());
-        when(storageService.store(any(), anyString())).thenReturn("images/IMG-XXX.jpg");
-
-        TransactionSynchronizationManager.initSynchronization();
-        TransactionSynchronizationManager.setActualTransactionActive(true);
-        try {
-            productService.createEntry(List.of(image), null);
-
-            List<TransactionSynchronization> syncs = TransactionSynchronizationManager.getSynchronizations();
-            for (TransactionSynchronization sync : syncs) {
-                sync.afterCompletion(TransactionSynchronization.STATUS_COMMITTED);
-            }
-
-            verify(storageService, never()).delete(anyString());
-        } finally {
-            TransactionSynchronizationManager.clear();
-        }
-    }
-
-    @Test
     void createEntryFromStream_shouldDeleteFileWhenTransactionRollsBack() throws Exception {
         when(dictService.listByType("category")).thenReturn(categoryDicts());
         when(storageService.store(any(ByteArrayInputStream.class), anyString(), anyLong(), anyString()))
@@ -586,7 +200,7 @@ class ProductServiceTest {
         TransactionSynchronizationManager.setActualTransactionActive(true);
         try {
             productService.createEntryFromStream(
-                new ByteArrayInputStream("fake-image".getBytes()), "chair.jpg", 100, null, null
+                new ByteArrayInputStream("fake-image".getBytes()), "chair.jpg", 100, null, null, "pdf-user"
             );
 
             List<TransactionSynchronization> syncs = TransactionSynchronizationManager.getSynchronizations();
@@ -611,7 +225,7 @@ class ProductServiceTest {
         TransactionSynchronizationManager.setActualTransactionActive(true);
         try {
             productService.createEntryFromStream(
-                new ByteArrayInputStream("fake-image".getBytes()), "chair.jpg", 100, null, null
+                new ByteArrayInputStream("fake-image".getBytes()), "chair.jpg", 100, null, null, "pdf-user"
             );
 
             List<TransactionSynchronization> syncs = TransactionSynchronizationManager.getSynchronizations();
@@ -626,20 +240,20 @@ class ProductServiceTest {
     }
 
     @Test
-    void createManualEntry_shouldCreateRspuAndDefaultVariant() throws Exception {
+    void createFactoryEntry_shouldCreateRspuAndDefaultVariant() throws Exception {
         when(dictService.listByType("category")).thenReturn(categoryDicts());
         com.rsdp.dto.response.RspuVariantResponse variantResponse = new com.rsdp.dto.response.RspuVariantResponse();
         variantResponse.setVariantId("VAR-001");
         when(rspuVariantService.createVariantForEntry(anyString(), any())).thenReturn(variantResponse);
 
-        com.rsdp.dto.request.ManualProductEntryRequest request = new com.rsdp.dto.request.ManualProductEntryRequest();
+        var request = factoryRequest();
         request.setCategoryCode("FS");
         request.setPositioningLabel("mc");
         request.setProductLevel("a");
         request.setVariantDisplayName("标准版");
         request.setVariantMaterialCode("WO");
 
-        Map<String, Object> result = productService.createManualEntry(request, null);
+        Map<String, Object> result = productService.createFactoryEntry(request, null);
 
         assertThat(result).containsKeys("rspuId", "variantId", "imageIds", "message");
         assertThat(result.get("variantId")).isEqualTo("VAR-001");
@@ -660,8 +274,8 @@ class ProductServiceTest {
     }
 
     @Test
-    void createManualEntry_shouldWriteStyleAndSceneAssociations() throws Exception {
-        // 2.6：手工录入补写 rspu_style（is_primary=true）与 rspu_scene，供列表风格/场景筛选命中
+    void createFactoryEntry_normalizesAndDeduplicatesScenes() throws Exception {
+        // 2.6：工厂录入补写 rspu_style（is_primary=true）与 rspu_scene，供列表风格/场景筛选命中
         when(dictService.listByType("category")).thenReturn(categoryDicts());
         when(dictService.listByType("style")).thenReturn(List.of(createDict("style", "MC", "中古风")));
         when(dictService.listByType("scene")).thenReturn(List.of(
@@ -672,7 +286,7 @@ class ProductServiceTest {
         variantResponse.setVariantId("VAR-S01");
         when(rspuVariantService.createVariantForEntry(anyString(), any())).thenReturn(variantResponse);
 
-        com.rsdp.dto.request.ManualProductEntryRequest request = new com.rsdp.dto.request.ManualProductEntryRequest();
+        var request = factoryRequest();
         request.setCategoryCode("FS");
         request.setPositioningLabel("mc");
         request.setProductLevel("A");
@@ -681,9 +295,9 @@ class ProductServiceTest {
         // 场景码大小写混合 + 重复值：归一后去重，只插 LIVING/BEDROOM 两条
         request.setSceneTags(List.of("living", "BEDROOM", "LIVING"));
 
-        Map<String, Object> result = productService.createManualEntry(request, null);
+        Map<String, Object> result = productService.createFactoryEntry(request, null);
 
-        assertThat(result.get("message")).isEqualTo("手工录入产品成功");
+        assertThat(result.get("message")).isEqualTo("工厂产品录入成功");
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<RspuStyle>> styleCaptor = ArgumentCaptor.forClass(List.class);
@@ -704,7 +318,7 @@ class ProductServiceTest {
     }
 
     @Test
-    void createManualEntry_invalidSceneTag_shouldSkipAndStillSucceed() throws Exception {
+    void createFactoryEntry_invalidSceneTag_shouldSkipAndStillSucceed() throws Exception {
         // 2.6：非法 scene 值跳过（不写 rspu_scene，避免复合外键违例），不影响建档；
         // 2.7：未命中值同步采集 dict_unresolved_value 待治理
         when(dictService.listByType("category")).thenReturn(categoryDicts());
@@ -714,7 +328,7 @@ class ProductServiceTest {
         variantResponse.setVariantId("VAR-S02");
         when(rspuVariantService.createVariantForEntry(anyString(), any())).thenReturn(variantResponse);
 
-        com.rsdp.dto.request.ManualProductEntryRequest request = new com.rsdp.dto.request.ManualProductEntryRequest();
+        var request = factoryRequest();
         request.setCategoryCode("FS");
         request.setPositioningLabel("MC");
         request.setProductLevel("A");
@@ -722,9 +336,9 @@ class ProductServiceTest {
         request.setVariantMaterialCode("WO");
         request.setSceneTags(List.of("LIVING", "NOT_A_SCENE", ""));
 
-        Map<String, Object> result = productService.createManualEntry(request, null);
+        Map<String, Object> result = productService.createFactoryEntry(request, null);
 
-        assertThat(result.get("message")).isEqualTo("手工录入产品成功");
+        assertThat(result.get("message")).isEqualTo("工厂产品录入成功");
         verify(rspuMapper, times(1)).insert(any(RspuMaster.class));
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<RspuScene>> sceneCaptor = ArgumentCaptor.forClass(List.class);
@@ -735,7 +349,7 @@ class ProductServiceTest {
     }
 
     @Test
-    void createManualEntry_gradePositioningLabel_shouldSkipStyleAssociation() throws Exception {
+    void createFactoryEntry_gradePositioningLabel_shouldSkipStyleAssociation() throws Exception {
         // 2.6：办公家具职级码（grade 字典，如 EX）不写 rspu_style——与既有三条链路
         // （Excel 导入 / Excel AI 导入 / AI 识别回填）只写 style 字典码的口径一致
         when(dictService.listByType("category")).thenReturn(categoryDicts());
@@ -745,18 +359,18 @@ class ProductServiceTest {
         variantResponse.setVariantId("VAR-S03");
         when(rspuVariantService.createVariantForEntry(anyString(), any())).thenReturn(variantResponse);
 
-        com.rsdp.dto.request.ManualProductEntryRequest request = new com.rsdp.dto.request.ManualProductEntryRequest();
+        var request = factoryRequest();
         request.setCategoryCode("FS");
         request.setPositioningLabel("EX");
         request.setProductLevel("A");
         request.setVariantDisplayName("总裁桌");
         request.setVariantMaterialCode("WO");
 
-        Map<String, Object> result = productService.createManualEntry(request, null);
+        Map<String, Object> result = productService.createFactoryEntry(request, null);
 
-        assertThat(result.get("message")).isEqualTo("手工录入产品成功");
+        assertThat(result.get("message")).isEqualTo("工厂产品录入成功");
         verify(rspuMapper, times(1)).insert(any(RspuMaster.class));
-        verify(rspuStyleMapper, never()).insert(any(RspuStyle.class));
+        verify(associationHelper, never()).replaceStyles(anyString(), any(), any(), eq(true));
         // 未写入任何关联时不重复记审计（rspu_master 的 logCreate 快照已含原始值）
         verify(auditLogService, never()).logUpdate(eq("rspu_style"), anyString(), any(), any(), any());
         verify(auditLogService, never()).logUpdate(eq("rspu_scene"), anyString(), any(), any(), any());
@@ -764,7 +378,7 @@ class ProductServiceTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({"PD,A,单片直立,C,片间铰链", "DK,C,无明显侧件,D,板式落地侧板"})
-    void manualAndFactoryEntriesReportWarningsInSuccessfulResults(
+    void factoryEntryReportsWarningsInSuccessfulResults(
             String category, String dim, String first, String otherDim, String second) throws Exception {
         var selection = new SixDimSelectionService(new DictResolverService(dictService, objectMapper), null, objectMapper);
         org.springframework.test.util.ReflectionTestUtils.setField(productService, "sixDimSelectionService", selection);
@@ -780,28 +394,21 @@ class ProductServiceTest {
         variant.setVariantId("VAR-PD");
         when(rspuVariantService.createVariantForEntry(anyString(), any())).thenReturn(variant);
         when(rskuService.createRsku(any())).thenReturn("RSKU-PD");
-        var manual = new com.rsdp.dto.request.ManualProductEntryRequest();
-        manual.setCategoryCode(category);
-        manual.setProductLevel("A");
-        manual.setPositioningLabel("TBD");
-        manual.setSixDimTags(Map.of(dim, first, otherDim, second));
         var factory = new com.rsdp.dto.request.FactoryProductEntryRequest();
         factory.setCategoryCode(category);
         factory.setProductLevel("A");
         factory.setPositioningLabel("TBD");
         factory.setFactoryCode("A004");
         factory.setFactoryPrice(java.math.BigDecimal.TEN);
-        factory.setSixDimTags(manual.getSixDimTags());
-        var manualResult = productService.createManualEntry(manual, null);
+        factory.setSixDimTags(Map.of(dim, first, otherDim, second));
         var factoryResult = productService.createFactoryEntry(factory, null);
-        assertThat(manualResult.get("sixDimWarning")).asString().contains(first, second);
-        assertThat(factoryResult).containsEntry("sixDimWarning", manualResult.get("sixDimWarning"))
+        assertThat(factoryResult.get("sixDimWarning")).asString().contains(first, second);
+        assertThat(factoryResult)
             .containsEntry("rskuId","RSKU-PD");
     }
 
     @Test
     void createFactoryEntry_shouldWriteStyleAndSceneAssociations() throws Exception {
-        // 2.6：工厂录入与手工录入共用 insertRspuForEntry，关联表补写自动覆盖
         when(dictService.listByType("category")).thenReturn(categoryDicts());
         when(dictService.listByType("style")).thenReturn(List.of(createDict("style", "MC", "中古风")));
         when(dictService.listByType("scene")).thenReturn(List.of(createDict("scene", "OFFICE", "办公室")));
@@ -861,24 +468,24 @@ class ProductServiceTest {
     }
 
     @Test
-    void createManualEntry_withImages_shouldStoreImages() throws Exception {
+    void createFactoryEntry_withImages_shouldStoreImages() throws Exception {
         MockMultipartFile image = new MockMultipartFile(
             "image", "chair.jpg", "image/jpeg", "fake-image".getBytes()
         );
         when(dictService.listByType("category")).thenReturn(categoryDicts());
-        when(storageService.store(any(ByteArrayInputStream.class), anyString(), anyLong(), anyString())).thenReturn("images/IMG-MANUAL.jpg");
+        when(storageService.store(any(ByteArrayInputStream.class), anyString(), anyLong(), anyString())).thenReturn("images/IMG-FACTORY.jpg");
         com.rsdp.dto.response.RspuVariantResponse variantResponse = new com.rsdp.dto.response.RspuVariantResponse();
         variantResponse.setVariantId("VAR-002");
         when(rspuVariantService.createVariantForEntry(anyString(), any())).thenReturn(variantResponse);
 
-        com.rsdp.dto.request.ManualProductEntryRequest request = new com.rsdp.dto.request.ManualProductEntryRequest();
+        var request = factoryRequest();
         request.setCategoryCode("FS");
         request.setPositioningLabel("MC");
         request.setProductLevel("A");
         request.setVariantDisplayName("标准版");
         request.setVariantMaterialCode("WO");
 
-        Map<String, Object> result = productService.createManualEntry(request, List.of(image));
+        Map<String, Object> result = productService.createFactoryEntry(request, List.of(image));
 
         assertThat(result.get("imageIds")).asList().hasSize(1);
         ArgumentCaptor<ImageAssets> imageCaptor = ArgumentCaptor.forClass(ImageAssets.class);
@@ -886,7 +493,7 @@ class ProductServiceTest {
         assertThat(imageCaptor.getValue().getPrimary()).isTrue();
         assertThat(imageCaptor.getValue().getImageType()).isEqualTo("white_bg");
         assertThat(imageCaptor.getValue().getVariantId()).isEqualTo("VAR-002");
-        // 2.5：手工/工厂录入图片写入 content_hash（图片字节的 SHA-256）
+        // 2.5：工厂录入图片写入 content_hash（图片字节的 SHA-256）
         assertThat(imageCaptor.getValue().getContentHash())
             .isEqualTo(ContentHashes.sha256Hex("fake-image".getBytes()));
         // 主图裁剪不在录入事务内同步调用 AI（无活动事务时直接走异步入口）
@@ -895,7 +502,7 @@ class ProductServiceTest {
     }
 
     @Test
-    void createManualEntry_duplicateImage_shouldReject() throws Exception {
+    void createFactoryEntry_duplicateImage_shouldReject() throws Exception {
         // 2.5 查重拦截（平台员工 ADMIN 视角）：同 hash 图片已在库时拒绝，文案带产品定位信息
         authenticateWithRoles("admin", "ADMIN");
         MockMultipartFile image = new MockMultipartFile(
@@ -908,21 +515,19 @@ class ProductServiceTest {
         when(imageAssetsMapper.selectByContentHash(anyString())).thenReturn(duplicateImageAsset());
         when(rspuMapper.selectById("RSPU-DUP")).thenReturn(duplicateRspu());
 
-        com.rsdp.dto.request.ManualProductEntryRequest request = new com.rsdp.dto.request.ManualProductEntryRequest();
+        var request = factoryRequest();
         request.setCategoryCode("FS");
         request.setPositioningLabel("MC");
         request.setProductLevel("A");
         request.setVariantDisplayName("标准版");
         request.setVariantMaterialCode("WO");
 
-        assertThatThrownBy(() -> productService.createManualEntry(request, List.of(image)))
+        assertThatThrownBy(() -> productService.createFactoryEntry(request, List.of(image)))
             .isInstanceOf(BusinessException.class)
             .hasMessageContaining("已录入过")
             .hasMessageContaining("扶摇沙发")
             .hasMessageContaining("FS-WJ-001-M")
-            // 手工/工厂录入无 force 参数，文案不含「仍然导入」指引
-            .hasMessageContaining("暂不支持强制跳过")
-            .hasMessageNotContaining("仍然导入");
+            .hasMessageContaining("暂不支持强制跳过");
         // 拦截在图片存储与登记之前（RSPU/变体在同事务内会随异常回滚）
         verify(storageService, never()).store(any(ByteArrayInputStream.class), anyString(), anyLong(), anyString());
         verify(imageAssetsMapper, never()).insert(any(ImageAssets.class));
@@ -965,7 +570,7 @@ class ProductServiceTest {
     }
 
     @Test
-    void createManualEntry_sameImageTwiceInRequest_shouldRegisterOnce() throws Exception {
+    void createFactoryEntry_sameImageTwiceInRequest_shouldRegisterOnce() throws Exception {
         // 2.5 边界：同一请求内多图相同（用户重复选同一张图）——保留首次出现的图，静默跳过重登记，不拦截整单
         MockMultipartFile first = new MockMultipartFile(
             "image", "chair.jpg", "image/jpeg", "fake-image".getBytes()
@@ -974,19 +579,19 @@ class ProductServiceTest {
             "image", "chair-copy.jpg", "image/jpeg", "fake-image".getBytes()
         );
         when(dictService.listByType("category")).thenReturn(categoryDicts());
-        when(storageService.store(any(ByteArrayInputStream.class), anyString(), anyLong(), anyString())).thenReturn("images/IMG-MANUAL.jpg");
+        when(storageService.store(any(ByteArrayInputStream.class), anyString(), anyLong(), anyString())).thenReturn("images/IMG-FACTORY.jpg");
         com.rsdp.dto.response.RspuVariantResponse variantResponse = new com.rsdp.dto.response.RspuVariantResponse();
         variantResponse.setVariantId("VAR-005");
         when(rspuVariantService.createVariantForEntry(anyString(), any())).thenReturn(variantResponse);
 
-        com.rsdp.dto.request.ManualProductEntryRequest request = new com.rsdp.dto.request.ManualProductEntryRequest();
+        var request = factoryRequest();
         request.setCategoryCode("FS");
         request.setPositioningLabel("MC");
         request.setProductLevel("A");
         request.setVariantDisplayName("标准版");
         request.setVariantMaterialCode("WO");
 
-        Map<String, Object> result = productService.createManualEntry(request, List.of(first, sameAgain));
+        Map<String, Object> result = productService.createFactoryEntry(request, List.of(first, sameAgain));
 
         // 只登记一张（首图为主图），重复图不触发查重也不入库
         assertThat(result.get("imageIds")).asList().hasSize(1);
@@ -996,17 +601,17 @@ class ProductServiceTest {
     }
 
     @Test
-    void createManualEntry_withImages_shouldDispatchCropAfterCommit() throws Exception {
+    void createFactoryEntry_withImages_shouldDispatchCropAfterCommit() throws Exception {
         MockMultipartFile image = new MockMultipartFile(
             "image", "chair.jpg", "image/jpeg", "fake-image".getBytes()
         );
         when(dictService.listByType("category")).thenReturn(categoryDicts());
-        when(storageService.store(any(ByteArrayInputStream.class), anyString(), anyLong(), anyString())).thenReturn("images/IMG-MANUAL.jpg");
+        when(storageService.store(any(ByteArrayInputStream.class), anyString(), anyLong(), anyString())).thenReturn("images/IMG-FACTORY.jpg");
         com.rsdp.dto.response.RspuVariantResponse variantResponse = new com.rsdp.dto.response.RspuVariantResponse();
         variantResponse.setVariantId("VAR-003");
         when(rspuVariantService.createVariantForEntry(anyString(), any())).thenReturn(variantResponse);
 
-        com.rsdp.dto.request.ManualProductEntryRequest request = new com.rsdp.dto.request.ManualProductEntryRequest();
+        var request = factoryRequest();
         request.setCategoryCode("FS");
         request.setPositioningLabel("MC");
         request.setProductLevel("A");
@@ -1016,7 +621,7 @@ class ProductServiceTest {
         TransactionSynchronizationManager.initSynchronization();
         TransactionSynchronizationManager.setActualTransactionActive(true);
         try {
-            Map<String, Object> result = productService.createManualEntry(request, List.of(image));
+            Map<String, Object> result = productService.createFactoryEntry(request, List.of(image));
             String imageId = ((List<String>) result.get("imageIds")).get(0);
 
             // 事务提交前：不同步调裁剪，也不投递异步任务
@@ -1031,24 +636,24 @@ class ProductServiceTest {
             }
 
             verify(subjectCropService, times(1)).cropAndReplacePrimaryAsync(
-                any(byte[].class), anyString(), eq("VAR-003"), eq(imageId), eq("images/IMG-MANUAL.jpg"));
+                any(byte[].class), anyString(), eq("VAR-003"), eq(imageId), eq("images/IMG-FACTORY.jpg"));
         } finally {
             TransactionSynchronizationManager.clear();
         }
     }
 
     @Test
-    void createManualEntry_withImages_shouldNotDispatchCropWhenRolledBack() throws Exception {
+    void createFactoryEntry_withImages_shouldNotDispatchCropWhenRolledBack() throws Exception {
         MockMultipartFile image = new MockMultipartFile(
             "image", "chair.jpg", "image/jpeg", "fake-image".getBytes()
         );
         when(dictService.listByType("category")).thenReturn(categoryDicts());
-        when(storageService.store(any(ByteArrayInputStream.class), anyString(), anyLong(), anyString())).thenReturn("images/IMG-MANUAL.jpg");
+        when(storageService.store(any(ByteArrayInputStream.class), anyString(), anyLong(), anyString())).thenReturn("images/IMG-FACTORY.jpg");
         com.rsdp.dto.response.RspuVariantResponse variantResponse = new com.rsdp.dto.response.RspuVariantResponse();
         variantResponse.setVariantId("VAR-004");
         when(rspuVariantService.createVariantForEntry(anyString(), any())).thenReturn(variantResponse);
 
-        com.rsdp.dto.request.ManualProductEntryRequest request = new com.rsdp.dto.request.ManualProductEntryRequest();
+        var request = factoryRequest();
         request.setCategoryCode("FS");
         request.setPositioningLabel("MC");
         request.setProductLevel("A");
@@ -1058,7 +663,7 @@ class ProductServiceTest {
         TransactionSynchronizationManager.initSynchronization();
         TransactionSynchronizationManager.setActualTransactionActive(true);
         try {
-            productService.createManualEntry(request, List.of(image));
+            productService.createFactoryEntry(request, List.of(image));
 
             // 模拟事务回滚：afterCompletion(STATUS_ROLLED_BACK) 不触发 afterCommit，裁剪不会执行
             List<TransactionSynchronization> syncs = TransactionSynchronizationManager.getSynchronizations();
@@ -1069,61 +674,37 @@ class ProductServiceTest {
             verify(subjectCropService, never()).cropAndReplacePrimary(any(), any(), any(), any(), any());
             verify(subjectCropService, never()).cropAndReplacePrimaryAsync(any(), any(), any(), any(), any());
             // 回滚清理仍覆盖原始图键
-            verify(storageService).delete("images/IMG-MANUAL.jpg");
+            verify(storageService).delete("images/IMG-FACTORY.jpg");
         } finally {
             TransactionSynchronizationManager.clear();
         }
     }
 
     @Test
-    void createManualEntry_shouldRejectInvalidCategory() {
+    void createFactoryEntry_shouldRejectInvalidCategory() {
         when(dictService.listByType("category")).thenReturn(categoryDicts());
 
-        com.rsdp.dto.request.ManualProductEntryRequest request = new com.rsdp.dto.request.ManualProductEntryRequest();
+        var request = factoryRequest();
         request.setCategoryCode("XX");
         request.setPositioningLabel("MC");
         request.setProductLevel("A");
         request.setVariantDisplayName("标准版");
         request.setVariantMaterialCode("WO");
 
-        assertThatThrownBy(() -> productService.createManualEntry(request, null))
+        assertThatThrownBy(() -> productService.createFactoryEntry(request, null))
             .isInstanceOf(BusinessException.class);
         verify(rspuMapper, never()).insert(any(RspuMaster.class));
     }
 
     @Test
-    void createManualEntry_assignCodeFails_shouldSucceedAndReturnNullRspuCode() throws Exception {
-        // 发号失败（如品类码未配字典）：tryAssignCode 容错返回 null，录入照常成功、响应含 rspuCode=null
-        when(dictService.listByType("category")).thenReturn(categoryDicts());
-        when(rspuCodeService.tryAssignCode(anyString(), anyString(), anyString())).thenReturn(null);
-        com.rsdp.dto.response.RspuVariantResponse variantResponse = new com.rsdp.dto.response.RspuVariantResponse();
-        variantResponse.setVariantId("VAR-003");
-        when(rspuVariantService.createVariantForEntry(anyString(), any())).thenReturn(variantResponse);
-
-        com.rsdp.dto.request.ManualProductEntryRequest request = new com.rsdp.dto.request.ManualProductEntryRequest();
-        request.setCategoryCode("FS");
-        request.setPositioningLabel("MC");
-        request.setProductLevel("A");
-        request.setVariantDisplayName("标准版");
-        request.setVariantMaterialCode("WO");
-
-        Map<String, Object> result = productService.createManualEntry(request, null);
-
-        assertThat(result).containsKey("rspuCode");
-        assertThat(result.get("rspuCode")).isNull();
-        assertThat(result.get("message")).isEqualTo("手工录入产品成功");
-        verify(rspuMapper, times(1)).insert(any(RspuMaster.class));
-    }
-
-    @Test
-    void createManualEntry_assignCodeSucceeds_shouldReturnRspuCode() throws Exception {
+    void createFactoryEntry_assignCodeSucceeds_shouldReturnRspuCode() throws Exception {
         when(dictService.listByType("category")).thenReturn(categoryDicts());
         when(rspuCodeService.tryAssignCode(anyString(), eq("FS"), eq("MC"))).thenReturn("FS-MC-0001");
         com.rsdp.dto.response.RspuVariantResponse variantResponse = new com.rsdp.dto.response.RspuVariantResponse();
         variantResponse.setVariantId("VAR-004");
         when(rspuVariantService.createVariantForEntry(anyString(), any())).thenReturn(variantResponse);
 
-        com.rsdp.dto.request.ManualProductEntryRequest request = new com.rsdp.dto.request.ManualProductEntryRequest();
+        var request = factoryRequest();
         request.setCategoryCode("FS");
         request.setPositioningLabel("MC");
         request.setProductLevel("A");
@@ -1131,7 +712,7 @@ class ProductServiceTest {
         request.setVariantMaterialCode("WO");
         request.setSizeCode("m");
 
-        Map<String, Object> result = productService.createManualEntry(request, null);
+        Map<String, Object> result = productService.createFactoryEntry(request, null);
 
         assertThat(result.get("rspuCode")).isEqualTo("FS-MC-0001");
     }
@@ -1194,66 +775,6 @@ class ProductServiceTest {
         verify(rspuVariantService, never()).createVariant(anyString(), any());
         verify(rspuMapper, times(1)).insert(any(RspuMaster.class));
         verify(rskuService, times(1)).createRsku(any());
-    }
-
-    @Test
-    void detectRegionsInImage_shouldReturnProductsFromFirstPage() throws Exception {
-        com.rsdp.dto.DocumentProductRegion.PageProduct product = new com.rsdp.dto.DocumentProductRegion.PageProduct();
-        product.setEstimatedCategory("BD");
-        com.rsdp.dto.DocumentProductRegion page = new com.rsdp.dto.DocumentProductRegion();
-        page.setPageType("product");
-        page.setProducts(List.of(product));
-        when(visionService.detectPageRegions(any(), any())).thenReturn(List.of(page));
-
-        List<com.rsdp.dto.DocumentProductRegion.PageProduct> regions =
-            productService.detectRegionsInImage("fake-image".getBytes());
-
-        assertThat(regions).hasSize(1);
-        assertThat(regions.get(0).getEstimatedCategory()).isEqualTo("BD");
-    }
-
-    @Test
-    void detectRegionsInImage_shouldReturnEmptyWhenNoProducts() {
-        when(visionService.detectPageRegions(any(), any())).thenReturn(List.of());
-
-        assertThat(productService.detectRegionsInImage("fake-image".getBytes())).isEmpty();
-    }
-
-    @Test
-    void createEntriesFromRegions_shouldCropAndCreateEntryPerRegion() throws Exception {
-        when(dictService.listByType("category")).thenReturn(categoryDicts());
-        when(storageService.store(any(), anyString(), anyLong(), anyString())).thenReturn("images/IMG-REGION.jpg");
-
-        byte[] png = createPngBytes(400, 200);
-        com.rsdp.dto.request.RegionEntryRequest.RegionSelection bed =
-            new com.rsdp.dto.request.RegionEntryRequest.RegionSelection(
-                new com.rsdp.dto.ProductBoundingBox(0.0, 0.0, 0.5, 1.0), "DT", "实木床", "2000*1800*900mm");
-        com.rsdp.dto.request.RegionEntryRequest.RegionSelection bench =
-            new com.rsdp.dto.request.RegionEntryRequest.RegionSelection(
-                new com.rsdp.dto.ProductBoundingBox(0.5, 0.0, 0.5, 1.0), "FS", "长凳", null);
-
-        List<Map<String, Object>> results = productService.createEntriesFromRegions(png, List.of(bed, bench));
-
-        // 每个区域独立建档：2 个 RSPU、2 张主图（含内容哈希）、2 个异步任务
-        assertThat(results).hasSize(2);
-        verify(rspuMapper, times(2)).insert(any(RspuMaster.class));
-        ArgumentCaptor<ImageAssets> imageCaptor = ArgumentCaptor.forClass(ImageAssets.class);
-        verify(imageAssetsMapper, times(2)).insert(imageCaptor.capture());
-        assertThat(imageCaptor.getAllValues()).allMatch(a -> a.getContentHash() != null && !a.getContentHash().isBlank());
-        // 两图区域不同 → 裁剪结果哈希不同
-        assertThat(imageCaptor.getAllValues().get(0).getContentHash())
-            .isNotEqualTo(imageCaptor.getAllValues().get(1).getContentHash());
-        verify(asyncTaskMapper, times(2)).insert(any(AsyncTask.class));
-        verify(asyncTaskProcessor, times(2))
-            .processProductEntry(anyString(), anyString(), anyString(), anyString());
-    }
-
-    @Test
-    void createEntriesFromRegions_shouldRejectEmptyRegions() throws Exception {
-        byte[] png = createPngBytes(100, 100);
-        assertThatThrownBy(() -> productService.createEntriesFromRegions(png, List.of()))
-            .isInstanceOf(BusinessException.class)
-            .hasMessageContaining("至少选择一个产品区域");
     }
 
     @Test
@@ -1358,22 +879,11 @@ class ProductServiceTest {
             .hasMessageContaining("产品不存在");
     }
 
-    private byte[] createPngBytes(int width, int height) {
-        try (var out = new java.io.ByteArrayOutputStream()) {
-            var image = new java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_RGB);
-            java.awt.Graphics2D g = image.createGraphics();
-            g.setColor(java.awt.Color.WHITE);
-            g.fillRect(0, 0, width, height);
-            // 左半红、右半蓝，保证两个区域裁剪结果不同
-            g.setColor(java.awt.Color.RED);
-            g.fillRect(0, 0, width / 2, height);
-            g.setColor(java.awt.Color.BLUE);
-            g.fillRect(width / 2, 0, width - width / 2, height);
-            g.dispose();
-            javax.imageio.ImageIO.write(image, "png", out);
-            return out.toByteArray();
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
+    private com.rsdp.dto.request.FactoryProductEntryRequest factoryRequest() {
+        when(userFactoryService.getFactoryCodesByUsername(anyString())).thenReturn(List.of("A004"));
+        var request = new com.rsdp.dto.request.FactoryProductEntryRequest();
+        request.setFactoryCode("A004");
+        request.setFactoryPrice(java.math.BigDecimal.TEN);
+        return request;
     }
 }

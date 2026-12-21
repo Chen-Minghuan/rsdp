@@ -48,6 +48,21 @@ class SingleEntryIT {
     @Autowired com.rsdp.security.datascope.DataScopeContext scope;
     @Autowired SingleEntryController api;
     @Autowired JdbcTemplate db;
+    @Autowired com.rsdp.migration.ProductCreatePermissionMigration permissionNames;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void productCreatePermissionKeepsItsIdentityAndCustomLabel() {
+        String sql="SELECT permission_name FROM sys_permission WHERE permission_code='product:create'";
+        String update="UPDATE sys_permission SET permission_name=? WHERE permission_code='product:create'";
+        assertEquals("创建商品",db.queryForObject(sql,String.class));
+        db.update(update,"新品录入");
+        permissionNames.execute();
+        assertEquals("创建商品",db.queryForObject(sql,String.class));
+        db.update(update,"商品建档");
+        permissionNames.execute();
+        assertEquals("商品建档",db.queryForObject(sql,String.class));
+    }
     @Autowired ObjectMapper json;
 
     @org.junit.jupiter.api.BeforeEach

@@ -65,13 +65,9 @@ class FloorPlanAnalysisProcessorTest {
     @Mock
     private CategoryShadowService categoryShadowService;
     @Mock
-    private AuditLogService auditLogService;
-    @Mock
     private StyleMatchingService styleMatchingService;
     @Mock
     private RspuVariantService rspuVariantService;
-    @Mock
-    private ProductSubjectCropService subjectCropService;
     @Mock
     private FloorPlanAnalysisMapper floorPlanAnalysisMapper;
     @Mock
@@ -106,8 +102,8 @@ class FloorPlanAnalysisProcessorTest {
         // 手动构造：三个 ObjectProvider 同擦除类型时 @InjectMocks 构造器注入不可靠
         asyncTaskProcessor = new AsyncTaskProcessor(asyncTaskMapper, rspuMapper, visionService,
             embeddingService, productVectorStore, imageAssetsMapper, storageService, persistenceService,
-            categoryShadowService, auditLogService, styleMatchingService, rspuVariantService,
-            subjectCropService, floorPlanAnalysisMapper, duplicateSuspectMapper, floorPlanParserRegistry,
+            categoryShadowService, styleMatchingService, rspuVariantService,
+            floorPlanAnalysisMapper, duplicateSuspectMapper, floorPlanParserRegistry,
             furnitureSemanticService, floorPlanServiceProvider, pdfImportServiceProvider, excelImportServiceProvider,
             objectMapper, vectorRebuildService);
         lenient().when(asyncTaskMapper.claimPendingTask(anyString())).thenReturn(1);

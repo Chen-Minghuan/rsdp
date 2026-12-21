@@ -1,6 +1,5 @@
 package com.rsdp.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rsdp.dto.request.CatalogPageRequest;
 import com.rsdp.dto.response.CatalogPageResponse;
 import com.rsdp.dto.response.CatalogVariantResponse;
@@ -9,7 +8,6 @@ import com.rsdp.service.ProductQueryService;
 import com.rsdp.service.ProductService;
 import com.rsdp.service.RspuMergeService;
 import com.rsdp.util.ImageUploadValidator;
-import jakarta.validation.Validator;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -24,7 +22,7 @@ class ProductCatalogReadControllerTest {
     private final ProductQueryService query = mock(ProductQueryService.class);
     private final ProductController controller = new ProductController(mock(ProductService.class),
         mock(FactoryProductEntrySubmission.class), query,
-        mock(RspuMergeService.class), mock(ImageUploadValidator.class), new ObjectMapper(), mock(Validator.class));
+        mock(RspuMergeService.class), mock(ImageUploadValidator.class));
 
     @Test
     void catalogEndpointsUseDedicatedReadContracts() {

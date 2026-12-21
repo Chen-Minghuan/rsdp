@@ -146,8 +146,7 @@ public class PdfImportService {
     private static final double CROP_PAD_RATIO = 0.05;
 
     /**
-     * 兜底品类码：AI 未检测出品类且用户未提供品类提示时的最终兜底，
-     * 与手工录入（ProductService）空品类默认口径一致。
+     * 兜底品类码：AI 未检测出品类且用户未提供品类提示时的最终兜底。
      */
     private static final String DEFAULT_CATEGORY_CODE = "FS";
 
