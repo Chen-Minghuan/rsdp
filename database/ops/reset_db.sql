@@ -1913,6 +1913,9 @@ CREATE INDEX IF NOT EXISTS idx_image_content_hash ON image_assets(content_hash) 
 
 CREATE INDEX IF NOT EXISTS idx_ai_image ON ai_recognition(image_id, recognition_type);
 CREATE INDEX IF NOT EXISTS idx_ai_rspu ON ai_recognition(rspu_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_async_product_review
+ON async_task ((input_data->>'rspuId'), created_at DESC, task_id DESC)
+WHERE task_type IN ('entry_media','product_entry');
 CREATE INDEX IF NOT EXISTS idx_ai_recognition_task ON ai_recognition(task_id);
 
 CREATE INDEX IF NOT EXISTS idx_audit_record ON audit_log(table_name, record_id, created_at);

@@ -131,6 +131,9 @@ CREATE INDEX IF NOT EXISTS idx_image_content_hash ON image_assets(content_hash) 
 -- AI 识别索引
 CREATE INDEX IF NOT EXISTS idx_ai_image ON ai_recognition(image_id, recognition_type);
 CREATE INDEX IF NOT EXISTS idx_ai_rspu ON ai_recognition(rspu_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_async_product_review
+ON async_task ((input_data->>'rspuId'), created_at DESC, task_id DESC)
+WHERE task_type IN ('entry_media','product_entry');
 CREATE INDEX IF NOT EXISTS idx_ai_recognition_task ON ai_recognition(task_id);
 CREATE INDEX IF NOT EXISTS idx_ai_category_shadow_rspu ON ai_category_shadow_result(rspu_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_ai_category_shadow_category ON ai_category_shadow_result(extended_category, created_at);
