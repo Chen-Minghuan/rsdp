@@ -18,6 +18,10 @@ public class ProductListRequest {
     @Min(value = 1, message = "每页数量不能小于 1")
     @Max(value = 500, message = "每页数量不能超过 500")
     private Long size = 10L;
+    @jakarta.validation.constraints.Pattern(regexp="noImage|unrecognized|missing|pending|failed|running")
+    private String aiStatus;
+    @Size(max=64)
+    private String entryBatch;
     private String categoryCode;
     private String positioningLabel;
     private String sceneCode;

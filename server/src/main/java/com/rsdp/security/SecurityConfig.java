@@ -193,7 +193,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/v1/products/merge").hasAuthority(Permissions.PRODUCT_UPDATE)
                 .requestMatchers(HttpMethod.POST, "/api/v1/products/merge/preview").hasAuthority(Permissions.PRODUCT_UPDATE)
 
-                // 产品复核
+                .requestMatchers(HttpMethod.POST, "/api/v1/products/ai-review/**").hasAuthority(Permissions.PRODUCT_UPDATE)
 
                 // 产品更新/删除
                 .requestMatchers("/api/v1/products/batch-sale-price", "/api/v1/products/batch-sale-price/preview")

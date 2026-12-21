@@ -9,7 +9,13 @@ import java.util.UUID;
 /** 保存整份 Excel 修订，版本号与 Excel 预览版本分别校验。 */
 public record EntryTaskRequest(long revision, @Valid @NotNull ExcelAiMappingRequest settings,
                                Map<Integer, Specification> specifications, Map<Integer,Component> references,
-                               boolean recognize, boolean vectorize, Book book) {
+                               boolean recognize, boolean vectorize, Book book,
+                               @jakarta.validation.constraints.Pattern(regexp="manual|smart|suggest") String reviewMode) {
+    /** 旧草稿沿用人工复核。 */
+    public EntryTaskRequest(long revision, ExcelAiMappingRequest settings, Map<Integer,Specification> specifications,
+                            Map<Integer,Component> references, boolean recognize, boolean vectorize, Book book) {
+        this(revision,settings,specifications,references,recognize,vectorize,book,"manual");
+    }
     /** 保留独立工作簿的保存入口。 */
     public EntryTaskRequest(long revision, ExcelAiMappingRequest settings, Map<Integer,Specification> specifications,
                             Map<Integer,Component> references, boolean recognize, boolean vectorize) {

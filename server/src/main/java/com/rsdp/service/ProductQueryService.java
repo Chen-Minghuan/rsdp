@@ -391,6 +391,23 @@ public class ProductQueryService {
     private CatalogSearchQuery buildListWrapper(ProductListRequest request, String viewMode,
                                                CatalogSearchService.Match match) {
         CatalogSearchQuery wrapper = new CatalogSearchQuery(request.getFactoryCode());
+        if (StringUtils.hasText(request.getAiStatus())) {
+            if (!SecurityOperatorContext.hasAuthority("product:update")) throw new BusinessException("无权筛选识别状态");
+            if (!SecurityOperatorContext.isPlatformStaff()) {
+                var factories=userFactoryService.getFactoryCodesByUsername(SecurityOperatorContext.currentUsername());
+                if (!hasFactoryCatalogScope() || factories.isEmpty()) wrapper.apply("1 = 0");
+                else wrapper.eq("owner_type","FACTORY").eq("owner_verified",true).in("owner_factory_code",factories);
+            }
+            wrapper.apply(ProductAiReview.filter(request.getAiStatus()));
+        }
+        if (StringUtils.hasText(request.getEntryBatch())) {
+            if (!SecurityOperatorContext.hasAuthority("product:import") || SecurityOperatorContext.currentUserId()==null)
+                throw new BusinessException("无权筛选录入批次");
+            wrapper.exists("""
+                SELECT 1 FROM product_entry_draft d JOIN product_entry_task e ON e.task_id=d.task_id
+                WHERE d.target_id=rspu_master.rspu_id AND d.state='done' AND d.task_id={0} AND e.owner_id={1}
+                """,request.getEntryBatch(),SecurityOperatorContext.currentUserId());
+        }
 
         if (StringUtils.hasText(request.getCategoryCode())) {
             wrapper.eq("category_code", request.getCategoryCode());
@@ -1195,15 +1212,20 @@ public class ProductQueryService {
      */
     @Transactional
     public String updateProduct(String rspuId, ProductUpdateRequest request) {
-        return updateProduct(rspuId, request, false, false);
+        return updateProduct(rspuId, request, false, false, false);
+    }
+
+    // 调用者持有商品及主图锁。自动补齐不产生人工修订标记。
+    String applyRecognition(String id, ProductUpdateRequest request, boolean automatic) {
+        return updateProduct(id, request, true, false, automatic);
     }
 
     // 单品确认在外层事务持有商品锁，仅写入已验证的差异列。
     String updateSingleProduct(String rspuId, ProductUpdateRequest request, boolean clearWarranty) {
-        return updateProduct(rspuId, request, true, clearWarranty);
+        return updateProduct(rspuId, request, true, clearWarranty, false);
     }
 
-    private String updateProduct(String rspuId, ProductUpdateRequest request, boolean single, boolean clearWarranty) {
+    private String updateProduct(String rspuId, ProductUpdateRequest request, boolean single, boolean clearWarranty, boolean automatic) {
         RspuMaster rspu = rspuMapper.selectForUpdate(rspuId);
         if (rspu == null) {
             throw new ResourceNotFoundException("产品不存在: " + rspuId);
@@ -1326,7 +1348,7 @@ public class ProductQueryService {
         // manual_override_fields 活跃标记（JSON Pointer 键）；Excel/AI/重试不得覆盖这些字段
         String operator = SecurityOperatorContext.currentUsername();
         String overrideFields = rspu.getManualOverrideFields();
-        var edited = collectManuallyEditedPointers(request);
+        var edited = automatic ? new ArrayList<String>() : collectManuallyEditedPointers(request);
         if (clearWarranty) edited.add("/warrantyYears");
         for (String pointer : edited) {
             overrideFields = com.rsdp.util.ManualOverrideFields.markActive(
@@ -1340,7 +1362,7 @@ public class ProductQueryService {
             delta.setUpdatedAt(rspu.getUpdatedAt());
             delta.setManualOverrideFields(overrideFields);
             if (request.getColorPrimaryName()!=null) delta.setColorPrimaryName(rspu.getColorPrimaryName());
-            if (request.getPositioningLabel()!=null) delta.setPositioningLabel(rspu.getPositioningLabel());
+            if (request.getPositioningLabel()!=null || styleCodes!=null) delta.setPositioningLabel(rspu.getPositioningLabel());
             if (request.getProductLevel()!=null) delta.setProductLevel(rspu.getProductLevel());
             if (request.getProductTypeCode()!=null) delta.setProductTypeCode(rspu.getProductTypeCode());
             if (request.getSixDimTags()!=null) delta.setSixDimTags(rspu.getSixDimTags());

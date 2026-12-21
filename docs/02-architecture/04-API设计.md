@@ -2541,3 +2541,15 @@ scripts/test_product_entry.sh 默认使用临时 pgvector 和 WireMock。可设�
 字段采纳沿用 settings.previewEdits，只提交人工编辑。画册报价及组合引用不参与联合确认。未关联的画册候选不会进入工作簿清单。已关联候选在 PDF 独立预检、确认和放弃时受保护。工作簿预检及确认复核来源修订，冲突需刷新画册、核实并重新保存。成功时两边指向同一正式商品，确认结果和重放凭据以工作簿为准。
 
 联合页“错图 · 不入库”沿用 specifications[原行].pictures[内容哈希]，role 为 variant、targets 为空、primary 为 false，仅保留来源。画册选图默认用 scene 并绑定当前原行。原表同文件哈希、同工作表、同物理行在其他批次已成功或已拆款成功时，联合草稿标为 blocked。预检复核历史记录，逐款写入前再次加锁核对，已准备的旧清单也不能绕过。
+
+### 2026-12-21 阶段 06.5 商品主图识别与复核
+
+Excel 草稿新增可选 `reviewMode`。旧草稿按 `manual` 处理。`suggest` 和 `smart` 转人工的结果不预选。只有首次确认并勾选识别的智能模式任务会尝试自动采纳。补跑与重试继承原复核模式，均不触发自动写入。智能任务完成后最多等待 120 秒，前端依据 `autoPending` 轮询，超时转人工复核。主图建议可包含模型、置信度、推测维度、可补空的主色和面料、场景字典码。旧任务没有这些字段时仍可核对原有建议。
+
+| 接口 | 参数和行为 |
+|---|---|
+| GET `/api/v1/products` 和 `/status-counts` 子路径 | `aiStatus` 可选 noImage、unrecognized、missing、pending、failed、running，表示缺少主图、有主图未识别、六维不完整、有建议待核、失败步骤、在途。沿用原目录和所有权规则，需商品更新权限。`entryBatch` 限本人有导入权限的已入库批次，仍按销售页签分页 |
+| POST `/api/v1/products/ai-review/preview` | `ids` 为 1 至 500 个 RSPU 主键。仅返回可维护商品当前主图、任务版本与建议。`taskId` 为最新任务，`suggestionTaskId` 为同商品、同主图版本和同品类的最近有效建议任务。`historical` 表示建议来自更早的任务，须显式选择。`retryable` 表示有可重试步骤。Excel 图片任务复用这些字段。字段 `saved` 表示 A–F 完整，`canAdopt` 表示可确认，`automatic` 表示智能采纳成功 |
+| POST `/api/v1/products/ai-review/execute` | `action` 为 adopt、missing、retry 或单款 recognize。`items` 为预览的 rspuId、taskId、imageId、revision，最多 500 款，不可重复。adopt 的 taskId 取 suggestionTaskId，其余动作取最新 taskId，首次补识别允许为空。adopt 可用 `extras` 明确同意一并补齐主色、面料和场景。返回 processed 和 skipped，逐项列出未处理的 rspuId 和 reason |
+
+两个 POST 同时要求 product:read、product:update，执行时重新判断归属、最新任务、主图版本和在途状态。客户端不上传标签值。商品与主图加锁，逐款独立事务，沿用主档字典校验、人工修订保护和审计。已存在部分标签时由人工编辑补齐。识别、向量可调用外部服务，预览和采纳不会调用模型。识别失败不影响已入库商品。

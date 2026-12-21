@@ -682,7 +682,7 @@ public class ProductService {
      */
     @Transactional
     public Map<String, Object> reRecognize(String rspuId) {
-        RspuMaster rspu = rspuMapper.selectById(rspuId);
+        RspuMaster rspu = rspuMapper.selectForUpdate(rspuId);
         if (rspu == null) {
             throw new BusinessException("产品不存在: " + rspuId);
         }
@@ -698,9 +698,9 @@ public class ProductService {
             throw new BusinessException("产品没有主图，无法重新识别");
         }
 
-        // 已有在途识别任务时拒绝重复触发（input_data 为 JSON，量小，内存匹配 rspuId）
+        // 录入建议与历史重新识别共用在途限制。
         List<AsyncTask> inflightTasks = asyncTaskMapper.selectList(new QueryWrapper<AsyncTask>()
-            .eq("task_type", "product_entry")
+            .in("task_type", "product_entry", "entry_media")
             .in("status", "pending", "processing"));
         boolean hasInflightTask = inflightTasks != null && inflightTasks.stream()
             .anyMatch(task -> rspuId.equals(extractInputRspuId(task.getInputData())));

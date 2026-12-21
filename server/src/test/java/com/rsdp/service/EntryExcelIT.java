@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @EnabledIfSystemProperty(named="entry.isolated", matches="true")
 @SpringBootTest(properties={
-    "spring.data.redis.enabled=false","spring.profiles.active=entry-test","spring.datasource.url=jdbc:postgresql://127.0.0.1:55489/entry_test",
+    "rsdp.ai.auto-adopt-scopes=approved-model/DT,approved-model/DT/color","spring.data.redis.enabled=false","spring.profiles.active=entry-test","spring.datasource.url=jdbc:postgresql://127.0.0.1:55489/entry_test",
     "spring.datasource.username=rsdp","spring.datasource.password=rsdp","spring.flyway.enabled=false",
     "rsdp.order.invite-secret=isolated-entry-test-only-never-for-production","rsdp.ai.model=disabled","rsdp.ai.embedding-model=disabled","rsdp.ai.embedding-base-url=http://127.0.0.1:1","rsdp.ai.base-url=http://127.0.0.1:1","spring.ai.dashscope.api-key=test",
     "storage.type=local","storage.local-path=target/isolated-entry",
@@ -42,6 +42,7 @@ class EntryExcelIT {
 
     @Autowired com.rsdp.mapper.ImageAssetsMapper imageAssets;
     @Autowired ProductEntryService service;
+    @Autowired ProductAiService productAi;
     @Autowired JdbcTemplate db;
 
     @Test
@@ -345,7 +346,23 @@ class EntryExcelIT {
         imageEntry(true,true);
     }
 
+    @Test void smartAdoptionChecksConfidenceOwnerAndManualFields() throws Exception {
+        imageEntry(true,false,true);
+    }
+
     private void imageEntry(boolean process,boolean existingStyle) throws Exception {
+        imageEntry(process,existingStyle,false);
+    }
+
+    @Test void catalogFirstRecognitionReturnsToExcelWithoutPreselecting() throws Exception {
+        imageEntry(true,false,false,true);
+    }
+
+    private void imageEntry(boolean process,boolean existingStyle,boolean smart) throws Exception {
+        imageEntry(process,existingStyle,smart,false);
+    }
+
+    private void imageEntry(boolean process,boolean existingStyle,boolean smart,boolean deferred) throws Exception {
         login();
         try(var book=new XSSFWorkbook()) {
             var sheet=book.createSheet("单品");
@@ -392,7 +409,8 @@ class EntryExcelIT {
                     new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(Map.of(
                         "choices",List.of(Map.of("message",Map.of("role","assistant","content",labels))))))));
             }
-            var saved=service.save(new EntryTaskRequest(0,r,process?Map.of():Map.of(2,spec),null,true,true));
+            String mode=smart?"smart":(existingStyle || deferred)?"suggest":"manual";
+            var saved=service.save(new EntryTaskRequest(0,r,process?Map.of():Map.of(2,spec),null,!deferred,!deferred,null,mode));
             var draft=saved.drafts().getFirst().id();
             var summary=service.preview(id,new EntryTaskRequest.Selection(saved.revision(),List.of(draft)));
             var confirm=new EntryTaskRequest.Confirm(summary.token(),UUID.randomUUID());
@@ -403,6 +421,21 @@ class EntryExcelIT {
             String target=result.drafts().getFirst().target();
             if (process) {
                 service.confirm(id,confirm);
+                if (deferred) {
+                    assertTrue(service.analysis(id).isEmpty());
+                    var rowPreview=productAi.preview(List.of(target)).getFirst();
+                    assertNull(rowPreview.get("taskId"));
+                    var item=new ProductAiService.Selection(target,null,(String)rowPreview.get("imageId"),(Long)rowPreview.get("revision"));
+                    var submitted=productAi.execute(new ProductAiService.Command(ProductAiService.Action.missing,List.of(item),false));
+                    assertEquals(1,submitted.processed(),submitted.toString());
+                    var first=awaitMedia(id);
+                    assertEquals(draft,first.get("draft"));
+                    assertEquals("suggest",first.get("mode"));
+                    assertEquals(true,first.get("visionReady"));
+                    assertEquals(draft.toString(),db.queryForObject("SELECT input_data->>'entryDraft' FROM async_task WHERE task_id=?",
+                        String.class,first.get("taskId")));
+                    return;
+                }
                 var job=awaitMedia(id);
                 assertEquals("partial_success",job.get("status"),job.toString());
                 assertEquals(true,job.get("visionReady"));
@@ -429,6 +462,7 @@ class EntryExcelIT {
                 var done=awaitMedia(id);
                 assertEquals("done",done.get("status"),done.toString());
                 models.verify(embeddingCalls+(existingStyle?0:1),postRequestedFor(urlEqualTo("/embed")));
+                assertEquals(mode,done.get("mode"));
                 assertEquals(true,done.get("vectorReady"));
                 assertEquals(true,done.get("visionReady"));
                 assertEquals(1,db.queryForObject("SELECT count(*) FROM product_image_embedding WHERE image_id=?",Integer.class,image));
@@ -449,6 +483,7 @@ class EntryExcelIT {
                 assertEquals(false,service.analysis(id).getFirst().get("vectorReady"));
                 assertEquals(1,service.fillMissing(id,fill).processed());
                 var filled=awaitMedia(id);
+                assertEquals(mode,filled.get("mode"));
                 assertEquals(true,filled.get("visionReady"));
                 assertEquals(true,filled.get("vectorReady"));
                 models.verify(calls,postRequestedFor(urlEqualTo("/chat/completions")));
@@ -490,9 +525,86 @@ class EntryExcelIT {
                 }
                 assertEquals(!existingStyle,service.analysis(id).getFirst().get("fillStyle"));
                 var other=java.util.UUID.randomUUID();
-                var approved=service.adoptAnalysis(id,List.of(choice.getFirst(),new ProductEntryService.Adoption(other,"outside")));
-                assertEquals(1,approved.processed());
-                assertEquals(List.of(other),approved.skipped());
+                var preview=productAi.preview(List.of(target)).getFirst();
+                assertEquals(true,preview.get("canAdopt"));
+                assertEquals(false,preview.get("reliable"));
+                var list=new com.rsdp.dto.request.ProductListRequest();
+                list.setEntryBatch(id);
+                list.setViewMode("full");
+                for (String state:List.of("pending","missing","unrecognized","running","failed")) {
+                    list.setAiStatus(state);
+                    assertEquals(List.of("pending","missing").contains(state)?1L:0L,products.listProducts(list).getTotal(),state);
+                }
+                db.update("UPDATE image_assets SET is_primary=false WHERE image_id=?",image);
+                list.setAiStatus("unrecognized");
+                assertEquals(0L,products.listProducts(list).getTotal());
+                list.setAiStatus("noImage");
+                assertEquals(1L,products.listProducts(list).getTotal());
+                db.update("UPDATE image_assets SET is_primary=true WHERE image_id=?",image);
+                var selection=new ProductAiService.Selection(target,(String)preview.get("taskId"),image,(Long)preview.get("revision"));
+                assertEquals(0,productAi.execute(new ProductAiService.Command(ProductAiService.Action.missing,List.of(selection),false)).processed());
+                var stale=new ProductAiService.Selection(target,selection.taskId(),image,selection.revision()+1);
+                assertEquals(0,productAi.execute(new ProductAiService.Command(ProductAiService.Action.adopt,List.of(stale),false)).processed());
+                if (smart) {
+                    db.update("UPDATE rspu_master SET color_primary_name=null, color_primary_hsv=null WHERE rspu_id=?",target);
+                    db.update("""
+                        UPDATE async_task SET input_data=input_data || jsonb_build_object('reviewMode','smart'),
+                        result_data=result_data || jsonb_build_object('model','approved-model','confidence','high','typeConfidence','high',
+                        'ambiguous',false,'color','米白') WHERE task_id=?
+                        """,selection.taskId());
+                    var ready=new EntryMediaProcessor.SmartReview(selection.taskId(),target,"entry","entry");
+                    productAi.onSmartReview(ready);
+                    assertEquals(false,productAi.preview(List.of(target)).getFirst().get("saved"),"含推测维度不得自动采纳");
+                    db.update("UPDATE async_task SET result_data=jsonb_set(result_data,'{sixDimCertainty,D}',to_jsonb('clear'::text)) WHERE task_id=?",selection.taskId());
+                    db.update("""
+                        UPDATE async_task SET completed_at=now()-interval '10 minutes',
+                          result_data=result_data || jsonb_build_object('autoNote',?::text) WHERE task_id=?
+                        """,ProductAiReview.AUTO_WAIT,selection.taskId());
+                    var expired=service.analysis(id).getFirst();
+                    assertEquals(false,expired.get("autoPending"));
+                    assertEquals(true,expired.get("canAdopt"));
+                    assertTrue(expired.get("autoNote").toString().contains("超时"));
+                    productAi.onSmartReview(ready);
+                    assertEquals(false,productAi.preview(List.of(target)).getFirst().get("saved"));
+                    db.update("UPDATE async_task SET completed_at=now() WHERE task_id=?",selection.taskId());
+                    productAi.onSmartReview(new EntryMediaProcessor.SmartReview(selection.taskId(),target,"entry","not-owner"));
+                    assertEquals(false,productAi.preview(List.of(target)).getFirst().get("saved"));
+                    productAi.onSmartReview(ready);
+                    var applied=productAi.preview(List.of(target)).getFirst();
+                    assertEquals(true,applied.get("automatic"),applied.toString());
+                    assertEquals("米白",db.queryForObject("SELECT color_primary_name FROM rspu_master WHERE rspu_id=?",String.class,target));
+                    assertEquals(false,db.queryForObject("SELECT coalesce(manual_override_fields->'/sixDimTags'->>'active','false')='true' FROM rspu_master WHERE rspu_id=?",Boolean.class,target));
+                } else if (existingStyle) {
+                    // 新一轮视觉任务失败且未携带草稿，旧建议仍可手动采纳，不能重复收费。
+                    String failed=UUID.randomUUID().toString();
+                    db.update("""
+                        INSERT INTO async_task(task_id,task_type,status,input_data,created_at)
+                        SELECT ?,'entry_media','failed',(input_data-'entryDraft') || '{"recognize":true,"vectorize":false}'::jsonb,
+                          created_at+interval '1 second' FROM async_task WHERE task_id=?
+                        """,failed,selection.taskId());
+                    var history=service.analysis(id).getFirst();
+                    assertEquals(failed,history.get("taskId"));
+                    assertEquals(draft,history.get("draft"));
+                    assertEquals(selection.taskId(),history.get("suggestionTaskId"));
+                    assertEquals(true,history.get("historical"));
+                    assertEquals(false,history.get("retryable"));
+                    list.setAiStatus("unrecognized");
+                    assertEquals(0L,products.listProducts(list).getTotal());
+                    var last=new ProductAiService.Selection(target,failed,image,selection.revision());
+                    for (var action:List.of(ProductAiService.Action.retry,ProductAiService.Action.missing,ProductAiService.Action.adopt))
+                        assertEquals(0,productAi.execute(new ProductAiService.Command(action,List.of(last),false)).processed());
+                    var apply=new ProductAiService.Command(ProductAiService.Action.adopt,List.of(selection),false);
+                    var outcome=productAi.execute(apply);
+                    assertEquals(1,outcome.processed(),outcome.toString());
+                    assertEquals(0,productAi.execute(apply).processed());
+                    assertEquals(true,productAi.preview(List.of(target)).getFirst().get("saved"));
+                    list.setAiStatus("pending");
+                    assertEquals(0L,products.listProducts(list).getTotal());
+                } else {
+                    var approved=service.adoptAnalysis(id,List.of(choice.getFirst(),new ProductEntryService.Adoption(other,"outside")));
+                    assertEquals(1,approved.processed());
+                    assertEquals(List.of(other),approved.skipped());
+                }
                 if (existingStyle) {
                     assertEquals("MC",db.queryForObject("SELECT positioning_label FROM rspu_master WHERE rspu_id=?",String.class,target));
                     assertEquals(0,db.queryForObject("SELECT count(*) FROM rspu_style WHERE rspu_id=?",Integer.class,target));
@@ -501,6 +613,25 @@ class EntryExcelIT {
                 assertEquals("DT-圆桌",db.queryForObject("SELECT six_dim_tags#>>'{A,0}' FROM rspu_master WHERE rspu_id=?",String.class,target));
                 assertEquals(0,service.adoptAnalysis(id,choice).processed());
                 assertEquals(1,service.get(id).drafts().getFirst().attempts());
+                if (existingStyle) {
+                    // 模拟只有老版任务的 Excel 商品。任务不带草稿 ID 或布尔步骤标志。
+                    db.update("DELETE FROM product_image_embedding WHERE image_id=?",image);
+                    db.update("""
+                        UPDATE async_task SET task_type='product_entry',status='partial_success',created_at=created_at-interval '1 day',
+                          input_data=jsonb_build_object('rspuId',?::text,'imageId',?::text)
+                        WHERE input_data->>'rspuId'=? AND task_type='entry_media'
+                        """,target,image,target);
+                    var old=productAi.preview(List.of(target)).getFirst();
+                    var prior=new ProductAiService.Selection(target,(String)old.get("taskId"),image,selection.revision());
+                    var retry=productAi.execute(new ProductAiService.Command(ProductAiService.Action.retry,List.of(prior),false));
+                    assertEquals(1,retry.processed(),retry.toString());
+                    var recovered=awaitMedia(id);
+                    assertEquals(draft,recovered.get("draft"));
+                    assertEquals("suggest",recovered.get("mode"));
+                    assertEquals(false,recovered.get("recognize"));
+                    assertEquals(true,recovered.get("vectorReady"));
+                    models.verify(calls,postRequestedFor(urlEqualTo("/chat/completions")));
+                }
                 return;
             }
             assertTrue(service.analysis(id).isEmpty());
@@ -712,7 +843,7 @@ class EntryExcelIT {
         db.update("INSERT INTO sys_user(user_id,username,password_hash) VALUES('entry','entry','disabled') ON CONFLICT DO NOTHING");
         db.update("INSERT INTO sys_user_role(user_id,role_id) VALUES('entry',1) ON CONFLICT DO NOTHING");
         db.update("INSERT INTO factory_master(factory_code,factory_name,factory_level) VALUES('T001','录入回归工厂','A') ON CONFLICT DO NOTHING");
-        var auth = List.of(new SimpleGrantedAuthority("ROLE_ADMIN"),new SimpleGrantedAuthority("product:import"));
+        var auth = List.of(new SimpleGrantedAuthority("ROLE_ADMIN"),new SimpleGrantedAuthority("product:import"),new SimpleGrantedAuthority("product:update"));
         var user = new SecurityUser("entry","entry","disabled",auth);
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(user,null,auth));
     }

@@ -9,8 +9,6 @@ import com.rsdp.mapper.AsyncTaskMapper;
 import com.rsdp.mapper.ImageAssetsMapper;
 import com.rsdp.security.SecurityOperatorContext;
 import com.rsdp.util.IdGenerator;
-import com.rsdp.service.vector.ProductVectorProfile;
-import com.rsdp.service.vector.ProductVectorStore;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -31,7 +29,8 @@ class EntryMedia {
     private final EntryMediaProcessor processor;
     private final JdbcTemplate db;
     private final ObjectMapper json;
-    private final ProductVectorStore vectors;
+    private final ProductEntryLedger ledger;
+    private final ProductAiReview reviews;
 
     private ImageAssets current(String target) {
         return images.selectOne(new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<ImageAssets>()
@@ -57,7 +56,7 @@ class EntryMedia {
                 """,cover.getImageId(),target);
         }
         if (form.recognize() || form.vectorize()) {
-            enqueue(draft,target,cover,form.recognize(),form.vectorize(),"initial",null,SecurityOperatorContext.currentUsername());
+            enqueue(draft,target,cover,form.recognize(),form.vectorize(),"initial",null,SecurityOperatorContext.currentUsername(),form.reviewMode());
         }
         return true;
     }
@@ -66,38 +65,43 @@ class EntryMedia {
     boolean missing(UUID draft,String target,boolean recognize,boolean vectorize,String operator) {
         var cover=current(target);
         if (cover==null) return false;
-        String image=cover.getImageId();
-        long revision=cover.getContentRevision();
-        if (Boolean.TRUE.equals(db.queryForObject("""
-            SELECT EXISTS (SELECT FROM async_task WHERE task_type IN ('entry_media','product_entry')
-              AND status IN ('pending','processing') AND input_data->>'rspuId'=?)
-            """,Boolean.class,target))) return false;
-        var last=db.queryForList("""
-            SELECT task_id FROM async_task WHERE task_type='entry_media' AND input_data->>'entryDraft'=?
-              AND input_data->>'rspuId'=? AND input_data->>'imageId'=? AND input_data->>'revision'=?
-              AND result_data->>'visionReady'='true' ORDER BY created_at DESC, task_id DESC LIMIT 1
-            """,String.class,draft.toString(),target,image,Long.toString(revision));
-        boolean done=!last.isEmpty() || (Boolean.TRUE.equals(cover.getAiProcessed()) && Boolean.TRUE.equals(db.queryForObject("""
-            SELECT EXISTS (SELECT FROM ai_recognition a JOIN async_task t ON a.task_id=t.task_id
-                WHERE a.rspu_id=? AND a.image_id=? AND a.status='success' AND t.task_type='product_entry'
-                  AND (t.result_data->>'imageRevision'=? OR t.result_data->>'imageRevision' IS NULL))
-            """,Boolean.class,target,image,Long.toString(revision))));
-        var existing=vectors.findExisting(List.of(image)).get(image);
-        boolean encoded=existing!=null && existing.sourceRevision()==revision && ProductVectorProfile.CURRENT.equals(existing.profileId());
-        if ((!recognize || done) && (!vectorize || encoded)) return false;
-        enqueue(draft,target,cover,recognize && !done,vectorize && !encoded,
-            UUID.randomUUID().toString(),last.isEmpty()?null:last.getFirst(),operator);
+        var row=reviews.one(target);
+        if (Boolean.TRUE.equals(row.get("running"))) return false;
+        boolean vision=recognize && !Boolean.TRUE.equals(row.get("visionReady")) && !Boolean.TRUE.equals(row.get("legacy"));
+        boolean vector=vectorize && !Boolean.TRUE.equals(row.get("vectorReady"));
+        if (!vision && !vector) return false;
+        enqueue(draft,target,cover,vision,vector,UUID.randomUUID().toString(),
+            vision?null:(String)row.get("suggestionTaskId"),operator,(String)row.get("mode"));
         return true;
     }
 
+    private String originalMode(UUID draft) {
+        var cipher=db.queryForObject("""
+            SELECT t.settings_cipher FROM product_entry_task t JOIN product_entry_draft d USING(task_id) WHERE d.draft_id=?
+            """,String.class,draft);
+        try {
+            return ledger.open(cipher,EntryTaskRequest.class).reviewMode();
+        } catch (RuntimeException ex) {
+            // 旧版设置无法读取时禁止预选。
+            return "suggest";
+        }
+    }
+
     private void enqueue(UUID draft,String target,ImageAssets cover,boolean recognize,boolean vectorize,
-                         String attempt,String previous,String operator) {
-        String channel=db.queryForObject("""
+                         String attempt,String previous,String operator,String mode) {
+        String channel=draft==null?"catalog":db.queryForObject("""
             SELECT t.source_kind FROM product_entry_task t JOIN product_entry_draft d USING(task_id) WHERE d.draft_id=?
             """,String.class,draft);
-        var input=json.createObjectNode().put("source","pdf".equals(channel)?"pdf_entry":"single".equals(channel)?"single_entry":"excel_import").put("entryDraft",draft.toString())
+        var input=json.createObjectNode().put("source",draft==null?"catalog":"pdf".equals(channel)?"pdf_entry":"single".equals(channel)?"single_entry":"excel_import")
             .put("rspuId",target).put("imageId",cover.getImageId()).put("objectKey",cover.getStoragePath())
             .put("revision",cover.getContentRevision()).put("recognize",recognize).put("vectorize",vectorize);
+        if (draft!=null) input.put("entryDraft",draft.toString());
+        if (mode==null && "excel".equals(channel) && !"initial".equals(attempt)) mode=originalMode(draft);
+        input.put("reviewMode",mode==null?"manual":mode);
+        if ("initial".equals(attempt) && "smart".equals(mode) && SecurityOperatorContext.hasAuthority("product:update")
+                && SecurityOperatorContext.hasAuthority("product:import")) {
+            input.put("reviewOwner",SecurityOperatorContext.currentUserId());
+        }
         if (previous!=null) input.put("previousTask",previous);
         var task=new AsyncTask();
         task.setTaskType("entry_media");
@@ -121,111 +125,36 @@ class EntryMedia {
         });
     }
 
+    // 仅在持有商品及封面锁、核对最新任务后调用。产品库不伪造工作簿来源。
+    void queueCatalog(String target,Map<String,Object> row,boolean recognize,boolean vectorize) {
+        var cover=current(target);
+        if (cover==null || !cover.getImageId().equals(row.get("imageId"))
+                || !java.util.Objects.equals(cover.getContentRevision(),row.get("revision")))
+            throw new BusinessException("主图已改变，请重新核对商品");
+        enqueue((UUID)row.get("draft"),target,cover,recognize,vectorize,UUID.randomUUID().toString(),
+            recognize?null:(String)row.get("suggestionTaskId"),SecurityOperatorContext.currentUsername(),(String)row.get("mode"));
+    }
+
+    void retry(String target,Map<String,Object> row) {
+        if (!Boolean.TRUE.equals(row.get("retryable"))) throw new BusinessException("没有可重试的失败步骤");
+        queueCatalog(target,row,Boolean.TRUE.equals(row.get("retryVision")),Boolean.TRUE.equals(row.get("retryVector")));
+    }
+
     List<Map<String,Object>> jobs(String batch) {
-        return jobs(batch,null);
+        return reviews.batch(batch);
     }
 
-    private List<Map<String,Object>> jobs(String batch, UUID draft) {
-        var rows=db.queryForList("""
-            SELECT DISTINCT ON (d.draft_id) d.draft_id AS draft, d.target_id AS "rspuId", p.product_name AS name,
-              p.rspu_code AS code, t.result_data::text AS prediction,
-              (i.image_id IS NOT NULL AND p.category_code=t.result_data->>'categoryCode'
-                AND i.content_revision::text=t.result_data->>'imageRevision') AS current_image,
-              (nullif(trim(p.product_type_code),'') IS NULL AND coalesce(p.six_dim_tags,'{}'::jsonb)='{}'::jsonb) AS unmarked,
-              (coalesce(trim(p.positioning_label),'') IN ('','待识别','TBD')
-                AND NOT EXISTS (SELECT FROM rspu_style s WHERE s.rspu_id=p.rspu_id)) AS missing_style,
-              p.manual_override_fields::text AS overrides, i.ai_processed AS processed,
-              t.task_id AS "taskId", t.input_data->>'imageId' AS "imageId", t.status, t.progress,
-              t.error_message AS "errorMessage",
-              EXISTS (SELECT FROM product_image_embedding v WHERE v.image_id=i.image_id
-                AND v.source_revision=i.content_revision AND v.profile_id=?) AS "vectorReady",
-              t.result_data->>'visionReady'='true' AS "visionReady",
-              t.input_data->>'recognize'='true' AS recognize,t.input_data->>'vectorize'='true' AS vectorize
-            FROM product_entry_draft d JOIN rspu_master p ON p.rspu_id=d.target_id AND p.deleted_at IS NULL
-            JOIN async_task t ON t.input_data->>'entryDraft'=d.draft_id::text AND t.input_data->>'rspuId'=d.target_id
-            LEFT JOIN image_assets i ON i.rspu_id=p.rspu_id AND i.image_id=t.input_data->>'imageId'
-              AND i.deleted_at IS NULL AND i.is_primary AND i.content_revision::text=t.input_data->>'revision'
-            WHERE d.task_id=? AND d.state='done' AND t.task_type='entry_media'
-              AND (?::uuid IS NULL OR d.draft_id=?)
-            ORDER BY d.draft_id,t.created_at DESC,t.task_id DESC
-            """,ProductVectorProfile.CURRENT,batch,draft,draft);
-        for (var row:rows) {
-            boolean current=Boolean.TRUE.equals(row.remove("current_image"));
-            boolean unmarked=Boolean.TRUE.equals(row.remove("unmarked"));
-            // 标记过的字段即使已人工清空，也不能重新预选。
-            var protectedFields=com.rsdp.util.ManualOverrideFields.activePointers((String)row.remove("overrides"));
-            boolean protectedReview=protectedFields.stream().anyMatch(
-                field->List.of("/productTypeCode","/sixDimTags").contains(field));
-            boolean fillStyle=Boolean.TRUE.equals(row.remove("missing_style")) && !protectedFields.contains("/positioningLabel");
-            row.put("fillStyle",fillStyle);
-            boolean processed=Boolean.TRUE.equals(row.remove("processed"));
-            String data=(String)row.remove("prediction");
-            if (!Boolean.TRUE.equals(row.get("visionReady"))) {
-                if (processed && !Boolean.TRUE.equals(row.get("recognize"))) row.put("alreadyRecognized",true);
-                continue;
-            }
-            try {
-                var result=json.readTree(data);
-                var tags=com.rsdp.util.SixDimTags.read(result.path("sixDimSuggestions").toString());
-                row.put("tags",tags);
-                row.put("style",result.path("style").asText(""));
-                row.put("styleCode",result.path("suggestedStyle").asText(""));
-                row.put("typeCode",result.path("suggestedType").asText(""));
-                row.put("typeName",result.path("suggestedTypeName").asText(""));
-                // predict 已校验并按证据优先级选出主选。同一维度允许多个兼容标签，不混入备选。
-                var dimensions=List.of("A","B","C","D","E","F");
-                var levels=result.path("sixDimCertainty");
-                var inferred=dimensions.stream().filter(key->"inferred".equals(levels.path(key).asText())).toList();
-                row.put("inferredDimensions",inferred);
-                boolean complete=dimensions.stream().allMatch(key->!tags.getOrDefault(key,List.of()).isEmpty()
-                    && ("clear".equals(levels.path(key).asText()) || inferred.contains(key)));
-                if (!current) row.put("reviewReason","主图或品类已变化");
-                else if (!unmarked) row.put("reviewReason","已有标注");
-                else if (protectedReview) row.put("reviewReason","已人工修订");
-                else if (result.hasNonNull("sixDimWarning")) row.put("reviewReason","标签存在冲突");
-                else if (!complete || (fillStyle && row.get("styleCode").toString().isBlank()) || row.get("typeCode").toString().isBlank())
-                    row.put("reviewReason","缺少有效建议");
-                else if (List.of("done","partial_success").contains(row.get("status"))) row.put("canAdopt",true);
-            } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
-                row.put("reviewReason","建议数据异常");
-            }
-        }
-        return rows;
-    }
-
-    // 从服务端重新取最新建议，客户端不能注入标签，也不能提交旧封面或覆盖已有标注。
     com.rsdp.dto.request.ProductUpdateRequest suggestion(String batch,UUID draft,String taskId,String target) {
-        var rows=jobs(batch,draft);
-        if (rows.isEmpty()) throw new BusinessException("未找到识别建议");
-        var row=rows.getFirst();
-        if (!taskId.equals(row.get("taskId")) || !target.equals(row.get("rspuId"))
-                || !Boolean.TRUE.equals(row.get("canAdopt"))) throw new BusinessException("建议已变更或缺少有效信息，请核对");
-        var request=new com.rsdp.dto.request.ProductUpdateRequest();
-        if (Boolean.TRUE.equals(row.get("fillStyle"))) request.setStyleCodes(List.of(row.get("styleCode").toString()));
-        request.setProductTypeCode(row.get("typeCode").toString());
-        request.setSixDimTags(json.convertValue(row.get("tags"),new com.fasterxml.jackson.core.type.TypeReference<Map<String,List<String>>>() {}));
-        return request;
+        var row=reviews.one(target);
+        if (!draft.equals(row.get("draft")) || !batch.equals(row.get("batch")))
+            throw new BusinessException("任务来源已变更");
+        return reviews.change(row,taskId,false);
     }
 
     void retry(UUID draft,String target,String previous) {
-        var rows=db.queryForList("""
-            SELECT task_id FROM async_task WHERE task_type='entry_media' AND input_data->>'entryDraft'=?
-              AND input_data->>'rspuId'=? ORDER BY created_at DESC,task_id DESC LIMIT 1 FOR UPDATE
-            """,String.class,draft.toString(),target);
-        if (rows.isEmpty() || !rows.getFirst().equals(previous)) throw new BusinessException("任务已变化，请刷新");
-        var task=tasks.selectById(previous);
-        if (!List.of("failed","partial_success").contains(task.getStatus()))
-            throw new BusinessException("只能重试失败项");
-        var cover=current(target);
-        try {
-            var input=json.readTree(task.getInputData());
-            if (cover==null || !cover.getImageId().equals(input.path("imageId").asText())
-                    || cover.getContentRevision()!=input.path("revision").asLong())
-                throw new BusinessException("主图已改变，请重新核对商品");
-            enqueue(draft,target,cover,input.path("recognize").asBoolean(),input.path("vectorize").asBoolean(),
-                previous,previous,SecurityOperatorContext.currentUsername());
-        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
-            throw new BusinessException("无法读取原识别任务");
-        }
+        var latest=reviews.one(target);
+        if (!draft.equals(latest.get("draft")) || !previous.equals(latest.get("taskId")))
+            throw new BusinessException("任务已变化，请刷新");
+        retry(target,latest);
     }
 }

@@ -1,0 +1,251 @@
+package com.rsdp.service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rsdp.dto.request.ProductUpdateRequest;
+import com.rsdp.exception.BusinessException;
+import com.rsdp.service.vector.ProductVectorProfile;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+import java.util.*;
+
+/** 详情、清单、产品库和异步采纳复用同一份服务端判定。任务状态与可采纳建议独立，后续失败不遮蔽同版封面的有效建议。 */
+@Component
+@RequiredArgsConstructor
+class ProductAiReview {
+    private final JdbcTemplate db;
+    private final ObjectMapper json;
+
+    static final String COVER = """
+        LEFT JOIN LATERAL (
+          SELECT * FROM image_assets img WHERE img.rspu_id=p.rspu_id AND img.is_primary AND img.deleted_at IS NULL
+          ORDER BY img.image_id LIMIT 1
+        ) i ON true
+        LEFT JOIN LATERAL (
+          SELECT * FROM async_task a WHERE a.task_type IN ('entry_media','product_entry')
+            AND a.input_data->>'rspuId'=p.rspu_id
+          ORDER BY a.created_at DESC,a.task_id DESC LIMIT 1
+        ) t ON true
+        LEFT JOIN LATERAL (
+          SELECT a.task_id,a.input_data,a.result_data,a.completed_at
+          FROM async_task a WHERE a.task_type='entry_media' AND a.status IN ('done','partial_success')
+            AND a.input_data->>'rspuId'=p.rspu_id AND a.input_data->>'imageId'=i.image_id
+            AND a.input_data->>'revision'=i.content_revision::text
+            AND a.result_data->>'visionReady'='true'
+            AND a.result_data->>'categoryCode'=p.category_code
+            AND a.result_data->>'imageRevision'=i.content_revision::text
+          ORDER BY a.created_at DESC,a.task_id DESC LIMIT 1
+        ) advice ON true
+        """;
+    static final String READY = "advice.task_id IS NOT NULL";
+    static final String AUTO_WAIT = "正在核对自动采纳条件";
+    static final int AUTO_SECONDS = 120;
+    static final String RUNNING = """
+        EXISTS (SELECT FROM async_task a WHERE a.task_type IN ('entry_media','product_entry')
+            AND a.input_data->>'rspuId'=p.rspu_id AND a.status IN ('pending','processing'))
+        """;
+    static final String SAVED = """
+        NOT EXISTS (SELECT FROM unnest(ARRAY['A','B','C','D','E','F']) dim
+          WHERE coalesce(p.six_dim_tags->dim,'null'::jsonb) IN ('null'::jsonb,'[]'::jsonb,'""'::jsonb))
+        """;
+    static final String FAILED = """
+        (t.status IN ('failed','partial_success') AND i.image_id=t.input_data->>'imageId'
+         AND (t.task_type='product_entry' AND (t.result_data->>'imageRevision' IS NULL
+              OR t.result_data->>'imageRevision'=i.content_revision::text)
+              OR t.task_type='entry_media' AND i.content_revision::text=t.input_data->>'revision'))
+        """;
+    static final String LEGACY = """
+        (i.ai_processed IS TRUE AND EXISTS (SELECT FROM ai_recognition ar JOIN async_task prior ON prior.task_id=ar.task_id
+           WHERE ar.rspu_id=p.rspu_id AND ar.image_id=i.image_id AND ar.status='success'
+           AND prior.task_type='product_entry'
+           AND (prior.result_data->>'categoryCode' IS NULL OR prior.result_data->>'categoryCode'=p.category_code)
+           AND (prior.result_data->>'imageRevision' IS NULL
+             OR prior.result_data->>'imageRevision'=i.content_revision::text)))
+        """;
+
+    static String filter(String value) {
+        String clause=switch (value) {
+            case "missing" -> "NOT ("+SAVED+")";
+            case "running" -> RUNNING;
+            case "failed" -> FAILED+" AND NOT "+RUNNING;
+            case "pending" -> READY+" AND NOT "+RUNNING+
+                " AND NOT ("+SAVED+") AND coalesce(p.manual_override_fields->'/sixDimTags'->>'active','false') <> 'true'";
+            case "noImage" -> "i.image_id IS NULL";
+            case "unrecognized" -> "i.image_id IS NOT NULL AND NOT "+RUNNING+" AND advice.task_id IS NULL AND NOT "+LEGACY;
+            default -> throw new BusinessException("不支持的识别状态");
+        };
+        return "EXISTS (SELECT FROM rspu_master p "+COVER+" WHERE p.rspu_id=rspu_master.rspu_id AND "+clause+")";
+    }
+
+    List<Map<String,Object>> batch(String batch) {
+        return query("""
+            p.rspu_id IN (SELECT target_id FROM product_entry_draft WHERE task_id=? AND state='done')
+            AND d.task_id=? AND (t.task_type='entry_media' OR advice.task_id IS NOT NULL)
+            """,batch,batch);
+    }
+
+    Map<String,Object> one(String target) {
+        return catalog(List.of(target)).stream().findFirst().orElseThrow(()->new BusinessException("商品已变更"));
+    }
+
+    List<Map<String,Object>> catalog(List<String> targets) {
+        if (targets.isEmpty()) return List.of();
+        return query("p.rspu_id IN ("+String.join(",",Collections.nCopies(targets.size(),"?"))+")",targets.toArray());
+    }
+
+    private List<Map<String,Object>> query(String where,Object... values) {
+        var params=new ArrayList<Object>();
+        params.add(ProductVectorProfile.CURRENT);
+        Collections.addAll(params,values);
+        var rows=db.queryForList("""
+            SELECT d.draft_id AS draft,d.task_id AS batch,p.rspu_id AS "rspuId",p.product_name AS name,
+              p.rspu_code AS code,p.category_code AS category,advice.result_data::text AS prediction,
+              advice.task_id AS "suggestionTaskId",
+              (advice.completed_at > clock_timestamp() - make_interval(secs => %d)) AS within_window,
+              (%s) AS running,(%s) AS saved,(%s) AS failed,(%s) AS legacy,
+              (nullif(trim(p.product_type_code),'') IS NULL) AS empty_type,
+              (p.product_type_code=coalesce(advice.result_data->>'knownType',advice.result_data->>'suggestedType')) AS same_type,
+              (coalesce(p.six_dim_tags,'{}'::jsonb)='{}'::jsonb) AS empty_tags,
+              CASE WHEN t.task_type='entry_media' THEN t.error_message END AS "errorMessage",
+              (nullif(trim(p.color_primary_name),'') IS NULL AND p.color_primary_hsv IS NULL) AS empty_color,
+              (coalesce(p.fabric_tags,'[]'::jsonb)='[]'::jsonb) AS empty_fabric,
+              (coalesce(p.scene_tags,'[]'::jsonb)='[]'::jsonb AND NOT EXISTS
+                (SELECT FROM rspu_scene sc WHERE sc.rspu_id=p.rspu_id)) AS empty_scene,
+              (coalesce(trim(p.positioning_label),'') IN ('','待识别','TBD')
+                AND NOT EXISTS (SELECT FROM rspu_style s WHERE s.rspu_id=p.rspu_id)) AS missing_style,
+              p.manual_override_fields::text AS overrides,
+              ar.model_name AS stored_model,ar.confidence AS stored_confidence,
+              t.task_id AS "taskId",i.image_id AS "imageId",i.content_revision::bigint AS revision,t.status,t.progress,t.task_type AS "taskType",
+              coalesce(t.input_data->>'reviewMode',advice.input_data->>'reviewMode') AS mode,
+              EXISTS (SELECT FROM product_image_embedding v WHERE v.image_id=i.image_id
+                AND v.source_revision=i.content_revision AND v.profile_id=?) AS "vectorReady",
+              (%s) AS "visionReady",t.input_data->>'recognize'='true' AS recognize,
+              t.input_data->>'vectorize'='true' AS vectorize
+            FROM rspu_master p
+            %s
+            LEFT JOIN LATERAL (
+              SELECT prior.model_name,prior.confidence FROM ai_recognition prior
+              WHERE prior.rspu_id=p.rspu_id AND prior.image_id=i.image_id AND prior.status='success'
+                AND prior.task_id IN (advice.task_id,advice.input_data->>'previousTask')
+              ORDER BY prior.created_at DESC LIMIT 1
+            ) ar ON true
+            LEFT JOIN LATERAL (
+              SELECT candidate.draft_id,candidate.task_id,count(*) OVER () AS matches FROM product_entry_draft candidate
+              JOIN product_entry_task source ON source.task_id=candidate.task_id
+              WHERE candidate.target_id=p.rspu_id AND candidate.state='done'
+                AND (candidate.draft_id::text=t.input_data->>'entryDraft'
+                  OR (t.input_data->>'entryDraft' IS NULL AND source.source_kind='excel'
+                      AND coalesce(candidate.note,'') NOT LIKE '已复用本厂单品%%'
+                      AND EXISTS (SELECT FROM rspu_factory_mapping fm WHERE fm.rspu_id=p.rspu_id
+                        AND fm.factory_code=source.factory_code AND fm.status='active')))
+              LIMIT 1
+            ) d ON d.matches=1
+            WHERE p.deleted_at IS NULL AND %s
+            """.formatted(AUTO_SECONDS,RUNNING,SAVED,FAILED,LEGACY,READY,COVER,where),params.toArray());
+        for (var row:rows) {
+            boolean current=Boolean.TRUE.equals(row.get("visionReady"));
+            row.put("current",current);
+            boolean sameType=Boolean.TRUE.equals(row.remove("same_type"));
+            boolean emptyTags=Boolean.TRUE.equals(row.remove("empty_tags"));
+            boolean emptyType=Boolean.TRUE.equals(row.remove("empty_type"));
+            // 标记过的字段即使已人工清空，也不能重新预选。
+            var protectedFields=com.rsdp.util.ManualOverrideFields.activePointers((String)row.remove("overrides"));
+            boolean protectedReview=protectedFields.contains("/sixDimTags")
+                || (emptyType && protectedFields.contains("/productTypeCode"));
+            row.put("fillType",emptyType);
+            boolean fillStyle=Boolean.TRUE.equals(row.remove("missing_style")) && !protectedFields.contains("/positioningLabel");
+            row.put("fillStyle",fillStyle);
+            boolean withinWindow=Boolean.TRUE.equals(row.remove("within_window"));
+            boolean historical=current && !Objects.equals(row.get("suggestionTaskId"),row.get("taskId"));
+            row.put("historical",historical);
+            boolean oldTask="product_entry".equals(row.get("taskType"));
+            boolean retryVision=!current && !Boolean.TRUE.equals(row.get("legacy"))
+                && (oldTask ? "failed".equals(row.get("status")) : Boolean.TRUE.equals(row.get("recognize")));
+            // 老任务在识别提交后才可能部分成功。新任务即使向量已被并发补齐，也允许重新核验并收敛状态。
+            boolean retryVector=oldTask ? !Boolean.TRUE.equals(row.get("vectorReady"))
+                : Boolean.TRUE.equals(row.get("vectorize")) && (!Boolean.TRUE.equals(row.get("vectorReady")) || current);
+            boolean failed=Boolean.TRUE.equals(row.get("failed")) && !Boolean.TRUE.equals(row.get("running"));
+            row.put("retryVision",failed && retryVision);
+            row.put("retryVector",failed && retryVector);
+            row.put("retryable",failed && (retryVision || retryVector));
+            String data=(String)row.remove("prediction");
+            if (!current) {
+                if (Boolean.TRUE.equals(row.get("legacy"))) row.put("alreadyRecognized",true);
+                continue;
+            }
+            try {
+                var result=json.readTree(data);
+                var tags=com.rsdp.util.SixDimTags.read(result.path("sixDimSuggestions").toString());
+                row.put("tags",tags);
+                row.put("automatic",result.path("automatic").asBoolean());
+                String note=result.path("autoNote").asText("");
+                boolean waiting=AUTO_WAIT.equals(note);
+                boolean pending=waiting && withinWindow && !historical && "smart".equals(row.get("mode"));
+                row.put("autoPending",pending);
+                row.put("autoNote",waiting && !pending ? "智能采纳已超时，请人工复核" : note);
+                row.put("confidence",result.path("confidence").asText(""));
+                row.put("model",result.path("model").asText(""));
+                if (!result.hasNonNull("model")) {
+                    row.put("model",row.get("stored_model"));
+                    row.put("confidence",row.get("stored_confidence"));
+                }
+                if (Boolean.TRUE.equals(row.get("empty_color")) && !protectedFields.contains("/colorPrimaryName")
+                    && !protectedFields.contains("/colorPrimaryHsv") && result.hasNonNull("color"))
+                    row.put("color",result.path("color").asText());
+                for (String key:List.of("fabric","scene")) {
+                    if (Boolean.TRUE.equals(row.get("empty_"+key)) && !protectedFields.contains("/"+key+"Tags")
+                            && result.path(key).isArray() && !result.path(key).isEmpty())
+                        row.put(key,json.convertValue(result.path(key),List.class));
+                }
+                row.put("style",result.path("style").asText(""));
+                row.put("styleCode",result.path("suggestedStyle").asText(""));
+                row.put("typeCode",result.path("suggestedType").asText(""));
+                row.put("typeName",result.path("suggestedTypeName").asText(""));
+                // predict 已校验并按证据优先级选出主选。同一维度允许多个兼容标签，不混入备选。
+                var dimensions=List.of("A","B","C","D","E","F");
+                var levels=result.path("sixDimCertainty");
+                var inferred=dimensions.stream().filter(key->"inferred".equals(levels.path(key).asText())).toList();
+                row.put("inferredDimensions",inferred);
+                boolean complete=dimensions.stream().allMatch(key->!tags.getOrDefault(key,List.of()).isEmpty()
+                    && ("clear".equals(levels.path(key).asText()) || inferred.contains(key)));
+                if (Boolean.TRUE.equals(row.get("running"))) row.put("reviewReason","新任务处理中");
+                else if (!emptyTags) row.put("reviewReason",Boolean.TRUE.equals(row.get("saved"))?"已有标注":"六维部分已填，请人工补齐");
+                else if (protectedReview) row.put("reviewReason","已人工修订");
+                else if (!emptyType && !sameType) row.put("reviewReason","二级类型已变化");
+                else if (result.hasNonNull("sixDimWarning")) row.put("reviewReason","标签存在冲突");
+                else if (!complete || (fillStyle && row.get("styleCode").toString().isBlank()) || (emptyType && row.get("typeCode").toString().isBlank()))
+                    row.put("reviewReason","缺少有效建议");
+                else {
+                    row.put("canAdopt",true);
+                    row.put("reliable",!historical && withinWindow && inferred.isEmpty() && "high".equals(result.path("confidence").asText())
+                        && (!emptyType || "high".equals(result.path("typeConfidence").asText()))
+                        && result.has("ambiguous") && !result.path("ambiguous").asBoolean(true));
+                }
+            } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+                row.put("reviewReason","建议数据异常");
+            }
+        }
+        for (var row:rows) {
+            for (String internal:List.of("stored_model","stored_confidence","empty_color","empty_fabric","empty_scene"))
+                row.remove(internal);
+        }
+        return rows;
+    }
+
+
+    ProductUpdateRequest change(Map<String,Object> row,String taskId,boolean extras) {
+        if (taskId==null || !taskId.equals(row.get("suggestionTaskId")) || !Boolean.TRUE.equals(row.get("canAdopt")))
+            throw new BusinessException("建议已变化或缺少有效信息，请核对");
+        var request=new ProductUpdateRequest();
+        if (Boolean.TRUE.equals(row.get("fillStyle"))) request.setStyleCodes(List.of(row.get("styleCode").toString()));
+        if (Boolean.TRUE.equals(row.get("fillType"))) request.setProductTypeCode(row.get("typeCode").toString());
+        request.setSixDimTags(json.convertValue(row.get("tags"),new com.fasterxml.jackson.core.type.TypeReference<Map<String,List<String>>>() {}));
+        if (extras) {
+            request.setColorPrimaryName((String)row.get("color"));
+            if (row.get("fabric") instanceof List<?> codes) request.setFabricTags(codes.stream().map(Object::toString).toList());
+            if (row.get("scene") instanceof List<?> codes) request.setSceneTags(codes.stream().map(Object::toString).toList());
+        }
+        return request;
+    }
+}

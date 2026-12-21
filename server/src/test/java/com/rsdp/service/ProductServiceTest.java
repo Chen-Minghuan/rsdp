@@ -783,7 +783,7 @@ class ProductServiceTest {
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-1");
         rspu.setStatus("active");
-        when(rspuMapper.selectById("RSPU-1")).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate("RSPU-1")).thenReturn(rspu);
 
         ImageAssets primary = new ImageAssets();
         primary.setImageId("IMG-1");
@@ -817,7 +817,7 @@ class ProductServiceTest {
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-1");
         rspu.setStatus("processing");
-        when(rspuMapper.selectById("RSPU-1")).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate("RSPU-1")).thenReturn(rspu);
         when(imageAssetsMapper.selectOne(any())).thenReturn(null);
 
         assertThatThrownBy(() -> productService.reRecognize("RSPU-1"))
@@ -832,7 +832,7 @@ class ProductServiceTest {
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-1");
         rspu.setStatus("processing");
-        when(rspuMapper.selectById("RSPU-1")).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate("RSPU-1")).thenReturn(rspu);
 
         ImageAssets primary = new ImageAssets();
         primary.setImageId("IMG-1");
@@ -860,7 +860,7 @@ class ProductServiceTest {
         // 非本厂可信录入产品：维护权校验拒绝
         RspuMaster rspu = new RspuMaster();
         rspu.setRspuId("RSPU-1");
-        when(rspuMapper.selectById("RSPU-1")).thenReturn(rspu);
+        when(rspuMapper.selectForUpdate("RSPU-1")).thenReturn(rspu);
         doThrow(new BusinessException("只能维护本厂录入的产品: RSPU-1"))
             .when(dataScopeHelper).assertCanManageRspu(rspu);
 
@@ -872,7 +872,7 @@ class ProductServiceTest {
 
     @Test
     void reRecognize_shouldRejectWhenRspuNotFound() {
-        when(rspuMapper.selectById("RSPU-X")).thenReturn(null);
+        when(rspuMapper.selectForUpdate("RSPU-X")).thenReturn(null);
 
         assertThatThrownBy(() -> productService.reRecognize("RSPU-X"))
             .isInstanceOf(BusinessException.class)

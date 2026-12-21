@@ -40,6 +40,8 @@ public class EntryMediaProcessor {
     private final KnowledgeProductTypeService types;
     private final AiRecognitionPersistenceService persistence;
     private final JdbcTemplate db;
+    private final org.springframework.context.ApplicationEventPublisher events;
+    record SmartReview(String taskId,String target,String username,String owner) {}
     private final ObjectMapper json;
 
     @Value("${rsdp.ai.model}")
@@ -111,8 +113,12 @@ public class EntryMediaProcessor {
                 }
             }
             boolean any=result.path("visionReady").asBoolean() || result.path("vectorReady").asBoolean();
+            boolean smart=args.hasNonNull("reviewOwner") && "smart".equals(args.path("reviewMode").asText()) && errors.isEmpty()
+                && args.path("recognize").asBoolean() && result.path("visionReady").asBoolean();
+            if (smart) result.put("autoNote",ProductAiReview.AUTO_WAIT);
             finish(id,errors.isEmpty()?"done":any?"partial_success":"failed",result,
                 errors.isEmpty()?null:String.join("，",errors));
+            if (smart) events.publishEvent(new SmartReview(id,target,task.getCreatedBy(),args.path("reviewOwner").asText()));
         } catch (Exception ex) {
             log.warn("读取录入图片任务失败 task={}",id,ex);
             finish(id,"failed",json.createObjectNode(),"读取主图或任务失败");
@@ -122,8 +128,11 @@ public class EntryMediaProcessor {
     private ObjectNode previous(JsonNode args) throws java.io.IOException {
         if (args.hasNonNull("previousTask")) {
             AsyncTask last=tasks.selectById(args.path("previousTask").asText());
-            if (last!=null && last.getResultData()!=null && json.readTree(last.getResultData()) instanceof ObjectNode saved)
+            if (last!=null && last.getResultData()!=null && json.readTree(last.getResultData()) instanceof ObjectNode saved) {
+                if (ProductAiReview.AUTO_WAIT.equals(saved.path("autoNote").asText()))
+                    saved.put("autoNote","请人工复核");
                 return saved;
+            }
         }
         return json.createObjectNode();
     }
@@ -135,15 +144,21 @@ public class EntryMediaProcessor {
             """,status,result.toString(),error,id);
     }
 
+    private java.util.List<String> clean(java.util.List<String> labels) {
+        return labels==null?java.util.List.of():labels.stream().filter(StringUtils::hasText).limit(16).toList();
+    }
+
     private void suggest(String id,RspuMaster product,String image,long revision,byte[] bytes,ObjectNode result) {
         long start=System.nanoTime();
         var labels=analyze(id,product.getCategoryCode(),product.getProductTypeCode(),revision,bytes,result);
+        result.put("model",model);
         persistence.saveSuggestion(id,product.getRspuId(),image,revision,model,labels,
             (int)((System.nanoTime()-start)/1_000_000));
     }
 
     com.rsdp.dto.AiLabels analyze(String id,String category,String type,long revision,byte[] bytes,ObjectNode result) {
 
+        if (StringUtils.hasText(type)) result.put("knownType",type);
         if (!StringUtils.hasText(type)) {
             try {
                 var options=types.listActive().stream().filter(t -> category.equals(t.getSchemaCategoryCode())
@@ -153,6 +168,7 @@ public class EntryMediaProcessor {
                     if (prediction!=null && prediction.productType()!=null) {
                         type=types.validateCode(category,prediction.productType());
                         result.put("suggestedType",type);
+                        if (category.equals(prediction.categoryCode())) result.put("typeConfidence",prediction.confidence());
                         for (var option:options) {
                             if (option.getTypeCode().equals(type)) result.put("suggestedTypeName",option.getTypeName());
                         }
@@ -170,6 +186,13 @@ public class EntryMediaProcessor {
         var prediction=persistence.reviewSuggestions(scope,labels);
         result.put("categoryCode",category).put("style",labels.getStyle()).put("imageRevision",revision);
         result.put("suggestedStyle",dicts.resolveCodeByName("style",labels.getStyle()));
+        result.put("confidence",labels.getConfidence());
+        result.put("ambiguous",labels.getSixDimAlternatives()!=null && !labels.getSixDimAlternatives().isEmpty());
+        String color=labels.getColorPrimaryName();
+        if (StringUtils.hasText(color) && color.length()<=64 && !java.util.List.of("/","未知","无","不确定").contains(color.strip()))
+            result.put("color",color.strip());
+        result.set("fabric",json.valueToTree(dicts.resolveCodesByNames("fabric",clean(labels.getFabricTags()))));
+        result.set("scene",json.valueToTree(dicts.resolveCodesByNames("scene",clean(labels.getSceneTags()))));
         result.set("sixDimSuggestions",json.valueToTree(prediction.tags()));
         result.set("sixDimCertainty",json.valueToTree(prediction.certainty()));
         if (prediction.warning()!=null) result.put("sixDimWarning",prediction.warning());
