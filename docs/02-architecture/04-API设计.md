@@ -2550,3 +2550,23 @@ scripts/test_product_entry.sh 默认使用临时 pgvector 和 WireMock。可设�
 - 变体判重同时考虑原有规格和本次增改，按尺寸、颜色、材质、类型、结构、方向核对。停用且未删除的规格仍占用组合。单品完整快照中，warrantyYears 从有值改为 null 表示明确清除。旧商品局部更新接口仍忽略 null。
 - 公开列表与场景封面以有效绑定为准，仅无绑定时读取旧 variant_id。整款从回收站恢复时只恢复同期级联删除的图片，保留先前单独移除的图片状态。
 - 已有商品可仅勾选 vectorize。预检要求存在款式封面，返回空的 sizes 和 salePrices 并提示操作范围。确认只补缺失向量，不改商品、图片或报价。当前封面及模型版本已就绪或有在途任务时跳过重复调度。确认成功表示已处理补齐请求，异步任务仍需单独核对执行结果。
+
+### 阶段 05 · PDF 画册录入（并行试用）
+
+前缀 `/api/v1/products/pdf-entry`。仅限 ADMIN / EDITOR 且有 product:import 和 product:create。GET 同时遵守商品读取权限。校验本人、有效账号、权限水位、30 天有效期及供应数据权限。除 PNG 外均为标准 Result。旧 `/products/document-import` 仍按原逻辑自动建档，不要用于新画册草稿。
+
+| 方法及相对路径 | 请求与结果 |
+| --- | --- |
+| POST 根路径 | multipart 的 file，默认 100 MiB、100 页，签名及页数验证后返回 Task，不发起识别 |
+| GET 根路径 | 本人画册 task、name、pages、saved、done、total |
+| GET /{id} | Task 含 task、revision、book、drafts、running。book.pages 仅含处理过的页。drafts 含 id、item、state、note、target、attempts |
+| POST /{id}/pages/{page} | 查询参数 revision、correction（0/90/180/270）、retry（默认 false）。返回 1 起算的页、text、preview、thumbnail、images、sampled、hints、failure。成功响应含已记录的失败页均使 revision 加一。失败可逐页重试，重解析不重写已编辑候选 |
+| GET /{id}/images/{source} | 当前任务的 PNG，禁止缓存。不能用来读取 PDF 文件 |
+| POST /{id}/images/{source}/detect | 明确选择单图后定位。返回 model、width、height、subjects，含 box、label、category、occlusion、reason、confidence。空集合允许手工添加，失败可单独重试 |
+| POST /{id}/crop?revision=… | JSON 包含 page、source、version、box。box 的 x、y、width、height 均相对已定向图片，范围 0–1。左上向下取整，右下向上取整。返回 id、width、height、hash，不改变任务修订号。重新裁剪从原图发起 |
+| POST /{id}/save | revision、items 和 workspace。items 为全部未完成组，含正整数 key、model、verified、pages、form、excluded。form 沿用单品表单。取消填写原因，不能遗漏旧组。workspace 保存当前页、选框、跳过及已生成页、原图线索等。返回新版 Task |
+| POST /{id}/preview | revision、ids（明确勾选的未完成 UUID 数组）。返回 20 分钟有效的 token 及 lines，每款含 id、sizes、warnings、salePrices。缺图和缺价仅提示，未核实型号归属拒绝 |
+| POST /{id}/confirm | token、requestId 均为 UUID。同键同清单幂等，逐组复核价格和权限，返回累计 Task。断线先 GET，running 非空时按原凭据恢复，失败组修复后另行预检 |
+| POST /{id}/discard?revision=… | 关闭任务，不回滚已成功商品 |
+
+修订冲突返回业务码 409，过期或关闭返回 410。单图建议、手动上传、相似检索沿用单品接口。画册裁剪图只能在原画册内重裁与保存。模型建议不修改正式商品。

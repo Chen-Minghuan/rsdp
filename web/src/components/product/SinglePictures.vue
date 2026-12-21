@@ -10,7 +10,7 @@ import type { ProductSummary } from '@/types/product'
 import { uploadPictures, applyAdvice, movePicture, assetKey } from '@/utils/singleEntry'
 import ProductSubjectPicker from './ProductSubjectPicker.vue'
 
-const props = defineProps<{ baseline?: Picture[]; target?: string | null }>()
+const props = defineProps<{ bookImages?: string[]; baseline?: Picture[]; target?: string | null }>()
 const dragged = ref<number>()
 const undo = ref<Picture[][]>([])
 const hashes = new Map<string, string>()
@@ -285,6 +285,7 @@ function suggest(pic: Picture) {
             <n-button size="small" secondary @click="suggest(pic)">从图片填充</n-button>
             <n-button size="small" @click="search(pic)">查相似商品</n-button>
             <product-subject-picker
+              v-if="!bookImages?.includes(pic.id)"
               v-model="cropped"
               inline-crop
               :source="source"
@@ -292,7 +293,7 @@ function suggest(pic: Picture) {
               @crop="crop(pic, $event)"
             />
           </template>
-          <n-button v-else size="small" @click="prepare(pic)">裁剪 / 识别</n-button>
+          <n-button v-else size="small" @click="prepare(pic)">{{ bookImages?.includes(pic.id) ? '识别 / 相似' : '裁剪 / 识别' }}</n-button>
           <n-button text @click="choose(pic)">替换</n-button>
           <n-button text type="error" @click="remove(i)">移除</n-button>
         </n-space>

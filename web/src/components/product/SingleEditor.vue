@@ -21,7 +21,7 @@ import { single } from '@/api/singleEntry'
 import { useUserStore } from '@/stores/user'
 import { PERMISSIONS, ROLES } from '@/utils/constants'
 import { copyProduct, blank, differences, issues, protect } from '@/utils/singleEntry'
-import type { Option, Original, Summary, Task } from '@/types/singleEntry'
+import type { Form, Option, Original, Summary, Task } from '@/types/singleEntry'
 import SingleVariants from './SingleVariants.vue'
 import SinglePictures from './SinglePictures.vue'
 import SixDimFields from './SixDimFields.vue'
@@ -30,7 +30,13 @@ const router = useRouter(),
   route = useRoute(),
   user = useUserStore(),
   message = useMessage()
-const form = ref(blank())
+const props = defineProps<{ embedded?: Form; embeddedKey?: number; bookImages?: string[] }>()
+const emit = defineEmits<{ working: [value: boolean] }>()
+const local = ref(blank())
+const form = computed({
+  get: () => props.embedded ?? local.value,
+  set: (value) => { local.value = value }
+})
 const factories = ref<Option[]>([])
 const dict = ref<Record<string, Option[]>>({})
 const isFactory = user.hasRole(ROLES.FACTORY_ADMIN) && !user.hasAnyRole([ROLES.ADMIN, ROLES.EDITOR])
@@ -51,6 +57,7 @@ const error = ref('')
 const saved = ref('')
 const ready = ref(false)
 const busy = ref(false)
+watch(busy, (value) => emit('working', value), { flush: 'sync' })
 const submitted = ref(false)
 const reviewing = ref(false)
 const editing = computed(() => !!original.value?.target)
@@ -92,6 +99,7 @@ watch(
   { deep: true, flush: 'sync' }
 )
 function guard() {
+  if (props.embedded) return true
   if (submitted.value) return true
   if (busy.value && ready.value) return false
   return !dirty.value || unchanged.value || window.confirm('有未暂存的修改，仍要离开吗？')
@@ -99,13 +107,13 @@ function guard() {
 onBeforeRouteLeave(guard)
 onBeforeRouteUpdate(guard)
 useEventListener(window, 'beforeunload', (e) => {
-  if (dirty.value && !unchanged.value) {
+  if (!props.embedded && dirty.value && !unchanged.value) {
     e.preventDefault()
     e.returnValue = ''
   }
 })
 useEventListener(window, 'keydown', (e) => {
-  if (e.isComposing || busy.value) return
+  if (e.isComposing || busy.value || (props.embedded && !(e.altKey && e.code === 'KeyN'))) return
   if (
     (e.ctrlKey || e.metaKey) &&
     (e.key === 'Enter' || e.key.toLowerCase() === 's') &&
@@ -159,7 +167,7 @@ async function init() {
       : isFactory
         ? Promise.all((user.userInfo?.factoryCodes || []).map((code) => getFactory(code))).catch(() => [])
         : listFactories(),
-    single.list()
+    props.embedded ? [] : single.list()
   ])
   dict.value = Object.fromEntries(items)
   capabilities.value = Object.fromEntries(
@@ -168,6 +176,10 @@ async function init() {
   factories.value = isFactory
     ? (user.userInfo?.factoryCodes || []).map((value) => ({ value, label: value }))
     : list.map((f) => ({ value: f.factoryCode, label: f.factoryCode + ' · ' + f.factoryName }))
+  if (props.embedded) {
+    ready.value = true
+    return
+  }
   drafts.value = records
   if (route.query.task) {
     const t = await single.resume(String(route.query.task))
@@ -260,8 +272,8 @@ function categoryChanged() {
 </script>
 
 <template>
-  <main class="editor single-entry">
-    <header>
+  <main class="editor single-entry" :class="{ embedded }">
+    <header v-if="!embedded">
       <h2>{{ editing ? '编辑商品' : '单品录入' }}</h2>
       <n-space align="center">
         <n-button
@@ -325,7 +337,7 @@ function categoryChanged() {
       </div>
     </section>
     <n-spin :show="busy">
-      <div v-if="ready" :inert="busy" class="content">
+      <div v-if="ready" :key="embeddedKey" :inert="busy" class="content">
         <section id="basic">
           <strong>基本信息</strong>
           <div class="fields">
@@ -375,6 +387,7 @@ function categoryChanged() {
           </details>
         </section>
         <single-pictures
+          :book-images="bookImages"
           :baseline="original?.form?.pictures"
           :target="original?.target"
           v-model="form"
@@ -420,7 +433,7 @@ function categoryChanged() {
         </section>
       </div>
     </n-spin>
-    <footer v-if="ready">
+    <footer v-if="ready && !embedded">
       <div v-if="error" class="warning">{{ error }}</div>
       <div v-if="reviewing && problems.length" class="problems">
         <n-button v-for="(p, i) in problems" :key="i" text type="error" @click="locate(p.id)">{{ p.text }}</n-button>
@@ -445,6 +458,11 @@ function categoryChanged() {
   </main>
 </template>
 <style scoped>
+.editor.embedded { padding: 0; }
+.embedded .content { grid-template-columns: minmax(0,1fr); gap: 8px; }
+.embedded .fields { grid-template-columns: repeat(auto-fit,minmax(135px,1fr)); }
+.embedded section { padding: 12px; }
+
 /* 让操作区随外层管理端滚动，不在自适应高度的内层布局里失去吸附。 */
 :global(.n-layout:has(> .n-layout-scroll-container > main.editor.single-entry)),
 :global(.n-layout-scroll-container:has(> main.editor.single-entry)) {

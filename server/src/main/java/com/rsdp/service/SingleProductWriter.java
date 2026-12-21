@@ -440,7 +440,7 @@ class SingleProductWriter {
         return id;
     }
 
-    private String variant(String id,String level,Variant v,Variant old,UUID draft) {
+    private String variant(String id,String level,Variant v,Variant old,UUID draft,PdfOrigin pdf) {
         var size=resized(v,old)?dimensions(v):null;
         var body=size==null?null:size.products().getFirst();
         String label=body==null?null:body.sizeText();
@@ -473,11 +473,13 @@ class SingleProductWriter {
             if (changed(v.sizeCode(),old.sizeCode())) changes.put("size_code",v.sizeCode());
             if (size!=null && !auxiliaryOnly(v,size)) { changes.put("size_text",label); changes.put("dimensions",dim); }
         }
-        if (size!=null || changes.containsKey("structure_label") || changes.containsKey("direction_label")
+        if (pdf!=null || size!=null || changes.containsKey("structure_label") || changes.containsKey("direction_label")
                 || changed(v.source(),old.source()) || changed(v.parameters(),old.parameters())) {
             var evidence=json.createObjectNode().put("draft",draft.toString()).put("source",v.source()).put("raw",v.size())
                 .put("unit",v.unit()).put("parameters",v.parameters()).put("operator",currentUserId())
                 .put("structure",v.structure()).put("direction",v.direction());
+            if (pdf!=null) evidence.put("pdfHash",pdf.hash()).put("sourceVersion",1).put("variant",v.id())
+                .set("candidatePages",json.valueToTree(pdf.pages()));
             if (auxiliaryOnly(v,size)) evidence.put("auxiliaryOnly",true);
             if (size!=null) evidence.set("measurements",json.valueToTree(size.facts()));
             changes.put("plan_evidence",evidence.toString());
@@ -504,7 +506,13 @@ class SingleProductWriter {
         return key;
     }
 
+    record PdfOrigin(String hash,List<Integer> pages) {}
+
     Result write(SingleEntryService.Task task,UUID draft) {
+        return write(task,draft,null);
+    }
+
+    Result write(SingleEntryService.Task task,UUID draft,PdfOrigin pdf) {
         var f=task.form();
         var base=task.original().form();
         var old=previous(base);
@@ -514,7 +522,7 @@ class SingleProductWriter {
         var module=new HashMap<String,String>();
         for (var v:f.variants()) {
             Variant before=old.get(v.id());
-            String id=variant(target,f.productLevel(),v,before,draft);
+            String id=variant(target,f.productLevel(),v,before,draft,pdf);
             ids.put(v.id(),id);
             var prior=before==null?Map.<String,Quote>of():index(before.quotes(),Quote::id);
             for (var q:v.quotes()) {
