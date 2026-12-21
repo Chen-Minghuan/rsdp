@@ -96,20 +96,6 @@ export const navGroups: NavGroup[] = [
     label: '录入中心',
     items: [
       {
-        key: 'entry',
-        label: '新品录入',
-        path: '/entry',
-        permission: PERMISSIONS.PRODUCT_CREATE,
-        roles: [ROLES.ADMIN, ROLES.EDITOR]
-      },
-      {
-        key: 'manual-entry',
-        label: '手工录入',
-        path: '/products/manual-entry',
-        permission: PERMISSIONS.PRODUCT_CREATE,
-        roles: [ROLES.ADMIN, ROLES.EDITOR]
-      },
-      {
         key: 'single-entry',
         label: '单品录入与草稿',
         path: '/products/single-entry',
@@ -161,7 +147,7 @@ export const navGroups: NavGroup[] = [
         path: '/products',
         permission: PERMISSIONS.PRODUCT_READ,
         activeMatch: 'prefix',
-        activeExcludes: ['/products/pdf-entry', '/products/document-import', '/products/excel-ai-import', '/products/manual-entry', '/products/single-entry', '/products/classification', '/products/office-reviews']
+        activeExcludes: ['/products/pdf-entry', '/products/document-import', '/products/excel-ai-import', '/products/single-entry', '/products/classification', '/products/office-reviews']
       },
       {
         key: 'classification',

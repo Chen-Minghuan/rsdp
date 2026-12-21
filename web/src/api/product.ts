@@ -1,95 +1,9 @@
 import { apiClient, uploadClient, type ApiResult } from './client'
 import type { ProductBatchSalePriceRequest, ProductBatchSalePriceRow } from '@/types/product'
-import type { DocumentImportResult, DocumentImportSubmitResult, DuplicateSuspectItem, SuspectPairItem, SuspectCluster, MergeHistoryItem, MergeBatchResult, VariantMergeResult, ExcelAiCategoryRevisionRequest, ExcelAiCategoryRevisionResponse, ExcelAiClassifyCategoriesRequest, ExcelAiClassifyCategoriesResponse, ExcelAiImportStatus, ExcelAiImportSubmitResult, ExcelAiMappingRequest, ExcelAiMappingResponse, ExcelAiPreviewDataResponse, ExcelImportRow, FactoryProductEntryResult, ManualProductEntryResult, MergePreviewResult, MergeResult, PageResult, PreviewRowImage, ProductDetail, ProductListParams, ProductSummary, ProductUpdateRequest, RspuMergeRequest, SpuStatusCounts } from '@/types/product'
-import type { ProductEntryResult } from '@/types/task'
+import type { DocumentImportResult, DocumentImportSubmitResult, DuplicateSuspectItem, SuspectPairItem, SuspectCluster, MergeHistoryItem, MergeBatchResult, VariantMergeResult, ExcelAiCategoryRevisionRequest, ExcelAiCategoryRevisionResponse, ExcelAiClassifyCategoriesRequest, ExcelAiClassifyCategoriesResponse, ExcelAiImportStatus, ExcelAiImportSubmitResult, ExcelAiMappingRequest, ExcelAiMappingResponse, ExcelAiPreviewDataResponse, ExcelImportRow, FactoryProductEntryResult, MergePreviewResult, MergeResult, PageResult, PreviewRowImage, ProductDetail, ProductListParams, ProductSummary, ProductUpdateRequest, RspuMergeRequest, SpuStatusCounts } from '@/types/product'
 
 export interface ApiOptions {
   signal?: AbortSignal
-}
-
-/**
- * 一图多产品区域检测：AI 检测图内每个产品的位置框、预估品类与产品旁说明文字。
- *
- * @param file 单张产品图片
- * @param signal 可选的 AbortSignal，用于取消请求（组件卸载/弹窗关闭时 abort）
- * @returns 检测到的产品区域列表
- */
-export async function detectProductRegions(file: File, signal?: AbortSignal): Promise<RegionProduct[]> {
-  const formData = new FormData()
-  formData.append('image', file)
-  const { data: result } = await uploadClient.post<ApiResult<RegionProduct[]>>(
-    '/v1/products/entry/detect-regions',
-    formData,
-    { signal }
-  )
-  return result.data
-}
-
-/**
- * 按选中的产品区域拆分建档：每个区域裁剪后独立创建产品与识别任务。
- *
- * @param file 原图（与 detectProductRegions 同一张）
- * @param regions 选中的产品区域
- * @param signal 可选的 AbortSignal，用于取消请求（组件卸载/弹窗关闭时 abort）
- * @returns 每个区域的录入结果（与传入顺序一致）
- */
-export async function entryByRegions(file: File, regions: RegionSelection[], signal?: AbortSignal): Promise<ProductEntryResult[]> {
-  const formData = new FormData()
-  formData.append('image', file)
-  formData.append('regions', JSON.stringify({ regions }))
-  const { data: result } = await uploadClient.post<ApiResult<ProductEntryResult[]>>(
-    '/v1/products/entry/by-regions',
-    formData,
-    { signal }
-  )
-  return result.data
-}
-
-/** 图内检测到的单个产品区域。 */
-export interface RegionProduct {
-  bbox: { x: number; y: number; width: number; height: number }
-  estimatedCategory: string | null
-  nearbyText: { productName?: string | null; dimensionText?: string | null } | null
-}
-
-/** 拆分导入的单个区域选择。 */
-export interface RegionSelection {
-  bbox: { x: number; y: number; width: number; height: number }
-  categoryCode?: string
-  productName?: string
-  dimensionText?: string
-}
-
-/**
- * 新品录入：上传多张产品图片。
- *
- * @param files 图片文件列表，第一张作为主图
- * @param categoryCode 品类码，如 FS/DT/CB
- * @param signal 可选的 AbortSignal，用于取消请求
- * @param force 跳过图片内容查重（用户确认"仍然导入"时传 true）
- * @param details 这组图片对应的商品说明、成品尺寸和首图确认的主体
- * @returns 任务信息
- */
-export async function uploadProductImages(files: File[], categoryCode?: string, signal?: AbortSignal, force?: boolean,
-  details?: { description?: string; dimensions?: string; subjectImage?: File | null }): Promise<ProductEntryResult> {
-  const formData = new FormData()
-  files.forEach(file => formData.append('images', file))
-  if (categoryCode) {
-    formData.append('categoryCode', categoryCode)
-  }
-  if (force) {
-    formData.append('force', 'true')
-  }
-  if (details?.description?.trim()) formData.append('description', details.description.trim())
-  if (details?.dimensions?.trim()) formData.append('dimensions', details.dimensions.trim())
-  if (details?.subjectImage) formData.append('subjectImage', details.subjectImage)
-
-  const { data: result } = await uploadClient.post<ApiResult<ProductEntryResult>>(
-    '/v1/products/entry',
-    formData,
-    { signal }
-  )
-  return result.data
 }
 
 /**
@@ -386,20 +300,6 @@ export async function factoryEntry(formData: FormData, requestId: string): Promi
     '/v1/products/factory-entry',
     formData,
     { headers: { 'Idempotency-Key': requestId } }
-  )
-  return result.data
-}
-
-/**
- * 传统手工录入：一次性创建 RSPU + 默认变体（不调用 AI、不关联工厂报价）。
- *
- * @param formData multipart/form-data，包含 request (JSON 字符串) 与 images（可选）
- * @returns 创建结果
- */
-export async function manualEntry(formData: FormData): Promise<ManualProductEntryResult> {
-  const { data: result } = await uploadClient.post<ApiResult<ManualProductEntryResult>>(
-    '/v1/products/manual-entry',
-    formData
   )
   return result.data
 }

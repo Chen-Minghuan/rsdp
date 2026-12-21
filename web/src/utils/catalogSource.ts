@@ -3,10 +3,10 @@ export const sourceOptions = [
   { value: 'OFFICE_EXCEL', label: 'Office Excel 导入' },
   { value: 'OFFICE_REVIEW', label: 'Office 审核入库' },
   { value: 'OFFICE_LEGACY', label: 'Office 历史录入' },
-  { value: 'ROOMVIP_MANUAL', label: '主库手工录入' },
+  { value: 'ROOMVIP_MANUAL', label: '主库单品录入' },
   { value: 'ROOMVIP_FACTORY', label: '主库工厂录入' },
   { value: 'ROOMVIP_EXCEL', label: '主库 Excel 导入' },
-  { value: 'ROOMVIP_IMAGE', label: '主库图片录入' },
+  { value: 'ROOMVIP_IMAGE', label: '主库历史图片录入' },
   { value: 'ROOMVIP_DOCUMENT', label: '主库文档录入' },
 ]
 

@@ -67,7 +67,7 @@ const recentTasks = ref<RecentTaskItem[]>([])
 const tasksLoaded = ref(false)
 
 const TASK_TYPE_TEXT: Record<string, string> = {
-  image_entry: '图片录入',
+  product_entry: '商品图片识别',
   excel_ai_import: 'Excel AI 导入',
   document_import: 'PDF 导入',
   pdf_import: 'PDF 导入',

@@ -26,7 +26,7 @@ function makeTask(taskId: string, status: TaskItem['status'] = 'pending'): TaskI
 function makeStatus(taskId: string, status: TaskStatus['status'] = 'done'): TaskStatus {
   return {
     taskId,
-    taskType: 'image_entry',
+    taskType: 'product_entry',
     status,
     progress: status === 'done' ? 100 : 40,
     result: {},

@@ -77,7 +77,8 @@ const {
 const canDeleteProduct = computed(() => userStore.hasPermission(PERMISSIONS.PRODUCT_DELETE))
 const canUpdateProduct = computed(() => userStore.hasPermission(PERMISSIONS.PRODUCT_UPDATE))
 const canImportProduct = computed(() => userStore.hasPermission(PERMISSIONS.PRODUCT_IMPORT))
-const canCreateProduct = computed(() => userStore.hasPermission(PERMISSIONS.PRODUCT_CREATE))
+const canCreateProduct = computed(() => userStore.hasPermission(PERMISSIONS.PRODUCT_CREATE)
+  && userStore.hasAnyRole([ROLES.ADMIN, ROLES.EDITOR, ROLES.FACTORY_ADMIN]))
 const imageInput = ref<HTMLInputElement | null>(null)
 const uploadingSearchImage = ref(false)
 const canGenerateQuote = computed(() => userStore.hasPermission(PERMISSIONS.QUOTE_GENERATE))
@@ -1118,7 +1119,7 @@ watch([sourceChannel, categoryCode, productTypeCode, productLevel, styleCode, sc
               <n-button type="primary" @click="handleSearch">搜索</n-button>
               <n-tag v-if="imageSearchId" closable @close="clearImageSearch">参考图搜索</n-tag>
               <n-button @click="handleReset">重置</n-button>
-              <n-button v-if="canCreateProduct" type="primary" ghost @click="router.push('/products/manual-entry')">新增</n-button>
+              <n-button v-if="canCreateProduct" type="primary" ghost @click="router.push({ name: 'SingleEntry' })">新增</n-button>
               <n-button v-if="canImportProduct" @click="router.push('/products/excel-ai-import')">批量导入</n-button>
               <n-button text type="primary" class="expand-toggle" @click="filtersExpanded = !filtersExpanded">
                 {{ filtersExpanded ? '收起筛选' : '展开筛选' }}

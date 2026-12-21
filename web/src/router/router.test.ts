@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { routes } from './routes'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { navGroups } from '@/config/navigation'
 
 /**
@@ -8,6 +9,14 @@ import { navGroups } from '@/config/navigation'
  * 仅校验路由表与导航配置的静态声明，不创建 history、不触发导航守卫与组件加载。
  */
 describe('router', () => {
+  it('商品详情仅匹配款式主键，未注册的录入地址落到 404', () => {
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    expect(router.resolve('/products/single-entry').name).toBe('SingleEntry')
+    expect(router.resolve('/products/unknown-entry').name).toBe('CatchAll')
+    expect(router.resolve('/products/RSPU-ABCD-0123').name).toBe('ProductDetail')
+    expect(router.resolve('/products/DEMO-RSPU-MC').name).toBe('ProductDetail')
+  })
+
   it('should register /leads route for ADMIN and EDITOR roles', () => {
     const route = routes.find(r => r.path === '/leads')
 
@@ -37,6 +46,17 @@ describe('router', () => {
 })
 
 describe('navigation config', () => {
+  it('录入中心以单品为首项，保留工厂、审核和批量业务，各项都有路由', () => {
+    const items = navGroups.find(g => g.key === 'entry')!.items
+    expect(items.map(i => i.key)).toEqual([
+      'single-entry', 'factory-entry', 'office-product-review', 'pdf-entry', 'document-import', 'excel-ai-import'
+    ])
+    expect(items[0].path).toBe(routes.find(r => r.name === 'SingleEntry')?.path)
+    expect(items[0].permission).toBe('product:create')
+    expect(items[0].roles).toEqual(['ADMIN', 'EDITOR', 'FACTORY_ADMIN'])
+    for (const item of items) expect(routes.some(r => r.path === item.path)).toBe(true)
+  })
+
   it('should place 意向客户 under 客户运营 group with pending badge', () => {
     const group = navGroups.find(g => g.key === 'website')
 

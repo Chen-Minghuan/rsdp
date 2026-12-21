@@ -98,7 +98,7 @@ async function run(action: () => Promise<void>) {
   try {
     await action()
   } catch (e) {
-    if (!lifetime.signal.aborted) message.error(e instanceof Error ? e.message : '操作失败，可继续手工录入')
+    if (!lifetime.signal.aborted) message.error(e instanceof Error ? e.message : '操作失败，可继续填写单品资料')
   } finally {
     busy.value = false
   }
