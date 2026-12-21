@@ -159,23 +159,36 @@ public class SingleEntryService {
         return new BusinessException(409,"商品或草稿已变更，请打开最新资料核对");
     }
 
-    private void check(Task task) {
-        if (task.result!=null || writer.unchanged(task.form,task.original.form)) throw new BusinessException("没有待确认的修改");
+    private boolean vectorOnly(Task task) {
+        return task.form.vectorize() && writer.unchanged(task.form,task.original.form);
+    }
+
+    private List<String> check(Task task,List<String> warnings) {
+        if (task.result!=null || (!task.form.vectorize() && writer.unchanged(task.form,task.original.form))) throw new BusinessException("没有待确认的修改");
         if (task.original.target!=null && !writer.version(task.original.target).equals(task.original.version)) throw conflict();
-        writer.validate(task.form,task.original.form,task.original.target);
+        if (vectorOnly(task)) {
+            if (!jobs.hasCover(task.original.target)) throw new BusinessException("请先设置款式封面再补齐检索向量");
+            warnings.add("仅补齐当前封面的检索向量。已完成或正在处理的任务不会重复执行。");
+            return List.of();
+        }
+        writer.validate(task.form,task.original.form,task.original.target,task.factory);
         media.validate(task.form,task.original.form);
+        return writer.sizes(task.form,task.original.form,task.original.target,warnings);
+    }
+
+    private Map<String,java.math.BigDecimal> previewPrices(Task task) {
+        return vectorOnly(task)?Map.of():writer.salePrices(task.form,task.original.derived);
     }
 
     /** 冻结版本，返回清洗后的尺寸及非阻断提示。 */
     public Summary preview(String id,long revision) {
         var task=get(id);
-        check(task);
         var warnings=new ArrayList<String>();
+        var sizes=check(task,warnings);
         if (task.original.target!=null && maintenance.referenced(task.original.target))
             warnings.add("该商品已有方案、订单或报价记录。本次只维护当前商品，历史快照不回写。");
-        var sizes=writer.sizes(task.form,task.original.form,warnings);
         if (task.form.pictures().isEmpty()) warnings.add("未设置商品图片，可后补");
-        var prices=writer.salePrices(task.form,task.original.derived);
+        var prices=previewPrices(task);
         var token=ledger.preview(id,owner(),revision,List.of(ledger.drafts(id).getFirst().id()),new FrozenPrices(prices));
         return new Summary(token,sizes,warnings,prices);
     }
@@ -184,11 +197,15 @@ public class SingleEntryService {
     public String confirm(String id,Confirm input) {
         var task=get(id);
         return ledger.single(id,owner(),input.token(),input.requestId(),snapshot -> {
-            check(task);
-            var prices=writer.salePrices(task.form,task.original.derived);
+            check(task,new ArrayList<>());
+            var prices=previewPrices(task);
             if (!ledger.open(snapshot,FrozenPrices.class).values().equals(prices))
                 throw new BusinessException(409,"系统定价已变化，请重新核对售价");
         },work -> {
+            if (vectorOnly(task)) {
+                jobs.missing(work.id(),task.original.target,false,true,currentUsername());
+                return task.original.target;
+            }
             var result=writer.write(task,work.id());
             media.apply(task,result.target(),result.variants(),work.id());
             if (task.form.vectorize())

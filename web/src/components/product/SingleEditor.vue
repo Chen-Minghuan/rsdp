@@ -58,14 +58,23 @@ const changes = computed(() => (original.value?.form ? differences(original.valu
 const unchanged = computed(() => editing.value && !changes.value.length)
 const dirty = computed(() => ready.value && !submitted.value && JSON.stringify(form.value) !== saved.value)
 const capabilities = ref<Record<string, string[]>>({})
-const problems = computed(() => issues(form.value, editing.value))
+const allowedLevels = computed(() => capabilities.value[factory.value || ''])
+const problems = computed(() =>
+  issues(form.value, editing.value, allowedLevels.value, original.value?.form?.productLevel)
+)
 const levels = computed(() => {
-  const allowed = capabilities.value[factory.value || '']
+  const allowed = allowedLevels.value
   return (dict.value.factory_level || []).map((o) => ({
     ...o,
     disabled: !!allowed?.length && !allowed.includes(o.value)
   }))
 })
+function changeFactory(code: string) {
+  factory.value = code
+  const allowed = allowedLevels.value
+  if (allowed?.length && !allowed.includes(form.value.productLevel || ''))
+    form.value.productLevel = allowed.length === 1 ? allowed[0] : null
+}
 const currentFactories = computed(() => factories.value.filter((f) => !isFactory || f.value === factory.value))
 const position = computed(() =>
   form.value.categoryCode === 'OF' ? [...dict.value.grade, ...dict.value.style] : dict.value.style
@@ -153,7 +162,9 @@ async function init() {
     single.list()
   ])
   dict.value = Object.fromEntries(items)
-  capabilities.value = Object.fromEntries(list.map((f) => [f.factoryCode, f.capableLevels || []]))
+  capabilities.value = Object.fromEntries(
+    list.map((f) => [f.factoryCode, f.capableLevels?.length ? f.capableLevels : [f.factoryLevel]])
+  )
   factories.value = isFactory
     ? (user.userInfo?.factoryCodes || []).map((value) => ({ value, label: value }))
     : list.map((f) => ({ value: f.factoryCode, label: f.factoryCode + ' · ' + f.factoryName }))
@@ -319,7 +330,8 @@ function categoryChanged() {
           <strong>基本信息</strong>
           <div class="fields">
             <label v-if="isFactory">归属工厂 *<n-select
-              v-model:value="factory"
+              :value="factory"
+              @update:value="changeFactory"
               :disabled="!!task || editing || form.variants.some((v) => v.quotes.length > 0)"
               :options="factories"
             /></label>
@@ -343,7 +355,7 @@ function categoryChanged() {
               placeholder="如 燕麦白"
               @update:value="protect(form, 'colorPrimaryName')"
             /></label>
-            <label>保修 / 年<n-input-number v-model:value="form.warrantyYears" :min="0" :precision="0" /></label>
+            <label>保修 / 年<n-input-number v-model:value="form.warrantyYears" clearable placeholder="未填写" :min="0" :precision="0" /></label>
           </div>
           <details :open="!!form.productTypeCode || !!Object.keys(form.sixDimTags).length">
             <summary>二级类型、六维标签与使用场景</summary>

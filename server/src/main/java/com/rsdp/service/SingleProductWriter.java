@@ -40,7 +40,6 @@ class SingleProductWriter {
     private final PricingService pricing;
     private final KnowledgeProductTypeService types;
     private final SixDimSelectionService sixDim;
-    private final FactoryService factories;
 
     Map<String,java.math.BigDecimal> salePrices(SingleEntry form,boolean derived) {
         if (!derived || !isPlatformStaff()) return Map.of();
@@ -127,9 +126,17 @@ class SingleProductWriter {
                     r.getLeadTimeDays(),r.getMoq(),r.getFactoryPrice()==null?null:r.getFactoryPrice().stripTrailingZeros(),
                     !Boolean.TRUE.equals(r.getTaxIncluded()) || !"CNY".equals(r.getCurrencyCode()))).toList();
             var facts=readFacts(v.getPlanEvidence());
+            String unit=facts.path("unit").asText("mm");
+            String raw=facts.path("raw").asText(facts.path("dimensions").asText(storedSize(v)));
+            // 同一 Excel 行展开的规格共享来源证据。成品尺寸必须来自各自的正式规格。
+            if (facts.has("batch") && hasText(storedSize(v)) && sharedSizes(facts,raw,unit)) {
+                raw=storedSize(v);
+                unit="mm";
+            } else if (facts.path("auxiliaryOnly").asBoolean() && hasText(v.getSizeText())) {
+                raw=v.getSizeText()+"；"+raw;
+            }
             items.add(new Variant(v.getVariantId(),v.getDisplayName(),v.getMaterialCode(),v.getColorCode(),v.getSizeCode(),
-                facts.path("raw").asText(facts.path("dimensions").asText(hasText(v.getSizeText())?v.getSizeText():v.getDimensions())),
-                facts.path("unit").asText("mm"),facts.path("source").asText(null),v.getVariantKind(),v.getStructureLabel(),
+                raw,unit,facts.path("source").asText(null),v.getVariantKind(),v.getStructureLabel(),
                 v.getDirectionLabel(),facts.path("parameters").asText(null),prices,null,List.of(),v.getStatus(),
                 "bundle".equals(v.getVariantKind())?maintenance.read(v.getVariantId()).stream()
                     .filter(a->isPlatformStaff() || Objects.equals(a.factory(),p.getOwnerFactoryCode())).toList():List.of()));
@@ -139,6 +146,24 @@ class SingleProductWriter {
             tags(p.getMaterialTags()),tags(p.getFabricTags()),tags(p.getSceneTags()),p.getWarrantyYears(),items,
             media.original(target),ManualOverrideFields.activePointers(p.getManualOverrideFields()),false);
         return new SingleEntryService.Original(target,version,p.getStatus(),Boolean.TRUE.equals(p.getDerivedPricing()),form);
+    }
+
+    private static boolean sharedSizes(com.fasterxml.jackson.databind.JsonNode facts,String raw,String unit) {
+        int bodies=0;
+        for (var measurement:facts.path("measurements")) {
+            if ("body".equals(measurement.path("kind").asText()) && ++bodies>1) return true;
+        }
+        if (bodies==1) return false;
+        // 早期来源未记录独立测量项。原文不可解析时以正式变体为准，不阻断历史档案编辑。
+        try {
+            return EntryDimensions.parse(raw,unit,null,true).products().size()>1;
+        } catch (BusinessException invalid) {
+            return true;
+        }
+    }
+
+    private static String storedSize(RspuVariant v) {
+        return hasText(v.getSizeText())?v.getSizeText():v.getDimensions();
     }
 
     private com.fasterxml.jackson.databind.JsonNode readFacts(String text) {
@@ -200,7 +225,29 @@ class SingleProductWriter {
         return a.without(ignored).equals(b.without(ignored));
     }
 
-    void validate(SingleEntry f,SingleEntry base,String target) {
+    // 预检与确认均按相同顺序锁定关联工厂。历史报价未改时不阻断平台补图等独立操作。
+    private void checkFactories(Set<String> involved,Set<String> needLevel,String level) {
+        for (String code:involved) {
+            var active=db.query("""
+                SELECT factory_level FROM factory_master
+                WHERE factory_code=? AND deleted_at IS NULL AND status='active' FOR SHARE
+                """,(rs,i)->{
+                    var factory=new FactoryMaster();
+                    factory.setFactoryLevel(rs.getString(1));
+                    return factory;
+                },code);
+            require(!active.isEmpty(),"工厂 "+code+" 已停用或不存在，请核对供货信息");
+            if (needLevel.contains(code)) {
+                var declared=db.queryForList("""
+                    SELECT level_code FROM factory_level_capability WHERE factory_code=? ORDER BY level_code FOR SHARE
+                    """,String.class,code);
+                require(FactoryService.effectiveLevels(active.getFirst(),declared).contains(level),
+                    "工厂 "+code+" 未声明该产品等级的供应能力，请重新选择等级或工厂");
+            }
+        }
+    }
+
+    void validate(SingleEntry f,SingleEntry base,String target,String factory) {
         require(f.materialTags()!=null && f.fabricTags()!=null && f.sceneTags()!=null && f.sixDimTags()!=null,
             "请保留标签字段，清空请提交空列表");
         if (base==null) dictionary("category",f.categoryCode());
@@ -221,6 +268,12 @@ class SingleProductWriter {
         var old=previous(base);
         var items=index(f.variants(),Variant::id);
         require(!items.isEmpty() && items.keySet().containsAll(old.keySet()),"至少保留一个规格，已有规格请显式选择停用或删除");
+        var involved=new TreeSet<String>();
+        var needLevel=new HashSet<String>();
+        if (!isPlatformStaff()) {
+            involved.add(factory);
+            if (base==null || changed(f.productLevel(),base.productLevel())) needLevel.add(factory);
+        }
         var byQuote=new HashMap<String,Variant>();
         var all=index(f.variants().stream().flatMap(v->v.quotes().stream()).toList(),Quote::id);
         for (var v:f.variants()) {
@@ -233,6 +286,10 @@ class SingleProductWriter {
             if (before!=null) require(!changed(before.kind(),v.kind()) && v.parts().isEmpty() && v.assemblyFactory()==null,"请在对应的历史组合中调整明细");
             var prior=before==null?Map.<String,Quote>of():index(before.quotes(),Quote::id);
             require(index(v.quotes(),Quote::id).keySet().containsAll(prior.keySet()),"请保留历史报价");
+            if (!v.parts().isEmpty() && hasText(v.assemblyFactory())) involved.add(v.assemblyFactory());
+            for (var bundle:v.bundles()) {
+                if (before!=null && !before.bundles().contains(bundle)) involved.add(bundle.factory());
+            }
             var configurations=new HashSet<List<String>>();
             for (var q:v.quotes()) {
                 String configuration=SupplierConfigurationNormalizer.normalizeText(q.configuration());
@@ -243,8 +300,7 @@ class SingleProductWriter {
                 if (prev==null) {
                     require(q.id().startsWith("new-") && hasAuthority(Permissions.RSKU_CREATE),"无新增报价权限或报价标识无效");
                     dictionary("material",q.material());
-                    require(factories.getFactoryCapableLevels(q.factory()).contains(f.productLevel()),
-                        "请选择具备本商品等级供应能力的工厂");
+                    needLevel.add(q.factory());
                     require(hasText(q.factory()) && (q.leadDays()==null || q.leadDays()>=0)
                         && (q.moq()==null || q.moq()>0),"请核对工厂、交期和起订量");
                 } else {
@@ -253,6 +309,7 @@ class SingleProductWriter {
                     if (!priceChanged(prev,q)) continue;
                     require(!prev.locked() && hasAuthority(Permissions.RSKU_UPDATE),"历史报价或权限不允许改价");
                 }
+                involved.add(q.factory());
                 require(q.price()!=null && q.price().signum()>0 && q.price().stripTrailingZeros().scale()<=2,"含税出厂价必须为正，最多两位小数");
             }
         }
@@ -272,6 +329,7 @@ class SingleProductWriter {
             }
         }
         maintenance.validate(target,f,old,all,byQuote);
+        checkFactories(involved,needLevel,f.productLevel());
     }
 
     private boolean resized(Variant v,Variant old) {
@@ -292,32 +350,59 @@ class SingleProductWriter {
         }
         if (raw!=null && raw.matches("[0-9.,， ]+")) raw=raw.replaceAll("[,，]","×");
         var size=EntryDimensions.parse(raw,unit,null,false);
+        require(!hasText(v.size()) || !size.facts().isEmpty(),"请核对尺寸，清空时请移除全部文字");
         for (var fact:size.facts()) if ("body".equals(fact.kind()))
             require(fact.widthMm()!=null && fact.widthMm()>0,"请核对 "+v.name()+" 的成品尺寸和单位");
         return size;
     }
 
-    List<String> sizes(SingleEntry f,SingleEntry base,List<String> warnings) {
+    // 空串是显式清除。只补录座高、包装等参数时保留原成品尺寸。
+    private static boolean auxiliaryOnly(Variant v,EntryDimensions size) {
+        return size!=null && hasText(v.size()) && size.products().getFirst()==null && !size.facts().isEmpty();
+    }
+
+    private record Identity(String size,String color,String material,String kind,String structure,String direction) {
+        static Identity of(Variant v,String text,RspuVariant stored) {
+            return new Identity(VariantKeys.effectiveOf(v.sizeCode(),text),
+                VariantKeys.effectiveOf(v.color(),stored==null?null:stored.getColorText()),
+                VariantKeys.effectiveOf(v.material(),stored==null?null:stored.getMaterialText()),
+                v.kind(),Objects.toString(v.structure(),""),Objects.toString(v.direction(),""));
+        }
+    }
+
+    List<String> sizes(SingleEntry f,SingleEntry base,String target,List<String> warnings) {
         var old=previous(base);
-        var keys=new HashSet<String>();
-        return f.variants().stream().map(v->{
-            var size=resized(v,old.get(v.id()))?dimensions(v).products().getFirst():null;
-            String label=size==null?v.size():size.sizeText();
-            if (!old.containsKey(v.id())) {
-                var key=new RspuVariant();
-                key.setSizeCode(v.sizeCode());
-                key.setSizeText(size==null?null:size.sizeText());
-                key.setColorCode(v.color());
-                key.setMaterialCode(v.material());
-                key.setVariantKind(v.kind());
-                key.setStructureLabel(v.structure());
-                key.setDirectionLabel(v.direction());
-                require(keys.add(VariantKeys.attrKey(key)),"规格重复，请检查 "+v.name()+" 的尺寸、材质、颜色及结构");
-            }
+        Map<String,RspuVariant> stored=base==null?Map.of():index(
+            variants.selectList(new QueryWrapper<RspuVariant>().eq("rspu_id",target)),RspuVariant::getVariantId);
+        // 模拟实际写入顺序。保留旧规格的工厂原文及停用记录，与规格创建判重一致。
+        var occupied=new HashMap<Identity,Integer>();
+        for (var v:old.values()) {
+            var row=stored.get(v.id());
+            occupied.merge(Identity.of(v,row.getSizeText(),row),1,Integer::sum);
+        }
+        var labels=new ArrayList<String>();
+        for (var v:f.variants()) {
+            var row=stored.get(v.id());
+            var before=old.get(v.id());
+            var previous=row==null?null:Identity.of(before,row.getSizeText(),row);
+            if (previous!=null) occupied.computeIfPresent(previous,(k,count)->count==1?null:count-1);
+            if ("delete".equals(v.status())) continue;
+            var parsed=resized(v,before)?dimensions(v):null;
+            var body=parsed==null?null:parsed.products().getFirst();
+            boolean keep=parsed==null || auxiliaryOnly(v,parsed);
+            String label=keep && row!=null?storedSize(row):body==null?null:body.sizeText();
+            String text=keep && row!=null?row.getSizeText():label;
+            var current=Identity.of(v,text,row);
+            require(current.equals(previous) || !occupied.containsKey(current),
+                "规格重复，请检查 "+v.name()+" 的尺寸、材质、颜色及结构");
+            occupied.merge(current,1,Integer::sum);
+            if (auxiliaryOnly(v,parsed) && hasText(label))
+                warnings.add(v.name()+" · 仅更新辅助参数，保留原主体尺寸 "+label);
             if (!hasText(label) || !hasText(v.structure()) || !hasText(v.direction()))
                 warnings.add(v.name()+" · 绘图资料待补，暂未核实摆放范围");
-            return v.name()+" · "+(hasText(label)?label:"尺寸待补");
-        }).toList();
+            labels.add(v.name()+" · "+(hasText(label)?label:"尺寸待补"));
+        }
+        return labels;
     }
 
     private String master(SingleEntry f, SingleEntry before,String id,String factory) {
@@ -348,10 +433,10 @@ class SingleProductWriter {
         if (changed(f.fabricTags(),before.fabricTags())) { patch.setFabricTags(f.fabricTags()); dirty=true; }
         if (changed(f.sceneTags(),before.sceneTags())) { patch.setSceneTags(f.sceneTags()); dirty=true; }
         if (changed(f.warrantyYears(),before.warrantyYears())) {
-            require(f.warrantyYears()!=null,"请填写保修年限");
+            // 单品表单是完整快照，原值非空且本次为空表示明确清除。
             patch.setWarrantyYears(f.warrantyYears()); dirty=true;
         }
-        if (dirty) query.updateProduct(id,patch,true);
+        if (dirty) query.updateSingleProduct(id,patch,before.warrantyYears()!=null && f.warrantyYears()==null);
         return id;
     }
 
@@ -386,13 +471,14 @@ class SingleProductWriter {
             if (changed(v.structure(),old.structure())) changes.put("structure_label",v.structure());
             if (changed(v.direction(),old.direction())) changes.put("direction_label",v.direction());
             if (changed(v.sizeCode(),old.sizeCode())) changes.put("size_code",v.sizeCode());
-            if (size!=null) { changes.put("size_text",label); changes.put("dimensions",dim); }
+            if (size!=null && !auxiliaryOnly(v,size)) { changes.put("size_text",label); changes.put("dimensions",dim); }
         }
         if (size!=null || changes.containsKey("structure_label") || changes.containsKey("direction_label")
                 || changed(v.source(),old.source()) || changed(v.parameters(),old.parameters())) {
             var evidence=json.createObjectNode().put("draft",draft.toString()).put("source",v.source()).put("raw",v.size())
                 .put("unit",v.unit()).put("parameters",v.parameters()).put("operator",currentUserId())
                 .put("structure",v.structure()).put("direction",v.direction());
+            if (auxiliaryOnly(v,size)) evidence.put("auxiliaryOnly",true);
             if (size!=null) evidence.set("measurements",json.valueToTree(size.facts()));
             changes.put("plan_evidence",evidence.toString());
         }

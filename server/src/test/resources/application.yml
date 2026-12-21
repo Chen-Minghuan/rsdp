@@ -4,6 +4,9 @@ spring:
   flyway:
     enabled: false
 rsdp:
+  # 隔离数据库首次启动时使用一次性随机值，禁止初始化器写入开发环境凭据文件。
+  security:
+    initial-admin-password: ${random.uuid}
   jwt:
     secret: ${RSDP_JWT_SECRET:g3g6Ryj6ty4Dsw0jm1ImR59dbRAOI98q3qKVf7gz0jU=}
   encryption:

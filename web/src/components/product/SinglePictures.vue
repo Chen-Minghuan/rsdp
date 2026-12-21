@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, computed, ref, shallowRef } from 'vue'
+import { onBeforeUnmount, computed, ref, shallowRef, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { NButton, NCheckbox, NImage, NSelect, NSpace, useMessage } from 'naive-ui'
 import type { Form, Picture } from '@/types/singleEntry'
@@ -70,6 +70,12 @@ function search(pic: Picture) {
   })
 }
 const form = defineModel<Form>({ required: true })
+watch(
+  () => form.value.pictures.length,
+  (count) => {
+    if (!count) form.value.vectorize = false
+  }
+)
 const busy = defineModel<boolean>('busy', { required: true })
 const message = useMessage()
 const input = ref<HTMLInputElement>()

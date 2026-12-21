@@ -63,10 +63,13 @@ export function applyAdvice(f: Form, a: Advice) {
   }
 }
 
-export function issues(form: Form, editing: boolean) {
+export function issues(form: Form, editing: boolean, allowedLevels?: string[], originalLevel?: string | null) {
   const result: { id: string; text: string }[] = []
   if (!editing && (!form.categoryCode || !form.positioningLabel || !form.productLevel))
     result.push({ id: 'basic', text: '请选择品类、风格或职级、产品等级' })
+  if (allowedLevels?.length && (!editing || form.productLevel !== originalLevel) &&
+      form.productLevel && !allowedLevels.includes(form.productLevel))
+    result.push({ id: 'basic', text: '请选择归属工厂具备的产品等级' })
   const modules = form.variants.filter((v) => v.kind === 'module').flatMap((v) => v.quotes)
   form.variants.forEach((v, i) => {
     const report = (reason: string) => result.push({ id: v.id, text: '规格 ' + (i + 1) + ' · ' + reason })
@@ -135,6 +138,7 @@ export function differences(before: Form, form: Form) {
     }
   }
   compare('款式 · ', before, form)
+  if (form.vectorize && !before.vectorize) lines.push('补齐封面检索向量 · 已完成或正在处理时跳过')
   for (const v of form.variants) {
     const old = before.variants.find((o) => o.id === v.id)
     if (!old) lines.push('新增规格 · ' + v.name + ' ' + display(v.size) + ' ' + v.material)

@@ -38,6 +38,10 @@ class EntryMedia {
             .eq("rspu_id",target).eq("is_primary",true).orderByAsc("image_id").last("LIMIT 1"));
     }
 
+    boolean hasCover(String target) {
+        return current(target)!=null;
+    }
+
     boolean finish(UUID draft,String target,EntryTaskRequest form) {
         ImageAssets cover=current(target);
         if (cover==null) {

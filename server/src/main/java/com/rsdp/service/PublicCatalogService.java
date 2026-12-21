@@ -346,12 +346,21 @@ public class PublicCatalogService {
         return detail;
     }
 
-    // 历史图片可能只挂在规格列。停用规格后不可再作为款式列表或空间封面。
+    // 有绑定时以绑定为准。Excel 可将规格图提升为封面而不填写资源的旧 variant_id 列。
     private QueryWrapper<ImageAssets> primaryImages() {
         return new QueryWrapper<ImageAssets>().eq("is_primary", true).apply("""
-            (variant_id IS NULL OR EXISTS (SELECT 1 FROM rspu_variant v
-              WHERE v.variant_id=image_assets.variant_id AND v.rspu_id=image_assets.rspu_id
-                AND v.deleted_at IS NULL AND (v.status='active' OR v.status IS NULL)))
+            (EXISTS (
+                SELECT 1 FROM product_image_binding b
+                LEFT JOIN rspu_variant v ON v.rspu_id=b.rspu_id AND v.variant_id=b.variant_id
+                WHERE b.image_id=image_assets.image_id AND b.rspu_id=image_assets.rspu_id
+                  AND (b.variant_id IS NULL OR (v.variant_id IS NOT NULL AND v.deleted_at IS NULL
+                       AND (v.status='active' OR v.status IS NULL))))
+             OR (NOT EXISTS (SELECT 1 FROM product_image_binding b
+                              WHERE b.image_id=image_assets.image_id AND b.rspu_id=image_assets.rspu_id)
+                 AND (image_assets.variant_id IS NULL OR EXISTS (
+                     SELECT 1 FROM rspu_variant v
+                     WHERE v.variant_id=image_assets.variant_id AND v.rspu_id=image_assets.rspu_id
+                       AND v.deleted_at IS NULL AND (v.status='active' OR v.status IS NULL)))))
             """);
     }
 

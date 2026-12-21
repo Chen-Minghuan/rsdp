@@ -1066,10 +1066,10 @@ public class ProductQueryService {
         // PostgreSQL now() 在同一删除事务中一致。先用主档删除时刻筛选，避免复活更早单独隔离的记录。
         rspuVariantMapper.restoreByRspuId(rspuId);
         rskuSupplyMapper.restoreByRspuId(rspuId);
+        imageAssetsMapper.restoreByRspuId(rspuId);
         rspuMapper.restoreById(rspuId);
         // RSKU 级联还原后重算价格投影
         rspuPriceSummaryService.recalculate(rspuId);
-        imageAssetsMapper.restoreByRspuId(rspuId);
         rspuRelationMapper.restoreByRspuId(rspuId);
 
         auditLogService.logUpdate("rspu_master", rspuId, existing,
@@ -1195,11 +1195,15 @@ public class ProductQueryService {
      */
     @Transactional
     public String updateProduct(String rspuId, ProductUpdateRequest request) {
-        return updateProduct(rspuId, request, false);
+        return updateProduct(rspuId, request, false, false);
     }
 
     // 单品确认在外层事务持有商品锁，仅写入已验证的差异列。
-    String updateProduct(String rspuId, ProductUpdateRequest request, boolean single) {
+    String updateSingleProduct(String rspuId, ProductUpdateRequest request, boolean clearWarranty) {
+        return updateProduct(rspuId, request, true, clearWarranty);
+    }
+
+    private String updateProduct(String rspuId, ProductUpdateRequest request, boolean single, boolean clearWarranty) {
         RspuMaster rspu = rspuMapper.selectForUpdate(rspuId);
         if (rspu == null) {
             throw new ResourceNotFoundException("产品不存在: " + rspuId);
@@ -1304,7 +1308,7 @@ public class ProductQueryService {
             validateProductLevel(productLevel);
             rspu.setProductLevel(productLevel);
         }
-        if (request.getWarrantyYears() != null) {
+        if (clearWarranty || request.getWarrantyYears() != null) {
             rspu.setWarrantyYears(request.getWarrantyYears());
         }
         if (request.getKeySpecs() != null) {
@@ -1322,7 +1326,9 @@ public class ProductQueryService {
         // manual_override_fields 活跃标记（JSON Pointer 键）；Excel/AI/重试不得覆盖这些字段
         String operator = SecurityOperatorContext.currentUsername();
         String overrideFields = rspu.getManualOverrideFields();
-        for (String pointer : collectManuallyEditedPointers(request)) {
+        var edited = collectManuallyEditedPointers(request);
+        if (clearWarranty) edited.add("/warrantyYears");
+        for (String pointer : edited) {
             overrideFields = com.rsdp.util.ManualOverrideFields.markActive(
                 overrideFields, pointer, operator, com.rsdp.util.ManualOverrideFields.SOURCE_PRODUCT_UI);
         }
@@ -1344,6 +1350,7 @@ public class ProductQueryService {
             if (request.getFabricTags()!=null) delta.setFabricTags(rspu.getFabricTags());
             var where = new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<RspuMaster>()
                 .eq(RspuMaster::getRspuId, rspuId);
+            if (clearWarranty) where.set(RspuMaster::getWarrantyYears, null);
             if (request.getProductName()!=null) where.set(RspuMaster::getProductName,rspu.getProductName());
             rspuMapper.update(delta,where);
         } else {

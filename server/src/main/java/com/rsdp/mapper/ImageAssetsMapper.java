@@ -89,7 +89,8 @@ public interface ImageAssetsMapper extends BaseMapper<ImageAssets> {
      * @param rspuId RSPU ID
      * @return 影响行数
      */
-    @Update("UPDATE image_assets SET deleted_at = NULL WHERE rspu_id = #{rspuId} AND deleted_at IS NOT NULL")
+    @Update("UPDATE image_assets SET deleted_at = NULL WHERE rspu_id = #{rspuId} AND deleted_at = "
+        + "(SELECT deleted_at FROM rspu_master WHERE rspu_id = #{rspuId})")
     int restoreByRspuId(String rspuId);
 
     /**
