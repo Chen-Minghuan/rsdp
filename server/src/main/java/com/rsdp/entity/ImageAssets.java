@@ -17,6 +17,7 @@ public class ImageAssets {
     private String variantId;
     private String rskuId;
     private String imageType;
+    private Integer displayOrder;
     private String storagePath;
     private String storageUrl;
     private Long fileSize;

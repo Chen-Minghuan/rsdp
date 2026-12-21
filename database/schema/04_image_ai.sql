@@ -39,6 +39,10 @@ CREATE TABLE IF NOT EXISTS image_assets (
 
 -- 图片向量表（P0）：一张图片一条当前向量，编码配置标识见 ProductVectorProfile（模型+维度+预处理+距离）
 -- 商品归属经 image_assets 关联，不冗余可变业务事实；图片物理删除级联清向量
+
+-- 单品图片顺序独立于主图与变体绑定。历史未排序图片保留空值。
+ALTER TABLE image_assets ADD COLUMN IF NOT EXISTS display_order integer;
+
 CREATE TABLE IF NOT EXISTS product_image_embedding (
     image_id VARCHAR(64) PRIMARY KEY REFERENCES image_assets(image_id) ON DELETE CASCADE,
     profile_id VARCHAR(64) NOT NULL,

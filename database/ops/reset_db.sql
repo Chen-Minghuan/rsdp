@@ -12,7 +12,7 @@ END $$;
 
 -- =================== 1. 清理旧表 ===================
 DROP VIEW IF EXISTS entry_catalog_sale;
-DROP TABLE IF EXISTS entry_model_review, entry_source_member, supply_bundle_item, supply_bundle, entry_file_factory, product_image_binding, image_occurrence, product_entry_outcome, product_entry_confirmation, product_entry_draft, product_entry_task CASCADE;
+DROP TABLE IF EXISTS entry_single_media, entry_model_review, entry_source_member, supply_bundle_item, supply_bundle, entry_file_factory, product_image_binding, image_occurrence, product_entry_outcome, product_entry_confirmation, product_entry_draft, product_entry_task CASCADE;
 DROP TABLE IF EXISTS office_product_review_image CASCADE;
 DROP TABLE IF EXISTS office_product_review_item CASCADE;
 DROP TABLE IF EXISTS office_product_review_source CASCADE;
@@ -1499,6 +1499,21 @@ CREATE INDEX IF NOT EXISTS idx_product_type_schema_category
 ALTER TABLE rspu_master ADD COLUMN IF NOT EXISTS product_type_code VARCHAR(64)
     REFERENCES knowledge_product_type(type_code);
 -- 统一录入。业务 ID 与来源行页分离，原文、用户修订和报价一起加密。
+
+-- 仅保存单品临时原图、裁剪坐标和可选建议。正式图片在确认事务内创建。
+CREATE TABLE IF NOT EXISTS entry_single_media (
+    media_id uuid PRIMARY KEY,
+    owner_id varchar(64) NOT NULL,
+    content_hash varchar(64) NOT NULL,
+    content_type varchar(32) NOT NULL,
+    pixels bytea NOT NULL,
+    locator jsonb NOT NULL,
+    suggestion_cipher text,
+    expires_at timestamptz NOT NULL DEFAULT now() + interval '30 days'
+);
+CREATE INDEX IF NOT EXISTS idx_single_media_expiry ON entry_single_media(expires_at);
+CREATE INDEX IF NOT EXISTS idx_single_media_owner ON entry_single_media(owner_id, content_hash);
+
 CREATE TABLE IF NOT EXISTS product_entry_task (
     task_id varchar(64) PRIMARY KEY,
     owner_id varchar(64) NOT NULL,
@@ -1856,6 +1871,10 @@ CREATE INDEX IF NOT EXISTS idx_rspu_price_summary_min ON rspu_price_summary(min_
 CREATE EXTENSION IF NOT EXISTS vector;
 
 -- 图片向量表（P0）：与 database/schema/04_image_ai.sql 保持同步
+
+-- 单品图片顺序独立于主图与变体绑定。历史未排序图片保留空值。
+ALTER TABLE image_assets ADD COLUMN IF NOT EXISTS display_order integer;
+
 CREATE TABLE IF NOT EXISTS product_image_embedding (
     image_id VARCHAR(64) PRIMARY KEY REFERENCES image_assets(image_id) ON DELETE CASCADE,
     profile_id VARCHAR(64) NOT NULL,
