@@ -110,47 +110,12 @@ PUT    /api/v1/auth/me/preferences
 ### 产品管理
 
 ```
-POST   /api/v1/products/entry
-       # 新品录入（同步完成图片保存与任务创建，AI 识别在后台异步执行）
-       # Request:  multipart/form-data
-       #   images: File[] (必填, 默认第一张为主图, 其余为非主图/detail, 单张 ≤20MB)
-       #   subjectImage: File (可选，首图中经用户确认的单商品 JPEG 裁图，与原图一起提交)
-       #     提供时只建一款，imageIds 按主体主图、首张原图(original)、其余细节图排列。
-       #     主体图和原图分别按实际内容查重。裁图无法解码时拒绝建档。浏览器按预览生成 JPEG。
-       #     首次及重新识别使用同一主体主图时跳过自动裁剪，分类、OCR、六维、向量只读该主图。
-       #     框外文字不参与识别，说明和尺寸仍可手填。此参数不适用于一图拆分接口。
-       #   categoryCode: string (可选, 如 FS/DT/CB, 默认 FS)
-       #   description: string (可选，最多 2000 字符，原文保存至商品说明)
-       #   dimensions: string (可选，最多 64 字符，单一成品规格，正整数毫米)
-       #     可填 600×675、600*675*940、600×675×895-965mm 或 Φ800×740。拒绝包装、共价多宽或多组规格。
-       #     有值时同步创建并绑定一个变体，主档 keySpecs.dimensions 和变体 sizeText 保留规格文字。
-       #     可调高度的结构化 h 为空。已有变体不再按 OCR 重建。留空时沿用原有异步默认变体逻辑。
-       #   force: boolean (可选, 默认 false；true 跳过图片内容查重——用户确认"仍然导入"时使用)
-       # Response: { taskId, rspuId, imageIds: string[], message }
-       # 图文识别使用商品说明和部分关键规格中可辨的属性词、成品尺寸作为辅助资料。
-       # 不把整段说明、价格、供应商字段、原六维标签拼入提示词。图片中可见的文字仍按原 OCR 流程处理。
-       # 未提供可用辅助资料时走原图片流程。一图拆分接口不接收以上两个新字段。
-       # 说明：AI 识别完成后会自动写入 rspu_style / rspu_scene 关联表，
-       #      positioning_label 保存风格码（如 MC），material_tags 保存材质码（如 WO）
-       # 查重：图片 SHA-256 命中已有图片时返回 400 并注明对应产品（2026-08-06）；
-       #      报错文案脱敏（2026-09-09）：非平台员工（DESIGNER/FACTORY_ADMIN 等）仅返回
-       #      中性表述「该图片已录入过系统，如确属新品请使用仍然导入」，不暴露已有产品的
-       #      品名/业务编码（跨数据归属防泄露）；平台员工（ADMIN/EDITOR）保留带定位信息的文案；
-       #      AI 识别后与库内产品向量相似度 ≥0.95 时落疑似同款配对（合并工具候选队列）
-
-POST   /api/v1/products/entry/detect-regions
-       # 一图多产品区域检测（已实现，product:create）
-       # Request:  multipart/form-data；image: File（单张）
-       # Response: [{ bbox: {x,y,width,height}, estimatedCategory, nearbyText: {productName, dimensionText} }]
-       # 说明：复用 PDF 页面级检测；bbox 为相对坐标 0~1
-
-POST   /api/v1/products/entry/by-regions
-       # 按选中区域拆分建档（已实现，product:create）
-       # Request:  multipart/form-data；image: File（与 detect-regions 同一张）；
-       #           regions: JSON 字符串 { regions: [{ bbox, categoryCode?, productName?, dimensionText? }] }
-       # Response: [{ taskId, rspuId, imageIds, message }]（与传入顺序一致）
-       # 说明：每个区域裁剪后独立建档走完整识别链路（区域已裁剪，异步跳过二次主体检测；
-       #      productName/dimensionText 作为 pageOcr 随任务合并进识别 OCR）
+POST   /api/v1/products/single-entry
+       # 保存单品草稿。素材、预检、确认、草稿恢复和编辑规则见下文「单品录入与编辑」。
+POST   /api/v1/products/single-entry/{id}/preview
+       # 核对本次写入范围，返回确认凭据。
+POST   /api/v1/products/single-entry/{id}/confirm
+       # 使用 token 和 requestId 确认，返回正式商品 ID。
 
 POST   /api/v1/products/factory-entry
        # 工厂单条录入（原子创建 RSPU + 默认变体 + 图片 + 首条 RSKU）
@@ -167,21 +132,6 @@ POST   /api/v1/products/factory-entry
        #   - 仅拥有 `product:create` 权限的 `FACTORY_ADMIN` 可调用。已认证用户未通过方法权限检查时，HTTP 和业务码均为 403
        #   - 必须属于 `factoryCode` 指定工厂，否则返回 403
        #   - 同一张图片同时作为主图写入 `image_assets`，并用于创建首条 RSKU
-
-POST   /api/v1/products/manual-entry
-       # 传统手工录入（原子创建 RSPU + 默认变体 + 可选图片；不调用 AI、不关联工厂报价）
-       # Request: multipart/form-data
-       #   request: JSON { categoryCode, positioningLabel, colorPrimaryName?, materialTags?,
-       #                   sceneTags?, productLevel, warrantyYears?,
-       #                   variantDisplayName, sizeCode?, dimensions?, colorCode?,
-       #                   variantMaterialCode, materialMix? }
-       #   images: File[] (可选, 第一张为主图, 单张 ≤10MB)
-       # Response: { rspuId, variantId, imageIds: string[], rspuCode: string|null }
-       #           （rspuCode 为发放的 RSPU 业务编码；未传 sizeCode 等发号失败时为 null，录入照常成功）
-       # 说明：
-       #   - 需 `product:create` 权限（不限工厂管理员角色）
-       #   - RSPU 创建为 active，自动分配 rspu_code 业务编码
-       #   - 工厂报价（RSKU）后续在产品详情页或 RSKU 导入中补充
 
 GET    /api/v1/tasks/{taskId}
        # 查询异步任务状态（前端轮询用）
@@ -374,7 +324,7 @@ PUT    /api/v1/products/{rspuId}
        # Request: JSON Body（只传要更新的字段；定位标签/风格、场景会同步更新 rspu_style / rspu_scene 关联表）
        #        expectedUpdatedAt: 可选。原样回传详情 rspu.updatedAt（含小数秒），在归属校验及主档行锁下比对。
        #        已被修改时拒绝整次保存，返回业务错误“商品已被修改，请重新加载最新资料后再保存”。省略时兼容旧行为。
-       #        新品录入核对只发送上述版本值及变更过的 productName、productTypeCode、sixDimTagChanges。
+       #        识别结果核对只发送上述版本值及变更过的 productName、productTypeCode、sixDimTagChanges。
        #        未改动时不请求。核对不新增审批状态，不改一级品类、规格、业务编码或上下架状态。
        #        status: "active"|"inactive"（可选，销售状态上下架，非法值返回 400）
        # 说明：需 product:update，服务端按主档录入归属检查维护权限，工厂须为已核验归属方。
@@ -2497,7 +2447,7 @@ DELETE /api/v1/scheme-candidates/{candidateId}
 
 - 2026-09-22（增补目标契约，不改现状契约语义）：落实 A 类门禁 01 报告 G-1 关闭条件——Excel 导入 v3.3 目标契约补 `categoryMode / categoryHint / candidateCategoryCodes / rowCategorySelections` 字段、Preview Edit / Confirm / Issue 目标端点及 `409 preview_revision_conflict` / `410 snapshot_expired` 错误码（均标注为目标契约，尚未实施）。
 
-### 单品录入（04-B，独立兼容入口）
+### 单品录入与编辑
 
 管理端 /api/v1/products/single-entry。GET 根路径列本人未完成任务，GET /original/{target} 按维护权限加载原始版本，工厂附 factory。POST 根路径传 task、revision、target、version、factory 和 form，首存 task 为空。GET /{id} 返回原始快照 original、现值 form、revision 和已成功的 result。POST /{id}/discard?revision=… 放弃本人未确认版本。单品草稿和临时图片有效期为最后保存后 30 天。正式数据不随草稿删除。
 
@@ -2570,3 +2520,24 @@ scripts/test_product_entry.sh 默认使用临时 pgvector 和 WireMock。可设�
 | POST /{id}/discard?revision=… | 关闭任务，不回滚已成功商品 |
 
 修订冲突返回业务码 409，过期或关闭返回 410。单图建议、手动上传、相似检索沿用单品接口。画册裁剪图只能在原画册内重裁与保存。模型建议不修改正式商品。
+
+### 2026-12-21 Excel 与 PDF 联合录入（阶段 06）
+
+继续使用 `/api/v1/products/entry-tasks` 与 `/api/v1/products/pdf-entry`。先在画册保存候选，再用 `POST /entry-tasks/drafts`（相对于 `/api/v1/products`）保存工作簿及可选的 `book`。不传 book 表示独立 Excel，保存时会释放旧的未完成关联。原有确认接口和凭据不变。
+
+| 字段 | 约定 |
+|---|---|
+| book.task、book.revision | 本人画册 ID 及当前修订号。沿用画册权限、账号水位与 30 天期限。首次保存按工作簿工厂绑定画册哈希 |
+| book.rows | 正键为工作表物理行号，负键为当前 Excel 任务中分配的拆款编号。新拆款应避开已有草稿与当前编辑使用的编号。sourceRow 始终是实际正行号 |
+| rows[key].candidate、sourceRow、checked | 已保存的画册候选 UUID、来源行、人工核实结果。未核实组保留草稿并阻止入库。已排除行与复用引用行不能关联 |
+| rows[key].pictures | 以候选内裁剪临时 UUID 为键，值为 role、targets、primary。style 绑定整款且 targets 为空。variant、module、bundle、scene、dimension、detail 绑定同组参与行。只有 style 和 variant 可明确设为主图 |
+| 拆款 | pictures 为空，使用画册已核实表单及其图片，必须关闭向量且无报价、组合明细。原行默认停用报价，specifications[sourceRow].omitQuote 为 true |
+| rows[负键].originalQuoteVerified | 可选，默认 false。拆款后如保留原行报价，必须在该行每个拆款项明确传 true，否则阻断原行。独立拆款仍不带价 |
+
+拆款按画册任务 ID 和候选 UUID 校验来源。重开草稿沿用已保存的负键。换册后即使画册组号相同，也应分配新的拆款编号，复用其他候选的已保存编号返回 409。旧版草稿按原候选占用、组号和入库目标校验。
+
+画册 workspace.variantHints 可按规格 ID 保存来源页 page、从零开始的页内提示序号 index 和原文前 240 字符 raw。联合核对时先校验原文，旧草稿按来源页和原文唯一匹配。颜色、材质优先使用已编辑的规格字典值。
+
+字段采纳沿用 settings.previewEdits，只提交人工编辑。画册报价及组合引用不参与联合确认。未关联的画册候选不会进入工作簿清单。已关联候选在 PDF 独立预检、确认和放弃时受保护。工作簿预检及确认复核来源修订，冲突需刷新画册、核实并重新保存。成功时两边指向同一正式商品，确认结果和重放凭据以工作簿为准。
+
+联合页“错图 · 不入库”沿用 specifications[原行].pictures[内容哈希]，role 为 variant、targets 为空、primary 为 false，仅保留来源。画册选图默认用 scene 并绑定当前原行。原表同文件哈希、同工作表、同物理行在其他批次已成功或已拆款成功时，联合草稿标为 blocked。预检复核历史记录，逐款写入前再次加锁核对，已准备的旧清单也不能绕过。
