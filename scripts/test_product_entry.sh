@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Excel 录入集成回归。只在成功取得本机测试端口后运行，测试文件由 POI 在内存构造。
+# Excel 和单品录入集成回归。只在成功取得本机测试端口后运行，默认在内存构造样本。RSDP_ENTRY_SAMPLES 可指定只读报价册目录。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -16,4 +16,8 @@ done
 cat database/schema/*.sql | docker exec -i -e PGPASSWORD=rsdp "$container" psql -h 127.0.0.1 -U rsdp -d entry_test -v ON_ERROR_STOP=1 -q
 
 cd server
-mvn -Dentry.isolated=true -Dtest=ProductEntryLedgerTest,EntryFactoryMatcherTest,ProductEntryTaskControllerTest,EntryExcelIT test
+sample_args=()
+if [[ -n "${RSDP_ENTRY_SAMPLES:-}" ]]; then
+  sample_args+=("-Dentry.samples=$RSDP_ENTRY_SAMPLES")
+fi
+mvn -Dentry.isolated=true "${sample_args[@]}" -Dtest=ProductEntryLedgerTest,EntryFactoryMatcherTest,ProductEntryTaskControllerTest,EntryExcelIT,SingleEntryIT test

@@ -2496,3 +2496,57 @@ DELETE /api/v1/scheme-candidates/{candidateId}
 ## 修订记录
 
 - 2026-09-22（增补目标契约，不改现状契约语义）：落实 A 类门禁 01 报告 G-1 关闭条件——Excel 导入 v3.3 目标契约补 `categoryMode / categoryHint / candidateCategoryCodes / rowCategorySelections` 字段、Preview Edit / Confirm / Issue 目标端点及 `409 preview_revision_conflict` / `410 snapshot_expired` 错误码（均标注为目标契约，尚未实施）。
+
+### 单品录入（04-B，独立兼容入口）
+
+管理端 /api/v1/products/single-entry。GET 根路径列本人未完成任务，GET /original/{target} 按维护权限加载原始版本，工厂附 factory。POST 根路径传 task、revision、target、version、factory 和 form，首存 task 为空。GET /{id} 返回原始快照 original、现值 form、revision 和已成功的 result。POST /{id}/discard?revision=… 放弃本人未确认版本。单品草稿和临时图片有效期为最后保存后 30 天。正式数据不随草稿删除。
+
+#### 单品清洗、确认与图片（04-C 至 04-E）
+
+以下接口相对上述单品根路径。需要平台管理员、编辑员或工厂管理员身份。新增按 product:create，编辑按 product:update 及已核实的维护归属校验；供应按 rsku:read/create/update 和工厂范围另行检查。工厂账号必须携带已授权的归属工厂，不能用平台身份代填。
+
+| 方法 | 路径 | 契约 |
+| --- | --- | --- |
+| POST | /{id}/preview?revision=… | 按整款预检，返回 token、sizes、warnings 和 salePrices。确认有效期 20 分钟。平台只读试算有效含税报价，工厂和历史目录价返回空映射 |
+| POST | /{id}/confirm | 请求 token、requestId 均为 UUID。同凭据同键可重放成功结果。成功 data 是 RSPU 主键。断线先 GET 任务检查 result |
+| POST | /media | multipart 的 file，10 MB 内。返回临时 id、width、height。仅上传者读取 |
+| GET | /media/{id} | 临时像素流，禁止缓存 |
+| POST | /media/{id}/crop | 传左上角归一化 x、y、width、height，生成新临时 JPEG 并保存来源与选框 |
+| POST | /media/{id}/suggest | 可选 category、type，按需调用视觉识别，返回风格、类型、六维、置信度和主色建议。同账号相同图片和上下文复用 |
+
+表单结构见 [SingleEntry](../../server/src/main/java/com/rsdp/dto/request/SingleEntry.java) 和 [前端契约](../../web/src/types/singleEntry.ts)。保存完整表单快照，编辑从 original.form 复制，清空文字用空串、标签用空数组。服务端与冻结基线逐字段比较。新规格和报价使用 new- 前缀的临时 ID，已有对象保留原 ID。已有报价只支持合规的含税出厂价变更，不以遗漏表达删价。图片列表为期望绑定全集，移除既有条目表示解绑，targets 为空表示整款。已有绑定使用服务端返回的不透明 id，新图用临时 UUID。报价和图片互不覆盖。冲突返回业务码 409，请保留当前输入并重载最新资料；未完成草稿过期为 410。成功后只按明确勾选的 vectorize 补封面向量。
+
+
+#### 单品草稿摘要和连续录入（04-F）
+
+GET /api/v1/products/single-entry 返回当前账号可续办的草稿。每项含 task、revision、saved、name、editing、cover、variants、ready。cover 为可空的图片标识，ready 只统计有名称和主材质的规格，不代表通过清洗。复制使用原始资料接口读取，经客户端移除正式标识、供应、组合和图片后以新增模式提交。
+
+#### 规格维护（04-G）
+
+单品 variants[].status 可选 active、inactive、delete。删除需 product:delete，保留至少一个启用规格。停用或删除前检查关联供应、组合和该款历史订单、方案、候选、报价快照，删除另检查图片。原商品的上下架状态不变。bundles[] 含 id、factory、supply 和 parts[{quote,quantity}]，前三项不可改，修改明细需 rsku:update 和对应工厂范围，仅允许本款同厂模块。版本校验包含组合头和行。价格历史复用 GET /api/v1/rsku/{id}/price-history。冲突重新加载原始资料比较，不自动覆盖。
+
+#### 图片与检索（04-H）
+
+POST /api/v1/products/single-entry/media 和 POST /api/v1/products/single-entry/media/{id}/crop 返回 id、width、height、hash。上传和裁剪仅写本人临时素材。pictures 数组中的首次出现顺序决定图片资源的显示次序。单纯排序不重建绑定，不改主图。编辑器保留本次打开后最近 20 次图片操作，刷新后以暂存版本为准。还原原图按原始快照恢复。
+
+主动查相似商品通过 POST /api/v1/products/image-search 和 GET /api/v1/products?imageSearchId=… 完成。结果按目录可见范围返回。进程内按模型与实际输入哈希复用最近成功的图搜向量，限 256 项、30 分钟。不会缓存失败结果或图片字节，强制重建与历史回填保留独立执行路径。
+
+#### 回归入口（04-I）
+
+scripts/test_product_entry.sh 默认使用临时 pgvector 和 WireMock。可设置 RSDP_ENTRY_SAMPLES 指向本地报价册根目录，启用约定文件的三个附加只读用例。扫描首表并核对符合条件的各行，仅在隔离库使用测试工厂，事务回滚，不向模型发送样本。逐行结果输出到 server/target/entry-review/。
+
+#### 单品素材、公开目录与方案报价补充（04-I）
+
+- 单品素材上传每次接收一个文件，最大 10 MiB、3200 万像素。多选时客户端依次上传，失败项仅保留在当前页面。超限需更换文件，单张失败可重试，401 或 403 停止队列。草稿保存时将所引用且仍有效的本人临时素材续期 30 天，过期确认凭据须重新预检。
+- GET /api/v1/public/products 与 GET /api/v1/public/products/{rspuId} 只统计或展示未删除且启用的规格，兼容历史空状态。详情 images 按主图优先、display_order、创建时间和图片 ID 排序。每个图片资源返回一次。variantIds 为空表示整款，否则为生效规格集合。primaryVariantIds 表示绑定中选为规格主图的范围。兼容字段 variantId 仅在专属单一规格时赋值。仅关联已失效规格的图不进入详情画廊。
+- 方案报价按选定的 RSKU 计价。工厂有明确的能力等级时以声明列表为准，未声明时沿用历史主等级。倍率商品目录展示可用报价中的最低售价，历史手填售价沿用原规则，已有订单快照保持不变。
+
+#### 单品复核修正（04-J 至 04-M）
+
+沿用 /api/v1/products/single-entry 的草稿、preview 和 confirm 接口。请求和响应结构保持兼容。
+
+- 工厂账号建档和更改商品等级时校验归属工厂能力，未填写报价也要校验。未声明能力时沿用主等级。平台可以先建无报价商品。新增报价、改价和调整实际组合时，预检及确认都要核实相关工厂仍有效。确认失败回滚，保留草稿。未改动的历史供应不参与本次工厂有效性检查。
+- 只录入座高、部件、包装等辅助参数时，已有规格保留正式主体尺寸，清洗摘要列出实际保留值。要移除主体尺寸，明确清空 size。Excel 一行共价展开多规格时，original 返回各规格自己的毫米值，来源原文仍在 plan_evidence。
+- 变体判重同时考虑原有规格和本次增改，按尺寸、颜色、材质、类型、结构、方向核对。停用且未删除的规格仍占用组合。单品完整快照中，warrantyYears 从有值改为 null 表示明确清除。旧商品局部更新接口仍忽略 null。
+- 公开列表与场景封面以有效绑定为准，仅无绑定时读取旧 variant_id。整款从回收站恢复时只恢复同期级联删除的图片，保留先前单独移除的图片状态。
+- 已有商品可仅勾选 vectorize。预检要求存在款式封面，返回空的 sizes 和 salePrices 并提示操作范围。确认只补缺失向量，不改商品、图片或报价。当前封面及模型版本已就绪或有在途任务时跳过重复调度。确认成功表示已处理补齐请求，异步任务仍需单独核对执行结果。

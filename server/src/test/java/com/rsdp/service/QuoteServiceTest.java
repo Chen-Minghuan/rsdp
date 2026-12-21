@@ -135,6 +135,15 @@ class QuoteServiceTest {
     }
 
     @Test
+    void onlyLegacyFactoriesFallBackToPrimaryLevel() {
+        var factory = new com.rsdp.entity.FactoryMaster();
+        factory.setFactoryLevel("A");
+        assertThat(FactoryService.effectiveLevels(factory, List.of())).containsExactly("A");
+        assertThat(FactoryService.effectiveLevels(factory, List.of("B"))).containsExactly("B");
+        assertThat(FactoryService.effectiveLevels(null, null)).isEmpty();
+    }
+
+    @Test
     void generateQuote_shouldRejectRskuWhenFactoryNotCapable() {
         when(dataScopeHelper.canAccessRskuFactory(any())).thenReturn(true);
 
