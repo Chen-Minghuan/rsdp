@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Excel 和单品录入集成回归。只在成功取得本机测试端口后运行，默认在内存构造样本。RSDP_ENTRY_SAMPLES 可指定只读报价册目录。
+# Excel、单品及 PDF 画册录入集成回归。只在成功取得本机测试端口后运行，默认在内存构造样本。RSDP_ENTRY_SAMPLES 可指定只读报价册目录。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -20,4 +20,13 @@ sample_args=()
 if [[ -n "${RSDP_ENTRY_SAMPLES:-}" ]]; then
   sample_args+=("-Dentry.samples=$RSDP_ENTRY_SAMPLES")
 fi
-mvn -Dentry.isolated=true "${sample_args[@]}" -Dtest=ProductEntryLedgerTest,EntryFactoryMatcherTest,ProductEntryTaskControllerTest,EntryExcelIT,SingleEntryIT test
+if [[ -n "${RSDP_ENTRY_PDF:-}" ]]; then
+  sample_args+=("-Dentry.pdf=$RSDP_ENTRY_PDF")
+fi
+cases=ProductEntryLedgerTest,EntryFactoryMatcherTest,ProductEntryTaskControllerTest,EntryExcelIT,SingleEntryIT,PdfEntryIT
+if [[ "${RSDP_ENTRY_FULL:-}" == 1 ]]; then
+  export RSDP_TEST_POSTGRES_URL=jdbc:postgresql://127.0.0.1:55489/entry_test
+  export RSDP_TEST_POSTGRES_USER=rsdp RSDP_TEST_POSTGRES_PASSWORD=rsdp
+  cases='*Test,Test*,*Tests,*TestCase,EntryExcelIT,SingleEntryIT,PdfEntryIT'
+fi
+mvn -Dentry.isolated=true "${sample_args[@]}" "-Dtest=$cases" test
