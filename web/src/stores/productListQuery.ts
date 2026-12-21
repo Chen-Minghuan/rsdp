@@ -30,6 +30,8 @@ export const useProductListQueryStore = defineStore('productListQuery', () => {
   const priceMin = ref<number | null>(null)
   const priceMax = ref<number | null>(null)
   const hasPrimaryImage = ref<string | null>(null)
+  const aiStatus = ref<string | null>(null)
+  const entryBatch = ref<string>()
   const pendingClassification = ref(false)
   const sort = ref<ProductSort>('newest')
 
@@ -63,6 +65,8 @@ export const useProductListQueryStore = defineStore('productListQuery', () => {
     priceMin.value = null
     priceMax.value = null
     hasPrimaryImage.value = null
+    aiStatus.value = null
+    entryBatch.value = undefined
     pendingClassification.value = false
     sort.value = 'newest'
     dimA.value = []
@@ -76,7 +80,7 @@ export const useProductListQueryStore = defineStore('productListQuery', () => {
   }
 
   return {
-    page, size,
+    page, size, aiStatus, entryBatch,
     keyword, imageSearchId, supplierCode, rspuCode,
     categoryCode, productLevel, styleCode, sceneCode, materialTag,
     createdRange, priceMin, priceMax, hasPrimaryImage, pendingClassification, sort,

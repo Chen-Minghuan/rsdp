@@ -49,7 +49,22 @@ export interface EntryAdvice {
   }>
 }
 
+export type ReviewMode = 'manual' | 'suggest' | 'smart'
 export interface EntryMediaJob {
+  mode?: ReviewMode
+  saved?: boolean
+  automatic?: boolean
+  autoNote?: string
+  autoPending?: boolean
+  historical?: boolean
+  suggestionTaskId?: string
+  retryable?: boolean
+  current?: boolean
+  model?: string
+  confidence?: string
+  color?: string
+  fabric?: string[]
+  scene?: string[]
   draft: string
   name: string
   taskId: string
@@ -90,6 +105,7 @@ export interface EntryBook {
 }
 
 export interface EntryForm {
+  reviewMode?: ReviewMode
   book?: EntryBook
   recognize?: boolean
   vectorize?: boolean

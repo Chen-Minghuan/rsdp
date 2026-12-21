@@ -43,6 +43,8 @@ export interface FactoryProductEntryForm {
  * 产品列表查询参数。
  */
 export interface ProductListParams {
+  aiStatus?: string
+  entryBatch?: string
   sourceChannel?: string
   page?: number
   size?: number

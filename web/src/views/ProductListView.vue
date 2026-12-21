@@ -54,6 +54,10 @@ import type { ProductSort, ProductSummary, SpuStatusCounts, SpuStatusTab } from 
 import { entryActorLabel, hasVerifiedFactoryOwner, sourceLabel, sourceOptions } from '@/utils/catalogSource'
 import dayjs from 'dayjs'
 
+import ProductAiReview from '@/components/product/ProductAiReview.vue'
+import { aiFilters } from '@/utils/productAi'
+
+const aiIds = ref<string[]>([])
 const router = useRouter()
 const route = useRoute()
 const dialog = useDialog()
@@ -66,7 +70,7 @@ const signal = useRequestAbort()
 // 跳转详情页后列表组件卸载，返回时从 store 原样恢复，不再重置为默认 10 条/页
 const listQueryStore = useProductListQueryStore()
 const {
-  page, size,
+  page, size, aiStatus, entryBatch,
   keyword, imageSearchId, supplierCode, rspuCode,
   categoryCode, productLevel, styleCode, sceneCode, materialTag,
   createdRange, priceMin, priceMax, hasPrimaryImage, pendingClassification, sort,
@@ -293,6 +297,8 @@ const batchStatusSaving = ref(false)
 // ---------- 数据加载 ----------
 function buildParams(includeTab: boolean): import('@/types/product').ProductListParams {
   const params: import('@/types/product').ProductListParams = {
+    aiStatus: canUpdateProduct.value ? aiStatus.value || undefined : undefined,
+    entryBatch: entryBatch.value,
     page: page.value,
     size: size.value,
     keyword: imageSearchId.value ? undefined : keyword.value.trim() || undefined,
@@ -1076,6 +1082,15 @@ onMounted(async () => {
   viewMode.value = isPlatformStaff.value || !isFactoryAdmin.value || viewFullCatalog.value ? 'full' : 'own'
   // 支持从首页分级导航等入口带筛选参数进入
   const query = route.query
+  const fromEntry = typeof query.entryBatch === 'string' && canImportProduct.value
+  const changedBatch = fromEntry && entryBatch.value !== query.entryBatch
+  if (fromEntry) {
+    listQueryStore.reset()
+    sourceChannel.value = null
+    statusTab.value = 'onSale'
+    entryBatch.value = String(query.entryBatch)
+    router.replace({ query: { ...query, entryBatch: undefined } })
+  }
   if (typeof query.keyword === 'string') {
     keyword.value = query.keyword
     imageSearchId.value = undefined
@@ -1085,11 +1100,11 @@ onMounted(async () => {
   if (typeof query.materialTag === 'string') materialTag.value = query.materialTag
   loadDicts()
   loadFavoriteFolders()
-  refreshAll()
+  if (!changedBatch) refreshAll()
 })
 
 // 下拉类筛选变化即刷新（文本输入与日期范围由「搜索」按钮触发）
-watch([sourceChannel, categoryCode, productTypeCode, productLevel, styleCode, sceneCode, materialTag, hasPrimaryImage, pendingClassification, dimA, dimB, dimC, dimD, dimE, dimF, sixDimMatch, factoryCode, sort], () => {
+watch([aiStatus, entryBatch, sourceChannel, categoryCode, productTypeCode, productLevel, styleCode, sceneCode, materialTag, hasPrimaryImage, pendingClassification, dimA, dimB, dimC, dimD, dimE, dimF, sixDimMatch, factoryCode, sort], () => {
   page.value = 1
   refreshAll()
 })
@@ -1097,6 +1112,9 @@ watch([sourceChannel, categoryCode, productTypeCode, productLevel, styleCode, sc
 
 <template>
   <div class="product-list-page">
+    <n-modal :show="aiIds.length > 0" preset="card" title="批量 AI 复核" style="width:min(900px,95vw)" @update:show="v => { if (!v) aiIds = [] }">
+      <ProductAiReview v-if="aiIds.length" :ids="aiIds" @saved="refreshAll" />
+    </n-modal>
     <n-card title="产品库 · 商品列表" :bordered="false">
       <!-- 搜索行 -->
       <n-form label-placement="left" label-width="80" :show-feedback="false">
@@ -1243,6 +1261,9 @@ watch([sourceChannel, categoryCode, productTypeCode, productLevel, styleCode, sc
       <!-- 列表区 -->
       <div style="margin-top: 16px;">
         <n-space v-if="!isRecycledTab" style="margin-bottom: 4px;">
+          <n-tag v-if="entryBatch" closable @close="entryBatch = undefined">本次录入 · {{ entryBatch.slice(-8) }}</n-tag>
+          <n-select v-if="canUpdateProduct" v-model:value="aiStatus" clearable :options="aiFilters" placeholder="AI 识别状态" style="width: 160px" @update:value="selectedRowKeys = []" />
+          <n-button v-if="canUpdateProduct" :disabled="!hasSelection || selectedRowKeys.length > 500" @click="aiIds = [...selectedRowKeys]">批量 AI 复核</n-button>
           <n-button v-if="canUpdateProduct" type="primary" @click="handleBatchStatus">修改产品状态</n-button>
           <n-button v-if="canUpdateProduct && isPlatformStaff" @click="handleBatchPrice">按系数设置售价</n-button>
           <n-button

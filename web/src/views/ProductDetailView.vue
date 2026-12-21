@@ -35,6 +35,7 @@ import BasicInfoTab from '@/components/product/BasicInfoTab.vue'
 import VariantRskuTab from '@/components/product/VariantRskuTab.vue'
 import RelationTab from '@/components/product/RelationTab.vue'
 import AiInsightTab from '@/components/product/AiInsightTab.vue'
+import ProductAiReview from '@/components/product/ProductAiReview.vue'
 import { getProductDetail, updateProduct, deleteProduct, reRecognizeProduct } from '@/api/product'
 import { addFavorite, checkFavorites, listFavoriteFolders } from '@/api/favorite'
 import { listRskuByRspu, createRsku, deleteRsku, batchCreateRskus } from '@/api/rsku'
@@ -486,7 +487,7 @@ function confidenceText(confidence: string): string {
 /** 头部「更多操作」下拉：低频/高危操作收敛，主按钮区只留收藏与编辑。 */
 const moreActionOptions = computed<DropdownOption[]>(() => {
   const options: DropdownOption[] = []
-  if (canUpdateProduct.value && canManageProduct.value && canReRecognize.value) {
+  if (canUpdateProduct.value && canManageProduct.value && canReRecognize.value && detail.value?.rspu.status === 'processing') {
     options.push({ label: reRecognizeLabel.value, key: 'reRecognize' })
   }
   if (isPlatformStaff.value) {
@@ -1186,6 +1187,10 @@ onBeforeUnmount(() => confirmation?.destroy())
                 :style-options="positioningOptions" :material-options="materialOptions"
                 :fabric-options="fabricOptions" :scene-options="sceneOptions"
                 :color-options="colorOptions" :price-band-options="priceBandOptions"
+              />
+              <ProductAiReview
+                v-if="canUpdateProduct && canManageProduct && detail.rspu.status !== 'processing'"
+                :key="rspuId" :ids="[rspuId]" compact :updated="detail.rspu.updatedAt" @saved="loadDetail"
               />
             </section>
           </div>
