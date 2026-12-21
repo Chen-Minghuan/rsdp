@@ -13,7 +13,7 @@ export function useEntryApproval(jobs: Ref<EntryMediaJob[]>) {
   }))
   const visible = computed(() => groups.value[filter.value])
   const eligible = computed(() => visible.value.filter(j => j.canAdopt))
-  const chosen = computed(() => explicit.value ?? new Set(groups.value.recommended.map(j => j.taskId)))
+  const chosen = computed(() => explicit.value ?? new Set(groups.value.recommended.filter(j => !j.historical && j.mode !== 'suggest' && j.mode !== 'smart').map(j => j.taskId)))
   const selected = computed(() => eligible.value.filter(j => chosen.value.has(j.taskId)))
 
   function toggle(value: boolean, job?: EntryMediaJob) {

@@ -98,9 +98,32 @@ function expand(d: EntryDraft) {
           <n-checkbox v-model:checked="entry.recognize" :disabled="entry.busy">千问识别六维、风格与二级类型</n-checkbox>
           <n-checkbox v-model:checked="entry.vectorize" :disabled="entry.busy">生成以图搜图向量</n-checkbox>
         </n-space>
+        <n-space v-if="entry.recognize" align="center">
+          <span>识别后</span>
+          <n-radio-group v-model:value="entry.reviewMode" size="small">
+            <n-radio-button value="manual">人工复核</n-radio-button>
+            <n-radio-button value="smart">智能采纳</n-radio-button>
+            <n-radio-button value="suggest">仅生成建议</n-radio-button>
+          </n-radio-group>
+          <n-text depth="3">
+            {{ entry.reviewMode === 'smart' ? '仅对已验收的模型和品类自动补齐高置信度、无推测的完整建议，其他转人工。'
+              : entry.reviewMode === 'suggest' ? '保存建议，不预选、不自动写入。' : '完整建议默认勾选，核对后需点击通过复核并保存。' }}
+          </n-text>
+        </n-space>
         <n-text depth="3">
-          默认处理新建商品的主图，可取消勾选。调用外部接口可能产生费用，识别建议核对后才写入商品。
+          默认处理新建商品的主图，可取消勾选。调用外部接口可能产生费用。
         </n-text>
+      </n-space>
+      <n-space v-if="entry.done.length" align="center">
+        <strong>本次录入结果</strong>
+        <span>已入库 {{ counts.done }} / {{ entry.task.drafts.length }} 款</span>
+        <n-button
+          v-if="counts.blocked || counts.failed" size="small" secondary type="warning"
+          @click="query = ''; filter = counts.blocked ? 'blocked' : 'failed'"
+        >
+          处理异常 · 待核实 {{ counts.blocked }} / 写入失败 {{ counts.failed }}
+        </n-button>
+        <n-button size="small" @click="$router.push({ name: 'ProductList', query: { entryBatch: entry.task.id } })">查看本批商品</n-button>
       </n-space>
       <EntryMediaJobs
         v-if="entry.done.length" :key="entry.task.id" :id="entry.task.id"

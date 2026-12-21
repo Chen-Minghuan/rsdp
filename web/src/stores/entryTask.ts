@@ -19,6 +19,7 @@ export const useEntryTask = defineStore('entryTask', () => {
   const task = ref<EntryTask>()
   const records = ref<EntryRecord[]>([])
   const busy = ref(false)
+  const reviewMode = ref<import('@/types/entryTask').ReviewMode>('manual')
   const recognize = ref(true)
   const vectorize = ref(true)
   const selected = ref<string[]>([])
@@ -39,6 +40,7 @@ export const useEntryTask = defineStore('entryTask', () => {
     task.value = undefined
     specs.value = {}
     book.value = undefined
+    reviewMode.value = 'manual'
     recognize.value = true
     vectorize.value = true
     references.value = {}
@@ -111,7 +113,7 @@ export const useEntryTask = defineStore('entryTask', () => {
       .filter((p): p is [string, PriceColumnImportMode] => p[1] !== 'review')
       .map(([header, role]) => ({ header, role }))
     return {
-      recognize: recognize.value, vectorize: vectorize.value,
+      reviewMode: reviewMode.value, recognize: recognize.value, vectorize: vectorize.value,
       book: book.value,
       revision: task.value?.revision ?? 0, specifications: specs.value, references: references.value,
       settings: {
@@ -135,7 +137,7 @@ export const useEntryTask = defineStore('entryTask', () => {
     }
   }
 
-  watch(() => [form().settings, book.value, recognize.value, vectorize.value, specs.value, references.value, excel.rowImageOverrides], () => {
+  watch(() => [form().settings, book.value, reviewMode.value, recognize.value, vectorize.value, specs.value, references.value, excel.rowImageOverrides], () => {
     if (excel.mappingResponse?.entryTask && !busy.value) {
       dirty.value = true
       summary.value = undefined
@@ -268,6 +270,7 @@ export const useEntryTask = defineStore('entryTask', () => {
       // 保留服务端分组快照，撤回后再选择同一候选仍能找到原拆款编号。
       book.value = saved.form.book ? structuredClone(saved.form.book) : undefined
       specs.value = saved.form.specifications ?? {}
+      reviewMode.value = saved.form.reviewMode ?? 'manual'
       recognize.value = !!saved.form.recognize
       vectorize.value = !!saved.form.vectorize
       references.value = saved.form.references ?? {}
@@ -349,6 +352,6 @@ export const useEntryTask = defineStore('entryTask', () => {
     return changed
   }
 
-  return { task, records, book, recognize, vectorize, selected, specs, references, adopt, scope, busy, summary, missing, done, locked, eligible, dirty, savedAt,
+  return { task, records, book, reviewMode, recognize, vectorize, selected, specs, references, adopt, scope, busy, summary, missing, done, locked, eligible, dirty, savedAt,
     removeRecord, resume, preview, confirm, save: () => run(persist), refresh: () => run(loadRecords), reset }
 })

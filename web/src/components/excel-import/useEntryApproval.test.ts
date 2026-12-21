@@ -12,6 +12,22 @@ function job(n: number, overrides: Partial<EntryMediaJob> = {}): EntryMediaJob {
 }
 
 describe('主图建议复核', () => {
+  it('历史任务沿用人工复核，智能转人工和仅建议均不预选', () => {
+    const rows = ref([job(1), job(2, { mode: 'suggest' }), job(3, { mode: 'smart' })])
+    const selection = useEntryApproval(rows)
+    expect(selection.selected.value.map(j => j.taskId)).toEqual(['task1'])
+    selection.toggle(true, rows.value[1])
+    expect(selection.selected.value.map(j => j.taskId)).toEqual(['task1', 'task2'])
+  })
+  it('新任务失败后显示上次有效建议，须重新勾选', () => {
+    const rows = ref([job(1)])
+    const selection = useEntryApproval(rows)
+    rows.value = [job(2, { historical: true, suggestionTaskId: 'task1', status: 'failed' })]
+    expect(selection.selected.value).toEqual([])
+    selection.toggle(true, rows.value[0])
+    expect(selection.selected.value[0].suggestionTaskId).toBe('task1')
+  })
+
   it('含推测项的完整建议默认跨页选中，排除已有标注、缺项和失败', () => {
     const rows = ref([...Array.from({ length: 41 }, (_, n) => job(n)),
       job(41, { canAdopt: false, reviewReason: '已有标注' }),
