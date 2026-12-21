@@ -36,6 +36,7 @@ public class SingleEntryMedia {
     private final StorageService storage;
     private final ImageAssetsMapper images;
     private final AuditLogService audit;
+    private final PdfEntryAccess pdf;
 
     public record Temp(UUID id,int width,int height,String hash) {}
     public record Data(String type,byte[] bytes,String hash,String locator) {}
@@ -52,7 +53,7 @@ public class SingleEntryMedia {
         return store(file.getBytes(),json.createObjectNode().put("file",file.getOriginalFilename()));
     }
 
-    private Temp store(byte[] bytes,ObjectNode locator) throws IOException {
+    Temp store(byte[] bytes,ObjectNode locator) throws IOException {
         try (var stream=ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
             var readers=ImageIO.getImageReaders(stream);
             if (!readers.hasNext()) throw new BusinessException("无法读取图片，请改用 JPEG 或 PNG");
@@ -76,15 +77,21 @@ public class SingleEntryMedia {
 
     /** 图片只允许上传账号预览。 */
     public Data data(UUID id) {
-        return db.query("SELECT * FROM entry_single_media WHERE media_id=? AND owner_id=? AND expires_at>now()",
+        var data=db.query("SELECT * FROM entry_single_media WHERE media_id=? AND owner_id=? AND expires_at>now()",
             (r,i)->new Data(r.getString("content_type"),r.getBytes("pixels"),r.getString("content_hash"),r.getString("locator")),
             id,owner()).stream().findFirst().orElseThrow(()->new BusinessException(404,"临时图片已过期或无权访问"));
+        try {
+            var task=json.readTree(data.locator()).path("pdfTask");
+            if (task.isTextual()) pdf.read(task.asText());
+        } catch(IOException e) { throw new BusinessException("图片来源不可用"); }
+        return data;
     }
 
     /** 保留来源、相对框和原始尺寸。 */
     public Temp crop(UUID id,ProductBoundingBox box) throws IOException {
         if (!box.isValid()) throw new BusinessException("请核对裁剪边界");
         var input=data(id);
+        if (json.readTree(input.locator()).has("pdfTask")) throw new BusinessException("请回画册调整原图选框");
         var original=ImageIO.read(new ByteArrayInputStream(input.bytes));
         var locator=json.createObjectNode().put("parent",id.toString()).put("hash",input.hash);
         locator.set("original",json.readTree(input.locator));
@@ -103,12 +110,13 @@ public class SingleEntryMedia {
             WHERE owner_id=? AND content_hash=? AND expires_at>now() AND suggestion_cipher IS NOT NULL
             """,String.class,owner(),data.hash)) {
             var cached=ledger.open(cipher,ObjectNode.class);
+            if (!vision.suggestionVersion().equals(cached.path("model").asText())) continue;
             String filled=cached.path("categoryCode").asText()+"/"+cached.path("suggestedType").asText("");
             if (context.equals(cached.path("context").asText()) || context.equals(filled)) return cached;
         }
         if (category==null || category.isBlank()) category=vision.classifyCategory(new ByteArrayInputStream(data.bytes));
         if (category==null || category.isBlank()) throw new BusinessException("未识别品类，请手工选择");
-        var result=json.createObjectNode().put("context",context);
+        var result=json.createObjectNode().put("context",context).put("model",vision.suggestionVersion());
         if (type!=null && !type.isBlank()) result.put("suggestedType",type);
         var labels=processor.analyze(id.toString(),category,type,1,data.bytes,result);
         result.put("colorPrimaryName",labels.getColorPrimaryName());
@@ -131,11 +139,14 @@ public class SingleEntryMedia {
         catch (Exception e) { throw new BusinessException("图片不属于本商品"); }
     }
 
-    void retain(SingleEntry f) {
+    void retain(SingleEntry f) { retain(f,null); }
+
+    void retain(SingleEntry f,String pdfTask) {
         for (var p:f.pictures()) if (!p.id().contains(":") && db.update("""
             UPDATE entry_single_media SET expires_at=now()+interval '30 days'
             WHERE media_id=? AND owner_id=? AND expires_at>now()
-            """,temp(p.id()),owner())!=1) throw new BusinessException("临时图片已过期或无权使用");
+              AND (locator->>'pdfTask' IS NULL OR locator->>'pdfTask'=?)
+            """,temp(p.id()),owner(),pdfTask)!=1) throw new BusinessException("临时图片已过期或无权使用");
     }
 
     private static List<String> targets(Picture p) { return p.targets().isEmpty()?List.of(""):p.targets(); }
@@ -146,7 +157,7 @@ public class SingleEntryMedia {
         var links=new HashSet<List<String>>();
         var allowed=f.variants().stream().map(SingleEntry.Variant::id).toList();
         for (var p:f.pictures()) {
-            if (!ids.add(p.id()) || !Set.of("style","variant","module","bundle","scene","dimension","factory").contains(p.role())
+            if (!ids.add(p.id()) || !Set.of("style","variant","module","bundle","scene","dimension","factory","detail").contains(p.role())
                     || !allowed.containsAll(p.targets()) || p.targets().size()!=new HashSet<>(p.targets()).size())
                 throw new BusinessException("请核对图片用途和适用规格");
             for (String key:targets(p)) if (!links.add(List.of(p.id().split(":")[0],key,p.role())))
