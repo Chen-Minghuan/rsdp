@@ -5,6 +5,9 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.rsdp.controller.PdfEntryController;
 import com.rsdp.dto.ProductBoundingBox;
 import com.rsdp.dto.request.PdfEntry.*;
+import com.rsdp.dto.request.EntryTaskRequest;
+import com.rsdp.dto.request.ExcelAiMappingRequest;
+import com.rsdp.dto.request.CategoryMode;
 import com.rsdp.dto.request.SingleEntry;
 import com.rsdp.exception.BusinessException;
 import com.rsdp.security.SecurityUser;
@@ -22,11 +25,14 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.*;
+import org.springframework.transaction.support.TransactionTemplate;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -65,6 +71,231 @@ class PdfEntryIT {
             .stream().map(SimpleGrantedAuthority::new).toList();
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
             new SecurityUser(id,id,"disabled",roles),null,roles));
+    }
+
+    @Autowired ProductEntryService entries;
+    @Autowired TransactionTemplate transactions;
+
+    private byte[] jointWorkbook() throws Exception {
+        db.update("INSERT INTO factory_master(factory_code,factory_name,factory_level) VALUES('T001','录入回归工厂','A') ON CONFLICT DO NOTHING");
+        var out=new ByteArrayOutputStream();
+        try(var book=new org.apache.poi.xssf.usermodel.XSSFWorkbook()) {
+            var sheet=book.createSheet("沙发");
+            sheet.createRow(0).createCell(0).setCellValue("工厂：录入回归工厂");
+            var header=sheet.createRow(1);
+            var row=sheet.createRow(2);
+            var labels=List.of("型号","品名","尺寸","出厂价");
+            for(int i=0;i<labels.size();i++) header.createCell(i).setCellValue(labels.get(i));
+            row.createCell(0).setCellValue("IT"+UUID.randomUUID().toString().substring(0,8));
+            row.createCell(1).setCellValue("测试沙发");
+            row.createCell(2).setCellValue("2400*800*900");
+            row.createCell(3).setCellValue(2000);
+            book.write(out);
+        }
+        return out.toByteArray();
+    }
+
+    private ExcelAiMappingRequest sheetRequest(byte[] file) {
+        var upload=entries.upload(new MockMultipartFile("file","joint.xlsx","application/octet-stream",file),0);
+        var r=new ExcelAiMappingRequest();
+        r.setBatchId(upload.getBatchId());
+        r.setDefaultFactoryCode("T001");
+        r.setDefaultMaterialCode("MT");
+        r.setExpectedRevision(upload.getPreviewRevision());
+        r.setMapping(Map.of("型号","externalCode","品名","productName","尺寸","dimensions"));
+        r.setDefaultProductLevel("A");
+        r.setCategoryMode(CategoryMode.SINGLE);
+        r.setCategoryHint("FS");
+        r.setSelectedPriceColumns(List.of("出厂价"));
+        return r;
+    }
+
+    @Test void splitOnlyFirstAndSceneEvidenceRemainSeparateAcrossBatches() throws Exception {
+        byte[] file=jointWorkbook();
+        var first=sheetRequest(file);
+        var repeat=sheetRequest(file);
+        String id=start().task();
+        var image=api.parse(id,1,1,0,false).getData().images().getFirst();
+        var round=api.crop(id,2,new Crop(1,image.id(),new ProductBoundingBox(0,0,1,.42),1)).getData();
+        var square=api.crop(id,2,new Crop(1,image.id(),new ProductBoundingBox(0,.58,1,.42),1)).getData();
+        var pdf=api.save(id,new Save(2,List.of(item(1,round.id()),item(2,square.id()),item(3,null)),null)).getData();
+        var a=pdf.drafts().getFirst().id();
+        var b=pdf.drafts().get(1).id();
+        var unused=pdf.drafts().getLast().id();
+        var scene=new EntryTaskRequest.Picture("scene",List.of(3),false);
+        var decisions=new HashMap<Integer,EntryTaskRequest.Match>();
+        decisions.put(3,new EntryTaskRequest.Match(a,3,true,Map.of(round.id(),scene)));
+        decisions.put(-2,new EntryTaskRequest.Match(b,3,true,Map.of()));
+        var link=new EntryTaskRequest.Book(id,pdf.revision(),decisions);
+        var t=entries.save(new EntryTaskRequest(0,first,Map.of(),null,false,false,link));
+        assertEquals("blocked",t.drafts().getLast().state());
+        assertTrue(t.drafts().getLast().note().contains("报价"));
+        var other=new EntryTaskRequest.Book(id,pdf.revision(),Map.of(3,new EntryTaskRequest.Match(unused,3,true,Map.of())));
+        var second=entries.save(new EntryTaskRequest(0,repeat,Map.of(),null,false,false,other));
+        var otherSelection=new EntryTaskRequest.Selection(second.revision(),List.of(second.drafts().getFirst().id()));
+        var previous=entries.preview(second.id(),otherSelection);
+        var plan=entries.preview(t.id(),new EntryTaskRequest.Selection(t.revision(),List.of(t.drafts().getFirst().id())));
+        var partial=entries.confirm(t.id(),new EntryTaskRequest.Confirm(plan.token(),UUID.randomUUID()));
+        var split=partial.drafts().getFirst();
+        assertEquals("done",split.state(),split.note());
+        assertNull(partial.drafts().getLast().target());
+        assertEquals(square.hash(),db.queryForObject("SELECT content_hash FROM image_assets WHERE rspu_id=?",String.class,split.target()));
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM rsku_supply WHERE rspu_id=?",Integer.class,split.target()));
+        assertThrows(BusinessException.class,()->entries.preview(second.id(),otherSelection));
+        var raced=entries.confirm(second.id(),new EntryTaskRequest.Confirm(previous.token(),UUID.randomUUID()));
+        assertEquals("failed",raced.drafts().getFirst().state());
+        assertTrue(raced.drafts().getFirst().note().contains("其他批次"));
+        var again=entries.save(new EntryTaskRequest(raced.revision(),repeat,Map.of(),null,false,false,other));
+        assertEquals("blocked",again.drafts().getFirst().state());
+        entries.delete(again.id(),again.revision());
+        assertNotNull(api.preview(id,new Selection(pdf.revision(),List.of(unused))).getData().token());
+        var main=partial.drafts().getLast().id();
+        var noPrice=new EntryTaskRequest.Specification(null,null,null,"variant",List.of(),false,"single",
+            List.of(),Map.of(),null,null,false,false,null,true);
+        var reopened=entries.save(new EntryTaskRequest(partial.revision(),first,Map.of(),null,false,false,link));
+        assertEquals("blocked",reopened.drafts().getLast().state());
+        var saved=entries.save(new EntryTaskRequest(reopened.revision(),first,Map.of(3,noPrice),null,false,false,link));
+        var next=entries.preview(t.id(),new EntryTaskRequest.Selection(saved.revision(),List.of(main)));
+        var result=entries.confirm(t.id(),new EntryTaskRequest.Confirm(next.token(),UUID.randomUUID())).drafts().getLast();
+        assertEquals("done",result.state(),result.note());
+        assertNotEquals(split.target(),result.target());
+        assertEquals(round.hash(),db.queryForObject("SELECT content_hash FROM image_assets WHERE rspu_id=? AND NOT is_primary",
+            String.class,result.target()));
+        assertEquals("scene",db.queryForObject("SELECT role FROM product_image_binding WHERE rspu_id=?",String.class,result.target()));
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM rsku_supply WHERE rspu_id=?",Integer.class,result.target()));
+    }
+
+    @Test void changingBooksWithTheSameLocalGroupKeepsBothSplits() throws Exception {
+        var request=sheetRequest(jointWorkbook());
+        var first=start().task();
+        api.parse(first,1,1,0,false);
+        var a=api.save(first,new Save(2,List.of(item(1,null)),null)).getData();
+        var one=new EntryTaskRequest.Match(a.drafts().getFirst().id(),3,true,Map.of());
+        var link=new EntryTaskRequest.Book(first,a.revision(),Map.of(-1,one));
+        var saved=entries.save(new EntryTaskRequest(0,request,Map.of(),null,false,false,link));
+        var plan=entries.preview(saved.id(),new EntryTaskRequest.Selection(saved.revision(),List.of(saved.drafts().getFirst().id())));
+        var partial=entries.confirm(saved.id(),new EntryTaskRequest.Confirm(plan.token(),UUID.randomUUID()));
+        var original=partial.drafts().getFirst().target();
+        assertNotNull(original);
+        var detached=entries.save(new EntryTaskRequest(partial.revision(),request,Map.of()));
+        var second=start().task();
+        api.parse(second,1,1,0,false);
+        var b=api.save(second,new Save(2,List.of(item(1,null)),null)).getData();
+        var two=new EntryTaskRequest.Match(b.drafts().getFirst().id(),3,true,Map.of());
+        var collision=new EntryTaskRequest.Book(second,b.revision(),Map.of(-1,two));
+        assertThrows(BusinessException.class,()->entries.save(new EntryTaskRequest(detached.revision(),request,Map.of(),null,false,false,collision)));
+        var changed=new EntryTaskRequest.Book(second,b.revision(),Map.of(-2,two));
+        entries.save(new EntryTaskRequest(detached.revision(),request,Map.of(),null,false,false,changed));
+        var resumed=entries.get(saved.id());
+        assertEquals(two.candidate(),resumed.form().book().rows().get(-2).candidate());
+        assertEquals("blocked",resumed.drafts().getLast().state());
+        var next=entries.preview(saved.id(),new EntryTaskRequest.Selection(resumed.revision(),List.of(resumed.drafts().getFirst().id())));
+        var done=entries.confirm(saved.id(),new EntryTaskRequest.Confirm(next.token(),UUID.randomUUID()));
+        assertEquals(original,done.drafts().get(1).target());
+        assertNotNull(done.drafts().getFirst().target());
+        assertNotEquals(original,done.drafts().getFirst().target());
+        assertEquals(done.drafts().getFirst().target(),api.get(second).getData().drafts().getFirst().target());
+    }
+
+    @Test void jointSaveWaitsForBookBeforeUpdatingReservedCandidates() throws Exception {
+        var request=sheetRequest(jointWorkbook());
+        var id=start().task();
+        api.parse(id,1,1,0,false);
+        var items=List.of(item(1,null));
+        var pdf=api.save(id,new Save(2,items,null)).getData();
+        var candidate=pdf.drafts().getFirst().id();
+        var link=new EntryTaskRequest.Book(id,pdf.revision(),Map.of(3,new EntryTaskRequest.Match(candidate,3,true,Map.of())));
+        var saved=entries.save(new EntryTaskRequest(0,request,Map.of(),null,false,false,link));
+        try (var pool=Executors.newVirtualThreadPerTaskExecutor()) {
+            var waiting=transactions.execute(tx->{
+                db.queryForObject("SELECT task_id FROM product_entry_task WHERE task_id=? FOR UPDATE",String.class,id);
+                var future=pool.submit(()->{
+                    auth("book","ROLE_ADMIN");
+                    try {
+                        return assertThrows(BusinessException.class,()->entries.save(
+                            new EntryTaskRequest(saved.revision(),request,Map.of(),null,false,false,link)));
+                    } finally { logout(); }
+                });
+                long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(10);
+                while (!Boolean.TRUE.equals(db.queryForObject("""
+                        SELECT EXISTS(SELECT FROM pg_stat_activity WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid)))
+                        """,Boolean.class))) {
+                    if (future.isDone() || System.nanoTime()>deadline) fail("联合保存未等待画册锁");
+                    java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+                }
+                // 联合保存等待任务锁时不能持有候选行锁，否则独立保存会反向等待。
+                assertEquals(saved.id(),db.queryForObject(
+                    "SELECT joined_by FROM product_entry_draft WHERE draft_id=? FOR UPDATE NOWAIT",String.class,candidate));
+                api.save(id,new Save(pdf.revision(),items,null));
+                return future;
+            });
+            assertTrue(waiting.get(10,TimeUnit.SECONDS).getMessage().contains("草稿已更新"));
+            assertEquals(saved.id(),db.queryForObject("SELECT joined_by FROM product_entry_draft WHERE draft_id=?",String.class,candidate));
+        }
+    }
+
+    @Test void jointReviewReserveSplitAndReplay() throws Exception {
+        var r=sheetRequest(jointWorkbook());
+        var before=counts();
+        String id=start().task();
+        var image=api.parse(id,1,1,0,false).getData().images().getFirst();
+        var pic=api.crop(id,2,new Crop(1,image.id(),new ProductBoundingBox(0,0,1,.5),1)).getData();
+        var candidates=List.of(item(1,pic.id()),item(2,null),item(3,null));
+        var pdf=api.save(id,new Save(2,candidates,null)).getData();
+        UUID a=pdf.drafts().getFirst().id(), b=pdf.drafts().get(1).id();
+        var selected=new Selection(3,List.of(a));
+        var token=api.preview(id,selected).getData().token();
+        var rows=new HashMap<Integer,EntryTaskRequest.Match>();
+        rows.put(3,new EntryTaskRequest.Match(a,3,false,Map.of()));
+        var link=new EntryTaskRequest.Book(id,3,rows);
+        db.update("INSERT INTO factory_master(factory_code,factory_name,factory_level) VALUES('T002','其他工厂','A') ON CONFLICT DO NOTHING");
+        db.update("INSERT INTO entry_file_factory VALUES(?,'T002')",pdf.book().hash());
+        assertThrows(BusinessException.class,()->entries.save(new EntryTaskRequest(0,r,Map.of(),null,false,false,link)));
+        db.update("DELETE FROM entry_file_factory WHERE file_hash=?",pdf.book().hash());
+        var blocked=entries.save(new EntryTaskRequest(0,r,Map.of(),null,false,false,link));
+        String batch=blocked.id();
+        var main=blocked.drafts().getFirst();
+        assertEquals("blocked",main.state());
+        assertThrows(BusinessException.class,()->api.preview(id,selected));
+        assertThrows(BusinessException.class,()->api.discard(id,3));
+        assertThrows(BusinessException.class,()->api.confirm(id,new SingleEntry.Confirm(token,UUID.randomUUID())));
+        assertEquals(3,api.get(id).getData().revision());
+        rows.put(-1,new EntryTaskRequest.Match(a,3,true,Map.of()));
+        assertThrows(BusinessException.class,()->entries.save(new EntryTaskRequest(1,r,Map.of(),null,false,false,link)));
+        rows.remove(-1);
+        rows.put(-2,new EntryTaskRequest.Match(b,3,true,Map.of(),true));
+        var cover=new EntryTaskRequest.Picture("style",List.of(),true);
+        rows.put(3,new EntryTaskRequest.Match(a,3,true,Map.of(UUID.randomUUID(),cover)));
+        var forged=entries.save(new EntryTaskRequest(1,r,Map.of(),null,false,false,link));
+        assertThrows(BusinessException.class,()->entries.preview(batch,new EntryTaskRequest.Selection(forged.revision(),List.of(main.id()))));
+        rows.put(3,new EntryTaskRequest.Match(a,3,true,Map.of(pic.id(),cover)));
+        var saved=entries.save(new EntryTaskRequest(2,r,Map.of(),null,false,false,link));
+        var stale=entries.preview(batch,new EntryTaskRequest.Selection(saved.revision(),List.of(main.id())));
+        api.save(id,new Save(3,candidates,null));
+        assertThrows(BusinessException.class,()->entries.preview(batch,new EntryTaskRequest.Selection(saved.revision(),List.of(main.id()))));
+        assertThrows(BusinessException.class,()->api.confirm(id,new SingleEntry.Confirm(token,UUID.randomUUID())));
+        assertThrows(BusinessException.class,()->entries.confirm(batch,new EntryTaskRequest.Confirm(stale.token(),UUID.randomUUID())));
+        var current=entries.save(new EntryTaskRequest(3,r,Map.of(),null,false,false,new EntryTaskRequest.Book(id,4,rows)));
+        assertThrows(BusinessException.class,()->entries.confirm(batch,new EntryTaskRequest.Confirm(stale.token(),UUID.randomUUID())));
+        assertEquals(before,counts());
+        var plan=entries.preview(batch,new EntryTaskRequest.Selection(current.revision(),List.of(main.id())));
+        var command=new EntryTaskRequest.Confirm(plan.token(),UUID.randomUUID());
+        var result=entries.confirm(batch,command);
+        var done=result.drafts().getLast();
+        assertEquals("done",done.state(),done.note());
+        assertEquals(done.target(),api.get(id).getData().drafts().getFirst().target());
+        assertEquals(1,db.queryForObject("SELECT count(*) FROM rspu_variant WHERE rspu_id=? AND plan_evidence::text LIKE '%pdfHash%'",Integer.class,done.target()));
+        assertEquals(1,db.queryForObject("SELECT count(*) FROM image_assets WHERE rspu_id=? AND is_primary",Integer.class,done.target()));
+        var after=counts();
+        assertEquals(before.get(2)+1,after.get(2));
+        entries.confirm(batch,command);
+        assertEquals(after,counts());
+        var split=entries.preview(batch,new EntryTaskRequest.Selection(result.revision(),List.of(result.drafts().getFirst().id())));
+        var last=entries.confirm(batch,new EntryTaskRequest.Confirm(split.token(),UUID.randomUUID())).drafts().getFirst();
+        assertEquals("done",last.state(),last.note());
+        assertNotEquals(done.target(),last.target());
+        assertEquals(after.get(2),counts().get(2));
+        assertNull(api.get(id).getData().drafts().getLast().target());
     }
 
     Task start() throws Exception {
@@ -202,6 +433,64 @@ class PdfEntryIT {
         db.update("UPDATE entry_pdf_asset SET payload=? WHERE task_id=? AND kind='pdf'",original,id);
         assertNull(api.parse(id,2,3,0,true).getData().failure());
         assertEquals(page.preview().id(),api.get(id).getData().book().pages().getFirst().preview().id());
+    }
+
+    @Autowired ExcelAiImportService excel;
+
+    @Test void pairedOriginalsStayReadOnly() throws Exception {
+        if (System.getProperty("entry.pair.xls")==null) return;
+        Path xls=Path.of(System.getProperty("entry.pair.xls")), pdf=Path.of(System.getProperty("entry.pair.pdf"));
+        var before=counts();
+        String bookHash=ContentHashes.sha256Hex(Files.readAllBytes(pdf));
+        String sheetHash=ContentHashes.sha256Hex(Files.readAllBytes(xls));
+        var upload=entries.upload(new MockMultipartFile("file","pair.xls","application/vnd.ms-excel",Files.readAllBytes(xls)),0);
+        var h=upload.getHeaders();
+        var mapping=Map.of(h.get(1),"productName",h.get(2),"dimensions",h.get(4),"materialTags");
+        var data=excel.getPreviewData(upload.getBatchId(),mapping);
+        var lines=new HashMap<Integer,Map<String,String>>();
+        data.getRows().forEach(row->lines.put(row.getRowIndex(),row.getRawValues()));
+        var sample=List.of(18,36,38,44,45,53,57,58,63,64,73,74,77,78,79,80,81,82,83,87);
+        assertTrue(lines.keySet().containsAll(sample));
+        var t=api.upload(new MockMultipartFile("file","pair.pdf","application/pdf",Files.readAllBytes(pdf))).getData();
+        var pages=new HashMap<Integer,Page>();
+        long rev=t.revision();
+        for (int n:List.of(5,7,9,10,13,14,18,19,54,56,67,68,69,71,73,78,79,81,83,84)) {
+            var p=api.parse(t.task(),n,rev++,0,false).getData();
+            assertNull(p.failure(),"P"+n);
+            pages.put(n,p);
+        }
+        var dining=entries.switchWorkbookSection(upload.getBatchId(),1,0);
+        var diningRows=excel.getPreviewData(dining.getBatchId(),Map.of(dining.getHeaders().get(1),"productName",
+            dining.getHeaders().get(2),"dimensions")).getRows();
+        var stool=diningRows.stream().filter(row->row.getRowIndex()==13).findFirst().orElseThrow();
+        assertTrue(stool.getRawValues().get(dining.getHeaders().get(1)).contains("圆+方"));
+        var stools=pages.get(18).hints();
+        assertEquals(List.of("300*430","320*320*430"),stools.stream().map(Hint::size).toList());
+        assertEquals(stools.getLast().name(),pages.get(19).hints().getFirst().name());
+        var labels=pages.get(67).hints();
+        assertEquals(3,labels.size());
+        for(int i=0;i<3;i++) {
+            assertEquals(lines.get(77+i).get(h.get(1)).strip(),labels.get(i).name());
+            assertNull(labels.get(i).image());
+        }
+        var stoolPage=pages.get(18).preview().id();
+        var round=api.crop(t.task(),rev,new Crop(18,stoolPage,new ProductBoundingBox(.68,.14,.27,.53),1)).getData();
+        var square=api.crop(t.task(),rev,new Crop(18,stoolPage,new ProductBoundingBox(.835,.75,.135,.19),1)).getData();
+        assertNotEquals(round.hash(),square.hash());
+        assertEquals(round.id(),api.crop(t.task(),rev,new Crop(18,stoolPage,new ProductBoundingBox(.68,.14,.27,.53),1)).getData().id());
+        var hint=pages.get(9).hints().getFirst();
+        assertEquals(lines.get(44).get(h.get(1)).strip(),hint.name());
+        assertTrue(lines.get(44).get(h.get(2)).contains("2400"));
+        assertTrue(hint.size().contains("2380"));
+        assertEquals(lines.get(18).get(h.get(2)).strip(),pages.get(54).hints().getFirst().size());
+        assertEquals(pages.get(78).hints().getFirst().size(),pages.get(79).hints().getFirst().size());
+        assertNotEquals(lines.get(77).get(h.get(1)),lines.get(78).get(h.get(1)));
+        assertNotEquals(lines.get(78).get(h.get(1)),lines.get(79).get(h.get(1)));
+        assertEquals(before,counts());
+        assertEquals(bookHash,ContentHashes.sha256Hex(Files.readAllBytes(pdf)));
+        assertEquals(sheetHash,ContentHashes.sha256Hex(Files.readAllBytes(xls)));
+        System.out.printf("JOINT_SAMPLE rows=%d pages=%d%n",sample.size()+1,pages.size());
+        api.discard(t.task(),rev);
     }
 
     @Test void readOnlySample() throws Exception {

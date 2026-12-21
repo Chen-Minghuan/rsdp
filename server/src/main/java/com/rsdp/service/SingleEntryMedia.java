@@ -172,7 +172,7 @@ public class SingleEntryMedia {
         }
     }
 
-    private String create(String target,Data data,UUID draft) {
+    String create(String target,Data data,UUID draft) {
         String id=IdGenerator.imageId();
         String ext=data.type.substring(6);
         String path;

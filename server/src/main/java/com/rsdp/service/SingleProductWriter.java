@@ -478,6 +478,7 @@ class SingleProductWriter {
             var evidence=json.createObjectNode().put("draft",draft.toString()).put("source",v.source()).put("raw",v.size())
                 .put("unit",v.unit()).put("parameters",v.parameters()).put("operator",currentUserId())
                 .put("structure",v.structure()).put("direction",v.direction());
+            if (pdf!=null && pdf.batch()!=null) evidence.put("batch",pdf.batch()).put("row",pdf.row()).put("split",true);
             if (pdf!=null) evidence.put("pdfHash",pdf.hash()).put("sourceVersion",1).put("variant",v.id())
                 .set("candidatePages",json.valueToTree(pdf.pages()));
             if (auxiliaryOnly(v,size)) evidence.put("auxiliaryOnly",true);
@@ -506,7 +507,9 @@ class SingleProductWriter {
         return key;
     }
 
-    record PdfOrigin(String hash,List<Integer> pages) {}
+    record PdfOrigin(String hash,List<Integer> pages,String batch,Integer row) {
+        PdfOrigin(String hash,List<Integer> pages) { this(hash,pages,null,null); }
+    }
 
     Result write(SingleEntryService.Task task,UUID draft) {
         return write(task,draft,null);

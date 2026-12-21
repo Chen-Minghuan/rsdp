@@ -17,6 +17,9 @@ cat database/schema/*.sql | docker exec -i -e PGPASSWORD=rsdp "$container" psql 
 
 cd server
 sample_args=()
+if [[ -n "${RSDP_ENTRY_PAIR_XLS:-}" && -n "${RSDP_ENTRY_PAIR_PDF:-}" ]]; then
+  sample_args+=("-Dentry.pair.xls=$RSDP_ENTRY_PAIR_XLS" "-Dentry.pair.pdf=$RSDP_ENTRY_PAIR_PDF")
+fi
 if [[ -n "${RSDP_ENTRY_SAMPLES:-}" ]]; then
   sample_args+=("-Dentry.samples=$RSDP_ENTRY_SAMPLES")
 fi

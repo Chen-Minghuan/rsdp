@@ -99,6 +99,11 @@ public class PdfEntryService {
         return get(id);
     }
 
+    private void standalone(UUID draft) {
+        if (!db.queryForList("SELECT joined_by FROM product_entry_draft WHERE draft_id=? AND joined_by IS NOT NULL",draft).isEmpty())
+            throw new BusinessException(409,"该商品已关联 Excel，请从联合任务提交或先解除关联");
+    }
+
     private Line check(UUID id,Candidate item) {
         if (!item.verified()) throw new BusinessException("请先核实型号及图文归属");
         var f=item.form();
@@ -121,6 +126,7 @@ public class PdfEntryService {
         ProductEntryLedger.validate(ledger.drafts(id),input.ids());
         var lines=new ArrayList<Line>();
         for(var draft:task.drafts()) if (input.ids().contains(draft.id())) {
+            standalone(draft.id());
             try { lines.add(check(draft.id(),draft.item())); }
             catch(BusinessException ex) {
                 throw new BusinessException(ex.getCode(),"商品 #"+draft.item().key()+" · "+ex.getMessage());
@@ -133,13 +139,17 @@ public class PdfEntryService {
     /** 独立执行每款，确认后才创建正式商品、变体、报价、图片及向量任务。 */
     public void confirm(String id,SingleEntry.Confirm request) {
         access.read(id);
-        ledger.execute(id,owner(),request.token(),request.requestId(),cipher->access.read(id),work->{
+        ledger.execute(id,owner(),request.token(),request.requestId(),cipher->{
+            access.read(id);
+            for (var line:ledger.open(cipher,Plan.class).lines()) standalone(line.id());
+        },work->{
             var book=access.read(id);
             var plan=ledger.open(db.queryForObject("""
                 SELECT snapshot_cipher FROM product_entry_confirmation WHERE task_id=? AND token=?
                 """,String.class,id,request.token()),Plan.class);
             var frozen=plan.lines().stream().filter(l->l.id().equals(work.id())).findFirst().orElseThrow();
             var item=ledger.open(work.payload(),Candidate.class);
+            standalone(work.id());
             var current=check(work.id(),item);
             if (!current.salePrices().equals(frozen.salePrices())) throw new BusinessException("系统定价已变更，请重新核对");
             var task=new SingleEntryService.Task(id,0,new SingleEntryService.Original(null,null,null,true,null),null,item.form(),null);
@@ -155,6 +165,8 @@ public class PdfEntryService {
     public void discard(String id,long revision) {
         ledger.editable(id,owner(),revision);
         access.read(id);
+        if (!db.queryForList("SELECT draft_id FROM product_entry_draft WHERE task_id=? AND joined_by IS NOT NULL AND target_id IS NULL",id).isEmpty())
+            throw new BusinessException(409,"请先解除 Excel 联合任务的关联");
         db.update("UPDATE product_entry_task SET source_kind='pdf_closed',revision=revision+1 WHERE task_id=?",id);
         db.update("UPDATE product_entry_draft SET state='excluded' WHERE task_id=? AND target_id IS NULL",id);
         db.update("DELETE FROM entry_pdf_asset WHERE task_id=?",id);

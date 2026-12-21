@@ -9,7 +9,20 @@ import java.util.UUID;
 /** 保存整份 Excel 修订，版本号与 Excel 预览版本分别校验。 */
 public record EntryTaskRequest(long revision, @Valid @NotNull ExcelAiMappingRequest settings,
                                Map<Integer, Specification> specifications, Map<Integer,Component> references,
-                               boolean recognize, boolean vectorize) {
+                               boolean recognize, boolean vectorize, Book book) {
+    /** 保留独立工作簿的保存入口。 */
+    public EntryTaskRequest(long revision, ExcelAiMappingRequest settings, Map<Integer,Specification> specifications,
+                            Map<Integer,Component> references, boolean recognize, boolean vectorize) {
+        this(revision,settings,specifications,references,recognize,vectorize,null);
+    }
+    /** 正数键为工作表行，负数键为本工作簿任务内的拆款编号，关联由画册任务和候选 UUID 标识。 */
+    public record Book(String task,long revision,Map<Integer,Match> rows) {}
+    public record Match(UUID candidate,int sourceRow,boolean checked,Map<UUID,Picture> pictures,boolean originalQuoteVerified) {
+        /** 未明确指定时不确认拆款的原行报价。 */
+        public Match(UUID candidate,int sourceRow,boolean checked,Map<UUID,Picture> pictures) {
+            this(candidate,sourceRow,checked,pictures,false);
+        }
+    }
     /** 未选择时旧草稿绝不触发外部调用。 */
     public EntryTaskRequest(long revision, ExcelAiMappingRequest settings, Map<Integer,Specification> specifications,
                             Map<Integer,Component> references) {

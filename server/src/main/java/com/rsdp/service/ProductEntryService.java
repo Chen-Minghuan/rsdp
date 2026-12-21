@@ -29,6 +29,7 @@ public class ProductEntryService {
     private final ProductQueryService productQuery;
     private final org.springframework.transaction.PlatformTransactionManager transactions;
     private final EntryMedia media;
+    private final EntryBook books;
     private final EntryRelations relations;
     private final EntryCollection collection;
     private final ProductEntryLedger ledger;
@@ -327,6 +328,7 @@ public class ProductEntryService {
                 Boolean.class,id)))
             throw new BusinessException(409,"任务正在执行，请等待结束后再删除");
 
+        books.release(id);
         // 作废未提交的确认凭据。历史执行结果仍由草稿外键关联，不能级联删除。
         db.update("DELETE FROM product_entry_confirmation WHERE task_id=? AND status='preview' AND request_id IS NULL",id);
         db.update("UPDATE excel_import_batch SET status='entry_deleted', updated_at=now() WHERE batch_id=?",id);
@@ -398,7 +400,7 @@ public class ProductEntryService {
         var groups = excel.entryGroups(batch,form,collection.checks(id),new HashSet<>(pending));
         if (groups.isEmpty()) throw new BusinessException("没有可核对的商品，请检查映射");
         relations.validate(batch,form.references(),groups);
-        ledger.replace(id,groups.stream().map(group->{
+        ledger.replace(id,books.reserve(batch,form,groups.stream().map(group->{
             if (reference(form,group.rows())==null) return group;
             int row=group.rows().getFirst();
             var spec=spec(form,row);
@@ -407,7 +409,7 @@ public class ProductEntryService {
                 || request.getPreviewEdits()!=null && request.getPreviewEdits().stream().anyMatch(v->v.getRowIndex()==row))
                 throw new BusinessException("第 "+row+" 行引用与独立编辑冲突，请先撤销其中一项");
             return new ProductEntryLedger.Input(group.rows(),group.payload(),null,false);
-        }).toList());
+        }).toList()));
         db.update("UPDATE excel_import_batch SET factory_code=?,retention_hold=true WHERE batch_id=?",factory,id);
         if (form.revision()!=0) {
             db.update("UPDATE product_entry_task SET settings_cipher=?,revision=revision+1,updated_at=now() WHERE task_id=?",
@@ -439,6 +441,11 @@ public class ProductEntryService {
             var included = new HashSet<>(draft.rows());
             if (form.settings().getSkipRows()!=null) included.removeAll(form.settings().getSkipRows());
             count += included.size();
+            books.verifyHistory(batch,form,included);
+            if (draft.rows().getFirst()<0) {
+                books.check(form,included,new HashMap<>());
+                continue;
+            }
             var reuse=reference(form,included);
             if (reuse!=null) {
                 composition.referenceTarget(batch.getFactoryCode(),reuse);
@@ -468,9 +475,12 @@ public class ProductEntryService {
                     throw new BusinessException("共图只能选择本款参与提交的规格");
                 if (spec.imageRole()==null || !ROLES.contains(spec.imageRole()))
                     throw new BusinessException("请核对图片用途");
+                if (spec.primary() && form.book()!=null)
+                    primaries.putIfAbsent("style".equals(spec.imageRole())?-1:row,"excel");
                 if (spec.primary() && Set.of("scene","dimension").contains(spec.imageRole()))
                     throw new BusinessException("场景或尺寸证据不能设为主图");
             }
+            books.check(form,included,primaries);
         }
         return new Summary(token,selected.size()-reused,count,batch.getFactoryCode(),reused);
     }
@@ -496,12 +506,17 @@ public class ProductEntryService {
             var latest = source(id,true);
             if (!ledger.open(cipher,Frozen.class).equals(frozen(latest,form)))
                 throw new BusinessException(409,"图片或来源已变化，请重新预检");
+            books.verifySelection(form,previous.selection());
             excel.saveEntryTemplate(latest,form.settings());
         },work -> {
             var input = ledger.open(work.payload(),ExcelAiImportService.EntryRows.class);
             if (operatorVersion()!=authVersion) throw new BusinessException(403,"账号权限已变化，请重新登录后续办");
             excel.checkEntryFactory(batch.getFactoryCode());
-            var reuse=reference(form,input.values().stream().map(row -> Integer.valueOf(row.get("__rowIndex__"))).toList());
+            var rows=input.values().stream().map(row -> Integer.valueOf(row.get("__rowIndex__"))).toList();
+            books.verifyHistory(batch,form,rows);
+            var joint=books.check(form,rows,new HashMap<>());
+            if (rows.getFirst()<0) return books.split(form,rows.getFirst(),joint,work.id());
+            var reuse=reference(form,rows);
             if (reuse!=null) {
                 String existing=composition.referenceTarget(batch.getFactoryCode(),reuse);
                 return new ProductEntryLedger.Written(existing,"已复用本厂单品，未新增报价或改写原商品");
@@ -511,7 +526,8 @@ public class ProductEntryService {
             composition.verifyReferences(batch.getFactoryCode(),specs);
             var result = writer.write(input,specs);
             composition.save(batch.getFactoryCode(),specs,result.lines());
-            bind(work.id(),batch,form,result);
+            bind(work.id(),batch,form,result,joint);
+            books.complete(joint,result.target());
             String note=result.note();
             if (!media.finish(work.id(),result.target(),form) && (form.recognize() || form.vectorize()))
                 note="无可用封面，未发起图片任务"+(note==null?"":"，"+note);
@@ -532,7 +548,7 @@ public class ProductEntryService {
         return value==null ? new Specification(null,null,null,"variant",List.of(),false) : value;
     }
 
-    private void bind(UUID draft, ExcelImportBatch batch, EntryTaskRequest form, ExcelAiImportService.EntryResult result) {
+    private void bind(UUID draft, ExcelImportBatch batch, EntryTaskRequest form, ExcelAiImportService.EntryResult result, EntryBook.Source joint) {
         var specs = specifications(form,result.lines().stream().map(ExcelAiImportService.EntryLine::row).toList());
         var decisions = pictures(specs);
         var found = new HashSet<String>();
@@ -556,6 +572,8 @@ public class ProductEntryService {
                 facts.set("colorOptions",mapper.valueToTree(line.colors()));
                 facts.set("inherited",mapper.valueToTree(line.inherited()));
                 facts.put("finish",line.finish());
+                if (joint!=null && form.book().rows().containsKey(line.row()))
+                    books.evidence(facts,joint,form.book().rows().get(line.row()));
                 if (line.pendingCode()!=null) facts.put("pendingModel",line.pendingCode());
                 db.update("""
                     UPDATE rspu_variant SET plan_evidence=coalesce(plan_evidence,'[]'::jsonb)||jsonb_build_array(?::jsonb)
@@ -600,6 +618,20 @@ public class ProductEntryService {
                     for (String variant : variants.get(target))
                         bindImage(image,result.target(),variant,role,primary);
                 }
+            }
+        }
+        if (joint!=null) for (int row:variants.keySet()) {
+            var match=form.book().rows().get(row);
+            if (match==null || match.pictures()==null) continue;
+            for (var item:match.pictures().entrySet()) {
+                var pic=item.getValue();
+                String image=books.image(result.target(),item.getKey(),draft);
+                if ("style".equals(pic.role())) {
+                    bindImage(image,result.target(),null,pic.role(),pic.primary());
+                    if (pic.primary()) db.update("UPDATE image_assets SET is_primary=(image_id=?) WHERE rspu_id=? AND deleted_at IS NULL",
+                        image,result.target());
+                } else for (int target:pic.targets()) for (String variant:variants.get(target))
+                    bindImage(image,result.target(),variant,pic.role(),pic.primary());
             }
         }
         if (!found.containsAll(decisions.keySet())) throw new BusinessException("来源图片已变更，请重新核对选图");
