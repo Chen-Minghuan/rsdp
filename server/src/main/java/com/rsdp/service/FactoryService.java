@@ -471,13 +471,14 @@ public class FactoryService {
 
     private List<String> resolveCapableLevels(FactoryMaster factory,
                                               Map<String, List<String>> capabilityMap) {
-        List<String> levels = capabilityMap.get(factory.getFactoryCode());
-        if (levels == null || levels.isEmpty()) {
-            return factory.getFactoryLevel() != null
-                ? List.of(factory.getFactoryLevel())
-                : List.of();
-        }
-        return sortLevels(levels);
+        return sortLevels(effectiveLevels(factory, capabilityMap.get(factory.getFactoryCode())));
+    }
+
+    // 仅在没有能力声明时兼容历史主等级。显式声明不能与主等级取并集。
+    static List<String> effectiveLevels(FactoryMaster factory, List<String> declared) {
+        if (declared != null && !declared.isEmpty()) return declared;
+        return factory != null && StringUtils.hasText(factory.getFactoryLevel())
+            ? List.of(factory.getFactoryLevel()) : List.of();
     }
 
     /**
@@ -519,12 +520,7 @@ public class FactoryService {
             return List.of();
         }
 
-        List<String> levels = listCapableLevels(factoryCode);
-        // 老数据兼容： capability 表无记录时，默认至少具备主等级能力
-        if (levels.isEmpty()) {
-            return List.of(factory.getFactoryLevel());
-        }
-        return levels;
+        return effectiveLevels(factory, listCapableLevels(factoryCode));
     }
 
     /**

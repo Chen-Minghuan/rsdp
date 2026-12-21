@@ -27,9 +27,8 @@ function commonUnit(unit: string) {
     if (!entry.specs[row].unit) entry.specs[row].unit = unit
   }
 }
-const kinds = [{ label: '普通单件', value: 'single' }, { label: '原子模块', value: 'module' }, { label: '整套 / 预设', value: 'bundle' }]
-const roles = ['规格图', '款式封面', '模块图', '组合图', '场景图', '尺寸图', '工厂实拍'].map((label, i) =>
-  ({ label, value: ['variant', 'style', 'module', 'bundle', 'scene', 'dimension', 'factory'][i] }))
+import EntryGeometry from '@/components/product/EntryGeometry.vue'
+import { kinds, roles } from '@/utils/entryOptions'
 const options = computed(() => props.rows.map(value => {
   const s = entry.specs[value]
   return { value, label: ['第 ' + value + ' 行', s.structure, s.direction].filter(Boolean).join(' · ') }
@@ -171,12 +170,7 @@ async function load() {
           :value="entry.specs[row].kind ?? 'single'" :options="kinds" style="width: 130px"
           @update:value="(v: EntrySpec['kind']) => setKind(row, v)"
         />
-        <n-input v-model:value="entry.specs[row].structure" :maxlength="96" placeholder="结构 / 模块 / 构型" style="width: 172px" />
-        <n-input v-model:value="entry.specs[row].direction" :maxlength="48" placeholder="方向，例如正视左" style="width: 160px" />
-        <n-select
-          v-model:value="entry.specs[row].unit" clearable placeholder="原单位" style="width: 105px"
-          :options="['mm', 'cm', 'm'].map(value => ({ label: value, value }))"
-        />
+        <entry-geometry v-model:structure="entry.specs[row].structure" v-model:direction="entry.specs[row].direction" v-model:unit="entry.specs[row].unit" />
       </n-space>
       <n-space v-if="entry.specs[row].kind === 'bundle'" align="center">
         <n-select

@@ -150,7 +150,7 @@ public class QuoteService {
         Map<String, FactoryMaster> factoryMap = batchFactoryMap(rskus);
 
         // 校验每个 RSKU 所属工厂是否具备对应产品等级能力
-        validateFactoryCapabilities(rskus);
+        validateFactoryCapabilities(rskus, factoryMap);
 
         Map<String, String> primaryImageUrlMap = batchPrimaryImageUrls(rspuMap.values().stream()
             .map(RspuMaster::getRspuId).toList());
@@ -207,7 +207,7 @@ public class QuoteService {
             .collect(Collectors.toMap(RspuMaster::getRspuId, r -> r));
     }
 
-    private void validateFactoryCapabilities(List<RskuSupply> rskus) {
+    private void validateFactoryCapabilities(List<RskuSupply> rskus, Map<String, FactoryMaster> factories) {
         List<String> factoryCodes = rskus.stream()
             .map(RskuSupply::getFactoryCode)
             .filter(StringUtils::hasText)
@@ -224,7 +224,8 @@ public class QuoteService {
                 if (productLevel == null || productLevel.isBlank()) {
                     return false;
                 }
-                List<String> capableLevels = capableLevelsMap.getOrDefault(rsku.getFactoryCode(), List.of());
+                String code = rsku.getFactoryCode();
+                List<String> capableLevels = FactoryService.effectiveLevels(factories.get(code), capableLevelsMap.get(code));
                 return !capableLevels.contains(productLevel);
             })
             .map(RskuSupply::getRskuId)

@@ -59,6 +59,10 @@ public class PublicProductDetailResponse {
         private Boolean primary;
         /** 挂接的变体 ID（变体专属图，可能为空）。 */
         private String variantId;
+        /** 全部生效的适用规格。整款适用时为空。 */
+        private List<String> variantIds;
+        /** 在对应规格内被选为主图的范围，独立于整款主图。 */
+        private List<String> primaryVariantIds;
     }
 
     /**

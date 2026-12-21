@@ -6,6 +6,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rsdp.common.PageResult;
 import com.rsdp.dto.response.PublicCategoryResponse;
+import com.rsdp.dto.response.ProductDetailResponse.ImageBinding;
 import com.rsdp.dto.response.PublicProductDetailResponse;
 import com.rsdp.dto.response.PublicProductItemResponse;
 import com.rsdp.dto.response.PublicSceneResponse;
@@ -111,7 +112,7 @@ public class PublicCatalogService {
         if (StringUtils.hasText(seatCount)) {
             // 座位数存于变体 dimensions JSONB（键名兼容 seat_count / seatCount 两种写法）
             wrapper.apply("EXISTS (SELECT 1 FROM rspu_variant v WHERE v.rspu_id = rspu_master.rspu_id"
-                + " AND v.deleted_at IS NULL"
+                + " AND v.deleted_at IS NULL AND (v.status='active' OR v.status IS NULL)"
                 + " AND COALESCE(v.dimensions->>'seat_count', v.dimensions->>'seatCount') = {0})",
                 seatCount.trim());
         }
@@ -238,9 +239,8 @@ public class PublicCatalogService {
      * @return rspuId → 主图访问地址
      */
     private Map<String, String> batchPrimaryImageUrls(List<String> rspuIds) {
-        QueryWrapper<ImageAssets> wrapper = new QueryWrapper<ImageAssets>()
+        QueryWrapper<ImageAssets> wrapper = primaryImages()
             .in("rspu_id", rspuIds)
-            .eq("is_primary", true)
             .orderByDesc("created_at");
         List<ImageAssets> images = imageAssetsMapper.selectList(wrapper);
         Map<String, String> result = new HashMap<>();
@@ -260,6 +260,7 @@ public class PublicCatalogService {
     private Map<String, Long> batchVariantCounts(List<String> rspuIds) {
         List<Map<String, Object>> rows = rspuVariantMapper.selectMaps(new QueryWrapper<RspuVariant>()
             .select("rspu_id", "COUNT(*) AS cnt")
+            .and(v -> v.eq("status", STATUS_ACTIVE).or().isNull("status"))
             .in("rspu_id", rspuIds)
             .groupBy("rspu_id"));
         Map<String, Long> result = new HashMap<>();
@@ -276,8 +277,7 @@ public class PublicCatalogService {
      * @return 图片访问地址，无在售产品图时为 null
      */
     private String findSceneRepresentImage(String sceneCode) {
-        List<ImageAssets> images = imageAssetsMapper.selectList(new QueryWrapper<ImageAssets>()
-            .eq("is_primary", true)
+        List<ImageAssets> images = imageAssetsMapper.selectList(primaryImages()
             .apply("rspu_id IN (SELECT rspu_id FROM rspu_scene WHERE scene_code = {0})", sceneCode)
             .apply("rspu_id IN (SELECT rspu_id FROM rspu_master WHERE status = {0} AND deleted_at IS NULL)",
                 STATUS_ACTIVE)
@@ -339,30 +339,50 @@ public class PublicCatalogService {
         detail.setSixDimTagLabels(displayTags);
         detail.setKeySpecs(parseObjectMap(rspu.getKeySpecs()));
         detail.setCreatedAt(rspu.getCreatedAt());
-        detail.setImages(listImageItems(rspuId));
         detail.setVariants(listVariantItems(rspu));
+        var active = detail.getVariants().stream().map(PublicProductDetailResponse.VariantItem::getVariantId)
+            .collect(Collectors.toSet());
+        detail.setImages(listImageItems(rspuId, active));
         return detail;
     }
 
-    /**
-     * 查询产品的全部图片（主图在前，同序按创建时间升序）。
-     *
-     * @param rspuId RSPU ID
-     * @return 图片项列表
-     */
-    private List<PublicProductDetailResponse.ImageItem> listImageItems(String rspuId) {
+    // 历史图片可能只挂在规格列。停用规格后不可再作为款式列表或空间封面。
+    private QueryWrapper<ImageAssets> primaryImages() {
+        return new QueryWrapper<ImageAssets>().eq("is_primary", true).apply("""
+            (variant_id IS NULL OR EXISTS (SELECT 1 FROM rspu_variant v
+              WHERE v.variant_id=image_assets.variant_id AND v.rspu_id=image_assets.rspu_id
+                AND v.deleted_at IS NULL AND (v.status='active' OR v.status IS NULL)))
+            """);
+    }
+
+    // 新绑定按资源聚合，防止多规格共享图在画廊重复。旧图仍读取单规格列。
+    private List<PublicProductDetailResponse.ImageItem> listImageItems(String rspuId, java.util.Set<String> active) {
         List<ImageAssets> images = imageAssetsMapper.selectList(new QueryWrapper<ImageAssets>()
             .eq("rspu_id", rspuId)
             .orderByDesc("is_primary")
-            .orderByAsc("created_at"));
-        return images.stream().map(image -> {
-            PublicProductDetailResponse.ImageItem item = new PublicProductDetailResponse.ImageItem();
+            .orderByAsc("display_order", "created_at", "image_id"));
+        if (images.isEmpty()) return List.of();
+        var bindings = imageAssetsMapper.bindings(rspuId).stream().collect(Collectors.groupingBy(ImageBinding::imageId));
+        var result = new ArrayList<PublicProductDetailResponse.ImageItem>();
+        for (var image : images) {
+            var links = bindings.getOrDefault(image.getImageId(), List.of());
+            boolean whole = links.isEmpty() ? image.getVariantId() == null
+                : links.stream().anyMatch(b -> b.variantId() == null);
+            var targets = links.isEmpty() ? java.util.stream.Stream.ofNullable(image.getVariantId())
+                : links.stream().map(ImageBinding::variantId).filter(java.util.Objects::nonNull);
+            var ids = targets.filter(active::contains).distinct().sorted().toList();
+            if (!whole && ids.isEmpty()) continue;
+            var item = new PublicProductDetailResponse.ImageItem();
             item.setImageId(image.getImageId());
             item.setUrl(imageUrl(image.getImageId()));
             item.setPrimary(image.getPrimary());
-            item.setVariantId(image.getVariantId());
-            return item;
-        }).toList();
+            item.setVariantId(!whole && ids.size() == 1 ? ids.getFirst() : null);
+            item.setVariantIds(whole ? List.of() : ids);
+            item.setPrimaryVariantIds(links.stream().filter(ImageBinding::primary).map(ImageBinding::variantId)
+                .filter(java.util.Objects::nonNull).filter(active::contains).distinct().sorted().toList());
+            result.add(item);
+        }
+        return result;
     }
 
     /**
@@ -374,6 +394,7 @@ public class PublicCatalogService {
     private List<PublicProductDetailResponse.VariantItem> listVariantItems(RspuMaster rspu) {
         List<RspuVariant> variants = rspuVariantMapper.selectList(new QueryWrapper<RspuVariant>()
             .eq("rspu_id", rspu.getRspuId())
+            .and(v -> v.eq("status", STATUS_ACTIVE).or().isNull("status"))
             .orderByAsc("created_at"));
         Map<String,BigDecimal> derived=PricingService.derived(rspu)?catalogMarkup.prices(List.of(rspu),true,null):Map.of();
         return variants.stream().map(variant -> {
