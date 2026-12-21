@@ -80,6 +80,12 @@ export const routes = [
     meta: { requiresAuth: true, permissions: [PERMISSIONS.PRODUCT_IMPORT] }
   },
   {
+    path: '/products/single-entry',
+    name: 'SingleEntry',
+    component: () => import('@/views/SingleEntryView.vue'),
+    meta: { requiresAuth: true, permissions: [PERMISSIONS.PRODUCT_CREATE, PERMISSIONS.PRODUCT_UPDATE], roles: [ROLES.ADMIN, ROLES.EDITOR, ROLES.FACTORY_ADMIN] }
+  },
+  {
     path: '/products/manual-entry',
     name: 'ProductManualEntry',
     component: () => import('@/views/ProductManualEntryView.vue'),

@@ -1137,6 +1137,9 @@ onBeforeUnmount(() => confirmation?.destroy())
         <n-button :type="isFavorited ? 'error' : 'default'" :loading="favoriteLoading" @click="toggleFavorite">
           {{ isFavorited ? '♥ 已收藏' : '♡ 收藏' }}
         </n-button>
+        <n-button v-if="canUpdateProduct && canManageProduct" @click="router.push({ name: 'SingleEntry', query: { target: rspuId, factory: isFactoryAdmin ? detail.rspu.ownerFactoryCode : undefined } })">
+          统一编辑
+        </n-button>
         <n-button v-if="canUpdateProduct && canManageProduct" type="primary" @click="openEditModal">
           编辑元数据
         </n-button>

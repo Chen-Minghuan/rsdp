@@ -289,6 +289,7 @@ function viewCreatedProduct() {
 <template>
   <div style="padding: 24px; max-width: 900px; margin: 0 auto;">
     <n-card title="手工录入（传统表单）">
+      <template #header-extra><n-button @click="router.push('/products/single-entry')">打开统一录入与草稿</n-button></template>
       <n-alert type="info" :bordered="false" style="margin-bottom: 16px;">
         传统手工录入：不调用 AI 识别，按表单直接创建产品与默认变体；工厂报价可后续在产品详情页补充。
       </n-alert>

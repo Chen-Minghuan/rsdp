@@ -395,6 +395,7 @@ function viewCreatedProduct() {
 <template>
   <div style="padding: 24px; max-width: 900px; margin: 0 auto;">
     <n-card title="工厂单条录入">
+      <template #header-extra><n-button @click="router.push('/products/single-entry')">打开统一录入与草稿</n-button></template>
       <n-alert v-if="errorMessage" type="error" closable style="margin-bottom: 16px;" @close="errorMessage = ''">
         {{ errorMessage }}
       </n-alert>
