@@ -199,6 +199,32 @@ class ProductEntryLedger {
         });
     }
 
+    /** 单品只需一个事务。写入失败时连同凭据状态一起回滚，可继续编辑。 */
+    String single(String task, String owner, UUID token, UUID key, Consumer<String> verify,
+                  Function<Work, String> writer) {
+        long revision = lock(task, owner);
+        Receipt receipt = find(task, token);
+        if (key == null || receipt.selection().size() != 1) throw new BusinessException("无效提交");
+        UUID id = receipt.selection().getFirst();
+        if ("done".equals(receipt.status()) && key.equals(receipt.requestId())) {
+            return db.queryForObject("SELECT target_id FROM product_entry_outcome WHERE token=? AND draft_id=?",
+                String.class, token, id);
+        }
+        validate(drafts(task), receipt.selection());
+        if (!"preview".equals(receipt.status()) || db.update("""
+            UPDATE product_entry_confirmation SET request_id=?, status='done'
+            WHERE token=? AND revision=? AND expires_at>now()
+            """, key, token, revision) != 1) throw new BusinessException(409, "确认已过期，请重新核对");
+        verify.accept(db.queryForObject("SELECT snapshot_cipher FROM product_entry_confirmation WHERE token=?",
+            String.class, token));
+        String payload = db.queryForObject("SELECT payload_cipher FROM product_entry_draft WHERE draft_id=? AND task_id=?",
+            String.class, id, task);
+        String target = Objects.requireNonNull(writer.apply(new Work(id, payload)));
+        record(token, id, new Written(target, null));
+        db.update("UPDATE product_entry_task SET revision=revision+1,updated_at=now() WHERE task_id=?", task);
+        return target;
+    }
+
     private boolean completed(String task, String owner, UUID token, UUID id) {
         lock(task, owner);
         return !db.queryForList("SELECT 1 FROM product_entry_outcome WHERE token=? AND draft_id=?", token, id).isEmpty();

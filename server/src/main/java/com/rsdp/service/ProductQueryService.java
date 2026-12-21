@@ -906,7 +906,7 @@ public class ProductQueryService {
         }
 
         List<ImageAssets> images = imageAssetsMapper.selectList(
-            new QueryWrapper<ImageAssets>().eq("rspu_id", rspuId).orderByDesc("is_primary")
+            new QueryWrapper<ImageAssets>().eq("rspu_id", rspuId).orderByDesc("is_primary").orderByAsc("display_order","image_id")
         );
         // AI 识别记录（含原始 OCR、模型输出）仅对平台运营人员返回，其他角色只看解析后的产品标签
         List<AiRecognition> recognitions = SecurityOperatorContext.isPlatformStaff()
@@ -1195,6 +1195,11 @@ public class ProductQueryService {
      */
     @Transactional
     public String updateProduct(String rspuId, ProductUpdateRequest request) {
+        return updateProduct(rspuId, request, false);
+    }
+
+    // 单品确认在外层事务持有商品锁，仅写入已验证的差异列。
+    String updateProduct(String rspuId, ProductUpdateRequest request, boolean single) {
         RspuMaster rspu = rspuMapper.selectForUpdate(rspuId);
         if (rspu == null) {
             throw new ResourceNotFoundException("产品不存在: " + rspuId);
@@ -1220,7 +1225,9 @@ public class ProductQueryService {
         String styleCode = null;
         if (styleCodes == null && StringUtils.hasText(request.getPositioningLabel())) {
             styleCode = request.getPositioningLabel().trim().toUpperCase();
-            validateDictCode("style", styleCode);
+            boolean grade = single && "OF".equals(rspu.getCategoryCode()) && dictService.listByType("grade").stream()
+                .anyMatch(d -> d.getDictCode().equalsIgnoreCase(request.getPositioningLabel()));
+            if (!grade) validateDictCode("style", styleCode);
             rspu.setPositioningLabel(styleCode);
         }
         if (request.getColorPrimaryName() != null) {
@@ -1322,13 +1329,41 @@ public class ProductQueryService {
         rspu.setManualOverrideFields(overrideFields);
 
         rspu.setUpdatedAt(LocalDateTime.now());
-        rspuMapper.updateById(rspu);
+        if (single) {
+            var delta = new RspuMaster();
+            delta.setUpdatedAt(rspu.getUpdatedAt());
+            delta.setManualOverrideFields(overrideFields);
+            if (request.getColorPrimaryName()!=null) delta.setColorPrimaryName(rspu.getColorPrimaryName());
+            if (request.getPositioningLabel()!=null) delta.setPositioningLabel(rspu.getPositioningLabel());
+            if (request.getProductLevel()!=null) delta.setProductLevel(rspu.getProductLevel());
+            if (request.getProductTypeCode()!=null) delta.setProductTypeCode(rspu.getProductTypeCode());
+            if (request.getSixDimTags()!=null) delta.setSixDimTags(rspu.getSixDimTags());
+            if (request.getWarrantyYears()!=null) delta.setWarrantyYears(rspu.getWarrantyYears());
+            if (request.getSceneTags()!=null) delta.setSceneTags(rspu.getSceneTags());
+            if (request.getMaterialTags()!=null) delta.setMaterialTags(rspu.getMaterialTags());
+            if (request.getFabricTags()!=null) delta.setFabricTags(rspu.getFabricTags());
+            var where = new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<RspuMaster>()
+                .eq(RspuMaster::getRspuId, rspuId);
+            if (request.getProductName()!=null) where.set(RspuMaster::getProductName,rspu.getProductName());
+            rspuMapper.update(delta,where);
+        } else {
+            rspuMapper.updateById(rspu);
+        }
 
         if (styleCodes != null) {
             updateStyles(rspuId, styleCodes);
         } else if (StringUtils.hasText(styleCode)
             && !styleCode.equals(oldPositioningLabel)) {
-            updatePrimaryStyle(rspuId, styleCode);
+            if (single) {
+                var styles = new ArrayList<>(listStyleCodes(rspuId, oldPositioningLabel));
+                styles.remove(oldPositioningLabel);
+                styles.remove(styleCode);
+                if (dictService.listByType("style").stream().anyMatch(d -> d.getDictCode().equals(rspu.getPositioningLabel())))
+                    styles.addFirst(styleCode);
+                updateStyles(rspuId, styles);
+            } else {
+                updatePrimaryStyle(rspuId, styleCode);
+            }
         }
 
         if (sceneCodes != null

@@ -538,7 +538,7 @@ public class ProductService {
     /**
      * 创建并落库 RSPU（active + 待复核），写审计日志，并补写风格/场景关联表。
      */
-    private RspuMaster insertRspuForEntry(String categoryCode, String positioningLabel, String colorPrimaryName,
+    RspuMaster insertRspuForEntry(String categoryCode, String positioningLabel, String colorPrimaryName,
                                           List<String> materialTags, List<String> fabricTags, List<String> sceneTags,
                                           Map<String, Object> sixDimTags, String productTypeCode,
                                           String productLevel, Integer warrantyYears, Object keySpecs,
@@ -695,7 +695,7 @@ public class ProductService {
      *
      * @return 发放的编码；null 表示发号失败，rspu_code 留空
      */
-    private String assignRspuCode(RspuMaster rspu) {
+    String assignRspuCode(RspuMaster rspu) {
         return rspuCodeService.tryAssignCode(rspu.getRspuId(), rspu.getCategoryCode(), rspu.getPositioningLabel());
     }
 

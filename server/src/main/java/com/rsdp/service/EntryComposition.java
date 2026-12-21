@@ -140,7 +140,7 @@ class EntryComposition {
         return verifiedSupply(line.variants().getFirst(),line.supplies().getFirst(),factory,kind);
     }
 
-    private String verifiedSupply(String variant,String id,String factory,String kind) {
+    String verifiedSupply(String variant,String id,String factory,String kind) {
         var found = db.queryForList("""
             SELECT s.rsku_id FROM rsku_supply s JOIN rspu_variant v ON v.variant_id=s.variant_id
             WHERE s.rsku_id=? AND s.factory_code=? AND s.variant_id=? AND s.deleted_at IS NULL
