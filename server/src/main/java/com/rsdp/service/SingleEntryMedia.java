@@ -15,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
@@ -29,6 +30,9 @@ public class SingleEntryMedia {
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private final ImageUploadValidator validator;
+    private final ProductEntryLedger ledger;
+    private final EntryMediaProcessor processor;
+    private final VisionService vision;
     private final StorageService storage;
     private final ImageAssetsMapper images;
     private final AuditLogService audit;
@@ -86,6 +90,30 @@ public class SingleEntryMedia {
         locator.set("original",json.readTree(input.locator));
         locator.set("box",json.valueToTree(box));
         return store(ImageCropper.cropToJpeg(original,box,0.94f),locator);
+    }
+
+    /** 只生成建议。同一账号、图片、品类和类型串行复用，绝不创建商品。 */
+    @Transactional
+    public ObjectNode suggest(UUID id,String category,String type) {
+        var data=data(id);
+        String context=Objects.toString(category,"")+"/"+Objects.toString(type,"");
+        db.queryForList("SELECT pg_advisory_xact_lock(hashtext(?))",owner()+data.hash);
+        for (var cipher:db.queryForList("""
+            SELECT suggestion_cipher FROM entry_single_media
+            WHERE owner_id=? AND content_hash=? AND expires_at>now() AND suggestion_cipher IS NOT NULL
+            """,String.class,owner(),data.hash)) {
+            var cached=ledger.open(cipher,ObjectNode.class);
+            String filled=cached.path("categoryCode").asText()+"/"+cached.path("suggestedType").asText("");
+            if (context.equals(cached.path("context").asText()) || context.equals(filled)) return cached;
+        }
+        if (category==null || category.isBlank()) category=vision.classifyCategory(new ByteArrayInputStream(data.bytes));
+        if (category==null || category.isBlank()) throw new BusinessException("未识别品类，请手工选择");
+        var result=json.createObjectNode().put("context",context);
+        if (type!=null && !type.isBlank()) result.put("suggestedType",type);
+        var labels=processor.analyze(id.toString(),category,type,1,data.bytes,result);
+        result.put("colorPrimaryName",labels.getColorPrimaryName());
+        db.update("UPDATE entry_single_media SET suggestion_cipher=? WHERE media_id=?",ledger.seal(result),id);
+        return result;
     }
 
     List<Picture> original(String target) {

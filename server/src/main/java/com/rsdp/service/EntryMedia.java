@@ -88,7 +88,10 @@ class EntryMedia {
 
     private void enqueue(UUID draft,String target,ImageAssets cover,boolean recognize,boolean vectorize,
                          String attempt,String previous,String operator) {
-        var input=json.createObjectNode().put("source","excel_import").put("entryDraft",draft.toString())
+        String channel=db.queryForObject("""
+            SELECT t.source_kind FROM product_entry_task t JOIN product_entry_draft d USING(task_id) WHERE d.draft_id=?
+            """,String.class,draft);
+        var input=json.createObjectNode().put("source","single".equals(channel)?"single_entry":"excel_import").put("entryDraft",draft.toString())
             .put("rspuId",target).put("imageId",cover.getImageId()).put("objectKey",cover.getStoragePath())
             .put("revision",cover.getContentRevision()).put("recognize",recognize).put("vectorize",vectorize);
         if (previous!=null) input.put("previousTask",previous);

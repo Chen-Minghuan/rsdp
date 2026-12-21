@@ -3,7 +3,8 @@ import { computed, ref, watch, type Ref } from 'vue'
 import { NButton, NModal, NSpace } from 'naive-ui'
 import { imagePoint, renderSubject, subjectRect, type Point } from '@/utils/subjectCrop'
 
-const props = defineProps<{ source: File; disabled: boolean }>()
+const props = defineProps<{ source: File; disabled: boolean; inlineCrop?: boolean }>()
+const emit = defineEmits<{ crop: [rect: { x: number; y: number; width: number; height: number }] }>()
 const confirmed = defineModel<File | null>({ required: true })
 const open = ref(false)
 const image = ref<HTMLImageElement>()
@@ -82,13 +83,18 @@ async function finish(event: PointerEvent) {
 
 function confirm() {
   if (!draft.value || props.disabled) return
-  confirmed.value = draft.value
+  if (props.inlineCrop && start.value && end.value && image.value) {
+    const { naturalWidth: w, naturalHeight: h } = image.value
+    const rect = subjectRect(start.value, end.value, w, h)
+    emit('crop', { x: rect.x / w, y: rect.y / h, width: rect.width / w, height: rect.height / h })
+  } else confirmed.value = draft.value
   open.value = false
 }
 </script>
 
 <template>
-  <div class="subject">
+  <n-button v-if="inlineCrop" size="small" :disabled="disabled" @click="open = true">裁剪</n-button>
+  <div v-else class="subject">
     <img :src="thumbnail || sourceUrl" :alt="confirmed ? '已确认的主体图' : '首张图片'">
     <div class="info">
       <strong>{{ confirmed ? '已确认主体' : '首图识别' }}</strong>

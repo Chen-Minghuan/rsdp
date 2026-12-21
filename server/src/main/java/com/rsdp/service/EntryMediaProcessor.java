@@ -90,7 +90,7 @@ public class EntryMediaProcessor {
                     var existing=vectors.findExisting(java.util.List.of(image.getImageId())).get(image.getImageId());
                     if (existing==null || existing.sourceRevision()!=revision ||
                             !com.rsdp.service.vector.ProductVectorProfile.CURRENT.equals(existing.profileId())) {
-                        var encoded=embedding.embedImageWithHash(new ByteArrayInputStream(bytes));
+                        var encoded=embedding.forEntry(new ByteArrayInputStream(bytes));
                         vectors.upsert(image.getImageId(),revision,encoded.inputHash(),encoded.vector());
                     }
                     result.put("vectorReady",true);
@@ -137,8 +137,13 @@ public class EntryMediaProcessor {
 
     private void suggest(String id,RspuMaster product,String image,long revision,byte[] bytes,ObjectNode result) {
         long start=System.nanoTime();
-        String category=product.getCategoryCode();
-        String type=product.getProductTypeCode();
+        var labels=analyze(id,product.getCategoryCode(),product.getProductTypeCode(),revision,bytes,result);
+        persistence.saveSuggestion(id,product.getRspuId(),image,revision,model,labels,
+            (int)((System.nanoTime()-start)/1_000_000));
+    }
+
+    com.rsdp.dto.AiLabels analyze(String id,String category,String type,long revision,byte[] bytes,ObjectNode result) {
+
         if (!StringUtils.hasText(type)) {
             try {
                 var options=types.listActive().stream().filter(t -> category.equals(t.getSchemaCategoryCode())
@@ -168,7 +173,6 @@ public class EntryMediaProcessor {
         result.set("sixDimSuggestions",json.valueToTree(prediction.tags()));
         result.set("sixDimCertainty",json.valueToTree(prediction.certainty()));
         if (prediction.warning()!=null) result.put("sixDimWarning",prediction.warning());
-        persistence.saveSuggestion(id,product.getRspuId(),image,revision,model,labels,
-            (int)((System.nanoTime()-start)/1_000_000));
+        return labels;
     }
 }

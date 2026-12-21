@@ -27,6 +27,11 @@ public class EmbeddingService {
 
     private final RestClient embeddingRestClient;
 
+    // 只复用近期图搜结果。强制重建、历史回填继续走原始编码路径。
+    private record Recent(float[] vector, long expires) {}
+    private final java.util.LinkedHashMap<String,Recent> recentSearches = new java.util.LinkedHashMap<>();
+    private final Object[] locks = java.util.stream.IntStream.range(0,64).mapToObj(i -> new Object()).toArray();
+
     @Value("${rsdp.ai.embedding-model}")
     private String embeddingModel;
 
@@ -50,7 +55,7 @@ public class EmbeddingService {
      * @return 浮点向量
      */
     public float[] embedImage(InputStream imageStream) {
-        return embedImageWithHash(imageStream).vector();
+        return encode(imageStream, true, true).vector();
     }
 
     /**
@@ -64,6 +69,14 @@ public class EmbeddingService {
      * @return 向量与输入哈希的封装
      */
     public ImageEmbedding embedImageWithHash(InputStream imageStream) {
+        return encode(imageStream, false, false);
+    }
+
+    ImageEmbedding forEntry(InputStream stream) {
+        return encode(stream, true, false);
+    }
+
+    private ImageEmbedding encode(InputStream imageStream, boolean reuse, boolean remember) {
         try (imageStream) {
             byte[] bytes = imageStream.readAllBytes();
             if (bytes.length == 0) {
@@ -71,8 +84,23 @@ public class EmbeddingService {
             }
             byte[] actualBytes = resizeIfNecessary(bytes);
             String inputHash = sha256Hex(actualBytes);
-            String base64 = Base64.getEncoder().encodeToString(actualBytes);
-            return new ImageEmbedding(embedImageBase64(base64), inputHash);
+            if (!reuse) return new ImageEmbedding(embedImageBase64(Base64.getEncoder().encodeToString(actualBytes)), inputHash);
+            String key = embeddingModel + ":" + inputHash;
+            synchronized (locks[Math.floorMod(key.hashCode(), locks.length)]) {
+                synchronized (recentSearches) {
+                    var recent = recentSearches.get(key);
+                    if (recent != null && recent.expires() > System.currentTimeMillis())
+                        return new ImageEmbedding(recent.vector().clone(), inputHash);
+                }
+                var vector = embedImageBase64(Base64.getEncoder().encodeToString(actualBytes));
+                if (remember) {
+                    synchronized (recentSearches) {
+                        recentSearches.put(key, new Recent(vector.clone(), System.currentTimeMillis() + 1800000L));
+                        if (recentSearches.size() > 256) recentSearches.pollFirstEntry();
+                    }
+                }
+                return new ImageEmbedding(vector, inputHash);
+            }
         } catch (IOException e) {
             log.error("读取图片流失败", e);
             throw new ExternalServiceException("读取图片流失败", e);

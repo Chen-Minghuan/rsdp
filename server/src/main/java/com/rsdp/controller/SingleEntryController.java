@@ -77,4 +77,11 @@ public class SingleEntryController {
     public Result<SingleEntryMedia.Temp> crop(@PathVariable UUID id,@RequestBody ProductBoundingBox box) throws IOException {
         return Result.ok(media.crop(id,box));
     }
+
+    /** 从图片填充，仅返回建议。 */
+    @PostMapping("/media/{id}/suggest")
+    public Result<?> suggest(@PathVariable UUID id,@RequestParam(required=false) String category,
+                             @RequestParam(required=false) String type) {
+        return Result.ok(media.suggest(id,category,type));
+    }
 }
