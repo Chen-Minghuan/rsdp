@@ -19,6 +19,7 @@ import type { DictItem } from '@/types/dict'
 import type { Factory } from '@/types/factory'
 import type { ExcelAiImportFailure, CategoryMappingItem, PriceColumnImportMode, ExcelImportRow } from '@/types/product'
 
+import EntryBookReview from '@/components/excel-import/EntryBookReview.vue'
 import EntryConfirmation from '@/components/excel-import/EntryConfirmation.vue'
 import type { EntryRecord } from '@/types/entryTask'
 import { useEntryTask } from '@/stores/entryTask'
@@ -835,7 +836,7 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
           @update:value="value => defaultFactoryCode = value || ''"
           placeholder="自动匹配，也可手动选择" clearable filterable :filter="factorySelectFilter"
         />
-        <p>每批只选同一家工厂。多文件将逐份核对首张工作表的首个区段，其余工作表和区段需另行处理。</p>
+        <p>如需联合录入，先上传 Excel，再在数据清洗页选择同厂 PDF。每批只选同一家工厂。多文件将逐份核对首张工作表的首个区段，其余工作表和区段需另行处理。</p>
         <n-space align="center">
           <n-button type="primary" :disabled="!hasSelectedFile || uploading" :loading="uploading" @click="handlePreview">
             {{ fileList.length ? '读取 ' + fileList.length + ' 份文件' : '读取报价表' }}
@@ -991,6 +992,7 @@ const rowDetailColumns: DataTableColumns<ExcelImportRow> = [
     <section v-if="currentStep === 3" class="panel">
       <n-spin :show="uploading || confirmingCleanReview">
         <div :inert="uploading || confirmingCleanReview || entry.busy">
+          <EntryBookReview v-if="mappingResponse?.entryTask" :key="mappingResponse.batchId" />
           <ExcelCleanReviewView
             :key="mappingResponse?.batchId"
             v-model:show-only-undetermined="showOnlyUndetermined"

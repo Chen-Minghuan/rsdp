@@ -126,7 +126,8 @@ function resume(id: string) {
   return run('恢复画册', async () => show(await pdf.resume(id)))
 }
 onMounted(async () => {
-  const id = sessionStorage.getItem(memoryKey)
+  const requested = new URLSearchParams(window.location.search).get('task')
+  const id = requested?.match(/^pdf-[0-9a-f-]{36}$/)?.[0] || sessionStorage.getItem(memoryKey)
   if (id) await resume(id)
   if (!task.value)
     await run('读取任务', async () => {

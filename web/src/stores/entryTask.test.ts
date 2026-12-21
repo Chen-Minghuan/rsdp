@@ -250,3 +250,54 @@ it('新任务默认识别并生成向量，旧任务保持原选择，缺少开�
   expect(entry.recognize).toBe(true)
   expect(entry.vectorize).toBe(false)
 })
+
+
+it('联合来源与待确认图随任务恢复，换工作表不会带入上一份画册', async () => {
+  const entry = useEntryTask()
+  const excel = useExcelImportStore()
+  const book = { task: 'pdf-id', revision: 3, rows: { 3: {
+    candidate: 'item', checked: true, sourceRow: 3,
+    pictures: { img: { role: 'variant', primary: false, targets: [3] } }
+  } } }
+  vi.mocked(openEntry).mockResolvedValueOnce({ ...saved, form: { ...saved.form, book } })
+  await entry.resume('batch')
+  entry.selected = ['d2']
+  expect(entry.scope.bookPictures).toBe(1)
+  expect(entry.book).toEqual(book)
+  entry.book!.rows[3].checked = false
+  await nextTick()
+  expect(entry.dirty).toBe(true)
+  excel.clearAll()
+  expect(entry.book).toBeUndefined()
+})
+
+
+it('清洗改色、换图和改价只撤销相应来源行的核实，拆款报价需要重新确认', async () => {
+  const entry = useEntryTask()
+  const excel = useExcelImportStore()
+  await entry.resume('batch')
+  const match = (sourceRow: number) => ({ sourceRow, checked: true, pictures: {}, candidate: 'x' })
+  excel.priceColumnRoles = { 出厂价: 'factory' }
+  entry.book = { task: 'pdf', revision: 2, rows: {
+    3: match(3), 4: match(4), '-5': { ...match(3), originalQuoteVerified: true }
+  } }
+  await nextTick()
+  const rows = entry.book.rows
+  excel.updatePreviewEdit(3, '颜色', '米白')
+  await nextTick()
+  expect(rows[3].checked).toBe(false)
+  expect(rows[4].checked).toBe(true)
+  expect(rows[-5].originalQuoteVerified).toBe(true)
+  rows[3].checked = true
+  excel.rowImageOverrides[3] = ['new-image']
+  await nextTick()
+  expect(rows[3].checked).toBe(false)
+  excel.updatePreviewEdit(3, '出厂价', null)
+  await nextTick()
+  expect(rows[-5].originalQuoteVerified).toBe(false)
+  rows[-5].originalQuoteVerified = true
+  excel.updatePreviewEdit(3, '出厂价', '310')
+  await nextTick()
+  expect(rows[-5].originalQuoteVerified).toBe(false)
+  expect(rows[4].checked).toBe(true)
+})

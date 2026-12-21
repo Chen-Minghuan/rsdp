@@ -52,6 +52,7 @@ export interface Frame extends Subject {
   changed?: boolean
 }
 export interface Workspace {
+  variantHints?: Record<string, { page: number; index: number; raw: string }>
   references?: Record<number, { page: number; image: number }[]>
   page: number
   skipped: number[]

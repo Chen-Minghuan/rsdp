@@ -19,7 +19,9 @@ const filter = ref('remaining')
 const labels = { ready: '可入库', blocked: '待核实', done: '已入库', failed: '写入失败', excluded: '已排除' }
 const names = computed(() => new Map(excel.previewGroups.flatMap(group =>
   group.variants.map(row => [row.rowIndex, [group.externalCode, group.productName].filter(Boolean).join(' · ')] as const))))
-const title = (draft: EntryDraft) => entry.specs[draft.rows[0]]?.name || names.value.get(draft.rows[0]) || '第 ' + draft.rows[0] + ' 行'
+const title = (draft: EntryDraft) => draft.rows[0] < 0
+  ? '画册拆款 #' + -draft.rows[0] + ' · 仅建档'
+  : entry.specs[draft.rows[0]]?.name || names.value.get(draft.rows[0]) || '第 ' + draft.rows[0] + ' 行'
 const matches = computed(() => (entry.task?.drafts ?? []).filter(d =>
   (filter.value === 'all' || (filter.value === 'remaining' ? !['done', 'excluded'].includes(d.state) : d.state === filter.value))
   && (title(d) + ' ' + d.rows.join(' ')).toLowerCase().includes(query.value.toLowerCase().trim())))
@@ -126,7 +128,8 @@ function expand(d: EntryDraft) {
             >
               <span class="draft-name">{{ title(d) }}</span>
             </n-checkbox>
-            <n-text depth="3">第 {{ rowNumbers(d.rows) }} 行</n-text>
+            <n-text v-if="d.rows[0] < 0" depth="3">来源行 {{ entry.book?.rows[d.rows[0]]?.sourceRow ?? '见档案' }}</n-text>
+            <n-text v-else depth="3">第 {{ rowNumbers(d.rows) }} 行{{ d.rows.some(n => entry.book?.rows[n]) ? ' · 含画册证据' : '' }}</n-text>
             <n-text :type="d.state === 'failed' ? 'error' : d.state === 'blocked' ? 'warning' : d.state === 'done' ? 'success' : 'default'">
               {{ labels[d.state] }}
               <template v-if="unitRows(d).length">
@@ -141,7 +144,7 @@ function expand(d: EntryDraft) {
             >
               仅复用供应 · 撤销
             </n-button>
-            <n-button v-else-if="!d.target && d.state !== 'excluded'" text @click="expand(d)">{{ expanded === d.id ? '收起 ↑' : '核对规格与图片 ↓' }}</n-button>
+            <n-button v-else-if="d.rows[0] > 0 && !d.target && d.state !== 'excluded'" text @click="expand(d)">{{ expanded === d.id ? '收起 ↑' : '核对规格与图片 ↓' }}</n-button>
             <n-text v-else depth="3">{{ d.target }}</n-text>
           </div>
           <EntrySpecificationEditor
@@ -180,6 +183,8 @@ function expand(d: EntryDraft) {
         <p v-if="entry.scope.modules || entry.scope.bundles">
           模块 {{ entry.scope.modules }} 行，整套 {{ entry.scope.bundles }} 行。有整套报价时不叠加模块价格。
         </p>
+        <p v-if="entry.scope.splits">含画册拆款 {{ entry.scope.splits }} 件，独立建档，不带原行报价。</p>
+        <p v-if="entry.scope.bookPictures">本次从画册补充 {{ entry.scope.bookPictures }} 张图片，按核对时指定的用途绑定。</p>
         <p v-if="entry.scope.pictures">
           单独指定 {{ entry.scope.pictures }} 张图，其中共用 {{ entry.scope.shared }} 张，仅留来源 {{ entry.scope.evidence }} 张。
         </p>

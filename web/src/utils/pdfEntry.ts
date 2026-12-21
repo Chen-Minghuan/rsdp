@@ -35,8 +35,9 @@ export function addPage(drafts: Draft[], work: Workspace, p: Page, pages: Page[]
     )
   )
     return
-  for (const hint of p.hints) {
+  for (const [index, hint] of p.hints.entries()) {
     const next = candidate(drafts, p.number, hint)
+    const v = next.item.form.variants[0]
     const match =
       hint.model &&
       hint.name &&
@@ -49,21 +50,23 @@ export function addPage(drafts: Draft[], work: Workspace, p: Page, pages: Page[]
           d.item.form.productName === hint.name &&
           !d.item.pages.includes(p.number),
       )
+    let retained = true
     if (match) {
       const item = match.item
       item.pages.push(p.number)
-      const v = next.item.form.variants[0]
-      if (
-        !item.form.variants.some(
-          (old) =>
-            old.size === v.size &&
-            old.unit === v.unit &&
-            old.name === v.name &&
-            (!hint.material || old.source?.includes(hint.material)),
-        )
+      retained = !item.form.variants.some(
+        (old) =>
+          old.size === v.size &&
+          old.unit === v.unit &&
+          old.name === v.name &&
+          (!hint.material || old.source?.includes(hint.material)),
       )
-        item.form.variants.push(v)
+      if (retained) item.form.variants.push(v)
     } else drafts.push(next)
+    if (retained) {
+      const origins = (work.variantHints ??= {})
+      origins[v.id] = { page: p.number, index, raw: hint.raw?.slice(0, 240) || '' }
+    }
     if (hint.image != null) {
       const key = (match || next).item.key
       const refs = (work.references ??= {})

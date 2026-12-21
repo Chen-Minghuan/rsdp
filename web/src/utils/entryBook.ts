@@ -1,0 +1,167 @@
+import type { EntryBook, EntryTask } from '@/types/entryTask'
+import type { Candidate, Hint, Page, Workspace } from '@/types/pdfEntry'
+import type { PriceColumnImportMode } from '@/types/product'
+
+export const fields = {
+  externalCode: '型号',
+  productName: '品名',
+  dimensions: '尺寸',
+  materialTags: '材质',
+  colorPrimaryName: '颜色',
+}
+export type Field = keyof typeof fields
+export type Facts = Partial<Record<Field, string | null>>
+
+/** 每个报价列都展示原始值、清洗当前值和本次用途。清空后不得回退到原表金额。 */
+export function bookPrices(
+  roles: Record<string, PriceColumnImportMode | 'review'>,
+  raw: Record<string, string | null>,
+  current: (header: string) => string | null,
+  omitted: boolean,
+) {
+  return Object.entries(roles).map(([header, role]) => {
+    const value = current(header)?.trim() || ''
+    const usage = { factory: '含税出厂价', sales: '销售价（不导入）', review: '待确认', none: '不导入' }[role]
+    const state =
+      role !== 'factory' ? usage : omitted ? '含税出厂价 · 已停用' : value ? usage : '含税出厂价 · 空值不建报价'
+    return { header, original: raw[header] || '—', current: value || '—', state }
+  })
+}
+
+/** 拆款键只在工作簿内分配。保留保存过的分组，避免跨画册复用成功或已重试的账本记录。 */
+export function splitKey(book: EntryBook, task: EntryTask | undefined, candidate: string) {
+  const saved = task?.form.book
+  const used = new Set([...Object.keys(book.rows).map(Number), ...(task?.drafts.flatMap((d) => d.rows) || [])])
+  if (saved?.task === book.task) {
+    const old = Object.entries(saved.rows).find(([key, m]) => +key < 0 && m.candidate === candidate)
+    if (old && !book.rows[+old[0]]) return +old[0]
+  }
+  let key = -1
+  while (used.has(key)) key--
+  return key
+}
+
+/** 规格去重、排序或拆分后仍按规格 ID 找到原页。旧草稿仅在原始来源可唯一定位时采用提示。 */
+export function variantFacts(
+  item: Candidate,
+  pages: Map<number, Page>,
+  origins: Workspace['variantHints'],
+  dict: { color: Map<string, string>; material: Map<string, string> },
+): Facts[] {
+  const f = item.form
+  return f.variants.map((v) => {
+    const origin = origins?.[v.id]
+    const page = origin?.page ?? Number(v.source?.match(/^PDF P(\d+)\b/)?.[1])
+    const hints = item.pages.includes(page) ? pages.get(page)?.hints || [] : []
+    const raw = (h: Hint) => h.raw?.slice(0, 240) || ''
+    // 旋转后重解析可能改变同页提示顺序，先核对原文再使用页内序号。
+    const indexed = origin && hints[origin.index]
+    const matches =
+      origin && indexed && raw(indexed) === origin.raw
+        ? [indexed]
+        : hints.filter((h) =>
+            origin ? raw(h) === origin.raw : v.source === 'PDF P' + page + (h.raw ? ' · ' + raw(h) : ''),
+          )
+    const h = matches.length === 1 ? matches[0] : undefined
+    const single = f.variants.length === 1
+    return {
+      externalCode: item.model,
+      productName: f.productName,
+      dimensions: v.size ? v.size + (v.unit || '') : h?.size ? h.size + (h.unit || '') : null,
+      materialTags: v.material
+        ? dict.material.get(v.material) || v.material
+        : (single && f.materialTags.map((m) => dict.material.get(m) || m).join('、')) || h?.material || null,
+      colorPrimaryName: v.color
+        ? dict.color.get(v.color) || v.color
+        : (single && f.colorPrimaryName) || h?.color || null,
+    }
+  })
+}
+
+export function normal(value?: string | null) {
+  return (value || '')
+    .normalize('NFKC')
+    .toUpperCase()
+    .replace(/[\s‐‑–—_-]/g, '')
+}
+
+function size(value: string) {
+  const raw = value.normalize('NFKC').toLowerCase().replace(/毫米/g, 'mm').replace(/厘米/g, 'cm').replace(/米/g, 'm')
+  const units = new Set(raw.match(/mm|cm|m/g))
+  if (units.size > 1 || !/^\s*\d+(?:\.\d+)?(?:\s*[x*×✕]\s*\d+(?:\.\d+)?){1,2}\s*(?:mm|cm|m)?\s*$/.test(raw))
+    return normal(raw)
+  const factor = units.has('cm') ? 10 : units.has('m') ? 1000 : 1
+  return raw
+    .split(/[x*×✕]/)
+    .map((v) => Math.round(parseFloat(v) * factor * 100) / 100)
+    .join('×')
+}
+
+/** 比较用于排序，始终由操作员决定关联、选图及字段取舍。 */
+export function compareBook(sheet: Facts, pdf: Facts, similarity?: number) {
+  const edition = (value?: string | null) => normal(value).match(/([A-Z]{1,2})款$|[（(]([圆方])[）)]$/)?.[0]
+  const leftEdition = edition(sheet.productName),
+    rightEdition = edition(pdf.productName)
+  const differentEdition = !!leftEdition && !!rightEdition && leftEdition !== rightEdition
+  const same: Field[] = [],
+    conflicts: Field[] = []
+  let score = 0
+  for (const key of Object.keys(fields) as Field[]) {
+    const a = sheet[key]?.trim(),
+      b = pdf[key]?.trim()
+    if (!a || !b) continue
+    const normalize = key === 'dimensions' ? size : normal
+    if (normalize(a) === normalize(b) && normalize(a)) {
+      same.push(key)
+      score += { externalCode: 80, productName: 20, dimensions: 15, materialTags: 4, colorPrimaryName: 4 }[key]
+    } else {
+      conflicts.push(key)
+      if (key === 'externalCode') score -= 40
+      if (key === 'productName') {
+        const left = normal(a),
+          right = normal(b)
+        if (Math.min(left.length, right.length) >= 3 && (left.includes(right) || right.includes(left))) score += 10
+      }
+    }
+  }
+  if (similarity != null && similarity >= 85) score += Math.round((similarity - 80) * 1.5)
+  if (differentEdition) score -= 50
+  const manual =
+    differentEdition ||
+    conflicts.includes('externalCode') ||
+    conflicts.includes('colorPrimaryName') ||
+    !(same.includes('externalCode') || same.includes('productName'))
+  return { same, conflicts, score, similarity, manual }
+}
+
+/** 即使仅预览也不为并列、异色和分款冲突替用户挑选图片。 */
+export function suggestedBook(items: { value: string; score: number; manual: boolean }[]) {
+  const first = items[0]
+  return first && !first.manual && first.score > 0 && first.score !== items[1]?.score ? first.value : undefined
+}
+
+/** 仅在浏览器内比较小图的水平亮度梯度，纯色图不产生匹配分。 */
+export async function fingerprint(src: string) {
+  const img = new Image()
+  img.src = src
+  await img.decode()
+  const canvas = document.createElement('canvas')
+  canvas.width = 9
+  canvas.height = 8
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, 9, 8)
+  ctx.drawImage(img, 0, 0, 9, 8)
+  const data = ctx.getImageData(0, 0, 9, 8).data
+  const luminance = (i: number) => data[4 * i] * 0.299 + data[4 * i + 1] * 0.587 + data[4 * i + 2] * 0.114
+  return Array.from({ length: 64 }, (_, i) => {
+    const j = i + Math.floor(i / 8)
+    return luminance(j + 1) - luminance(j)
+  })
+}
+
+export function similarity(a: number[], b: number[]) {
+  const scale = Math.hypot(...a) * Math.hypot(...b)
+  if (!scale || a.length !== b.length) return
+  return Math.round(100 * Math.max(0, a.reduce((sum, v, i) => sum + v * b[i], 0) / scale))
+}

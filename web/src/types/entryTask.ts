@@ -75,7 +75,22 @@ export interface EntryMediaJob {
   errorMessage?: string
 }
 
+export interface BookMatch {
+  originalQuoteVerified?: boolean
+  candidate: string
+  sourceRow: number
+  checked: boolean
+  pictures: Record<string, EntryPicture>
+}
+
+export interface EntryBook {
+  task: string
+  revision: number
+  rows: Record<number, BookMatch>
+}
+
 export interface EntryForm {
+  book?: EntryBook
   recognize?: boolean
   vectorize?: boolean
   references?: Record<number, EntryComponent>

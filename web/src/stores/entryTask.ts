@@ -24,6 +24,7 @@ export const useEntryTask = defineStore('entryTask', () => {
   const selected = ref<string[]>([])
   const summary = ref<EntrySummary>()
   const references = ref<Record<number, EntryComponent>>({})
+  const book = ref<EntryForm['book']>()
   const specs = ref<Record<number, EntrySpec>>({})
   const missing = computed(() => task.value?.drafts.filter(d => d.state !== 'done' && d.state !== 'excluded') ?? [])
   const done = computed(() => task.value?.drafts.filter(d => d.state === 'done') ?? [])
@@ -37,6 +38,7 @@ export const useEntryTask = defineStore('entryTask', () => {
   function reset() {
     task.value = undefined
     specs.value = {}
+    book.value = undefined
     recognize.value = true
     vectorize.value = true
     references.value = {}
@@ -65,13 +67,16 @@ export const useEntryTask = defineStore('entryTask', () => {
     const rows = eligible.value.filter(d => chosen.has(d.id)).flatMap(d => d.rows)
       .filter(row => !excel.skippedRows.has(row))
     const rules = rows.map(row => specs.value[row]).filter(Boolean)
-    const pictures = rules.flatMap(s => Object.values(s.pictures ?? {}))
+    const associated = rows.flatMap(n => Object.values(book.value?.rows[n]?.pictures ?? {}))
+    const pictures = rules.flatMap(s => Object.values(s.pictures ?? {})).concat(associated)
     return {
       pending: rules.filter(s => s.pendingModel).length,
       omitted: rules.filter(s => s.omitQuote).length,
       modules: rules.filter(s => s.kind === 'module').length,
       bundles: rules.filter(s => s.kind === 'bundle').length,
       pictures: pictures.length,
+      bookPictures: associated.length,
+      splits: rows.filter(n => n < 0).length,
       shared: pictures.filter(p => p.role !== 'style' && p.targets.length > 1).length,
       evidence: pictures.filter(p => p.role !== 'style' && !p.targets.length).length
     }
@@ -107,6 +112,7 @@ export const useEntryTask = defineStore('entryTask', () => {
       .map(([header, role]) => ({ header, role }))
     return {
       recognize: recognize.value, vectorize: vectorize.value,
+      book: book.value,
       revision: task.value?.revision ?? 0, specifications: specs.value, references: references.value,
       settings: {
         batchId: excel.mappingResponse?.batchId ?? '', mapping,
@@ -129,12 +135,45 @@ export const useEntryTask = defineStore('entryTask', () => {
     }
   }
 
-  watch(() => [form().settings, recognize.value, vectorize.value, specs.value, references.value, excel.rowImageOverrides], () => {
+  watch(() => [form().settings, book.value, recognize.value, vectorize.value, specs.value, references.value, excel.rowImageOverrides], () => {
     if (excel.mappingResponse?.entryTask && !busy.value) {
       dirty.value = true
       summary.value = undefined
     }
   }, { deep: true })
+
+  // 清洗页也能修改已核对的行，按实际变化撤销核实，保留用户的选图和无关行。
+  watch(() => {
+    const snapshots = new Map<number, { fields: string; prices: string; images: string }>()
+    if (!book.value) return snapshots
+    const edits = new Map<number, Record<string, string | null>>()
+    for (const e of Object.values(excel.previewEdits)) {
+      const row = edits.get(e.rowIndex) ?? {}
+      row[e.header] = e.value
+      edits.set(e.rowIndex, row)
+    }
+    const prices = Object.keys(excel.priceColumnRoles).sort()
+    for (const { sourceRow: row } of Object.values(book.value.rows)) {
+      if (snapshots.has(row)) continue
+      const values = edits.get(row) ?? {}
+      snapshots.set(row, {
+        fields: JSON.stringify(values),
+        prices: JSON.stringify(prices.map(h => [h, excel.priceColumnRoles[h], Object.hasOwn(values, h), values[h]])),
+        images: JSON.stringify(excel.rowImageOverrides[row] ?? [])
+      })
+    }
+    return snapshots
+  }, (after, before) => {
+    if (!book.value || busy.value) return
+    for (const [key, match] of Object.entries(book.value.rows)) {
+      const prev = before.get(match.sourceRow)
+      const next = after.get(match.sourceRow)
+      if (!prev || !next || locked.value.has(match.sourceRow)) continue
+      if (prev.prices !== next.prices && +key < 0) match.originalQuoteVerified = false
+      if (!locked.value.has(+key) &&
+        (prev.fields !== next.fields || prev.images !== next.images || prev.prices !== next.prices)) match.checked = false
+    }
+  })
 
   async function run(action: () => Promise<void>) {
     if (busy.value) return
@@ -226,6 +265,8 @@ export const useEntryTask = defineStore('entryTask', () => {
       excel.skippedRows = new Set(r.skipRows ?? [])
       excel.rowImageOverrides = Object.fromEntries(data.rows.map(row => [row.rowIndex, row.overrideImageAssetIds ?? []]))
       task.value = saved
+      // 保留服务端分组快照，撤回后再选择同一候选仍能找到原拆款编号。
+      book.value = saved.form.book ? structuredClone(saved.form.book) : undefined
       specs.value = saved.form.specifications ?? {}
       recognize.value = !!saved.form.recognize
       vectorize.value = !!saved.form.vectorize
@@ -308,6 +349,6 @@ export const useEntryTask = defineStore('entryTask', () => {
     return changed
   }
 
-  return { task, records, recognize, vectorize, selected, specs, references, adopt, scope, busy, summary, missing, done, locked, eligible, dirty, savedAt,
+  return { task, records, book, recognize, vectorize, selected, specs, references, adopt, scope, busy, summary, missing, done, locked, eligible, dirty, savedAt,
     removeRecord, resume, preview, confirm, save: () => run(persist), refresh: () => run(loadRecords), reset }
 })
