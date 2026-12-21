@@ -174,9 +174,42 @@ final class PdfBookParser extends PDFStreamEngine {
         return new int[]{x,y,right-x,bottom-y};
     }
 
-    private static final Pattern MODEL=Pattern.compile("(?i)(?:型号|货号|款号|model)\\s*[:：#]?\\s*([A-Z0-9][A-Z0-9_./-]{1,39})|(?<![A-Z0-9])([A-Z]{1,6}[- ]?\\d{2,8}(?:[-/][A-Z0-9]+)*[A-Z]?)(?![A-Z0-9])");
+    private static final Pattern MODEL=Pattern.compile("(?i)(?:型号|货号|款号|产品编号|model)\\s*[:：#]?\\s*([A-Z0-9][A-Z0-9_./-]{1,39})|(?<![A-Z0-9])(\\d{2,4}[A-Z]{2,6}[- ]?\\d{3,8}[A-Z]?|[A-Z]{1,6}[- ]?\\d{2,8}(?:[-/][A-Z0-9]+)*[A-Z]?)(?![A-Z0-9])");
     private static final Pattern SIZE=Pattern.compile("(?i)(\\d+(?:\\.\\d+)?(?:\\s*[x×*X]\\s*\\d+(?:\\.\\d+)?){1,2})\\s*(mm|cm|毫米|厘米|米|m)?");
     private static final Pattern NAME=Pattern.compile("(?:品名|名称)\\s*[:：]?\\s*([^\\s，,;；]{1,32})|([\\p{IsHan}]{0,8}(?:沙发|茶几|餐桌|圆桌|方桌|单椅|床头柜|电视柜|边几|餐椅|书桌|落地灯|床|凳|桌|椅|柜))");
+
+    // 只拆分有明确标题的分款。没有型号时不能把 A/B/C 的标记当作厂家编号。
+    private static final Pattern EDITION=Pattern.compile("([\\p{IsHan}]{1,12}[柜桌椅凳床几])\\s*([A-Z]{1,2})\\s*款");
+    private static final Pattern SHAPE=Pattern.compile("([\\p{IsHan}]{1,12}[凳桌几])\\s*[（(]([圆方])(?:\\s*\\+\\s*([圆方]))?[）)]");
+    private static final Pattern SHAPE_SIZE=Pattern.compile("([圆方])\\s*[:：]\\s*"+SIZE.pattern(),Pattern.CASE_INSENSITIVE);
+
+    private static List<Hint> editions(String raw) {
+        var titles=new LinkedHashSet<String>();
+        var captions=EDITION.matcher(raw);
+        while(captions.find() && titles.size()<64) titles.add(captions.group(1)+captions.group(2)+"款");
+        if (!titles.isEmpty()) {
+            var sizes=new LinkedHashSet<String>();
+            var size=SIZE.matcher(raw);
+            while(size.find()) sizes.add(size.group().strip());
+            // 多列文字提取顺序不代表图片或尺寸归属，仅同一组共同尺寸可提示。
+            boolean common=sizes.size()==1 && size.reset().find();
+            var result=new ArrayList<Hint>();
+            for (String title:titles) result.add(new Hint(null,title,common?size.group(1):null,
+                common?size.group(2):null,null,null,raw.strip().substring(0,Math.min(512,raw.strip().length())),null));
+            return result;
+        }
+        var shape=SHAPE.matcher(raw);
+        if (!shape.find()) return List.of();
+        var result=new ArrayList<Hint>();
+        var sizes=SHAPE_SIZE.matcher(raw);
+        while(sizes.find() && result.size()<64) {
+            String kind=sizes.group(1);
+            if (kind.equals(shape.group(2)) || kind.equals(shape.group(3)))
+                result.add(new Hint(null,shape.group(1)+"（"+kind+"）",sizes.group(2),sizes.group(3),
+                    null,null,sizes.group(),null));
+        }
+        return result;
+    }
 
     private static String field(String raw,String key) {
         var m=Pattern.compile(key+"\\s*[:：]?\\s*([^\\s，,;；]{1,30})").matcher(raw);
@@ -223,6 +256,8 @@ final class PdfBookParser extends PDFStreamEngine {
             }
             if (codes.isEmpty()) {
                 if (raw.isBlank() && images.isEmpty()) return List.of();
+                var labeled=editions(raw);
+                if (!labeled.isEmpty()) return labeled;
                 starts.add(0);
                 codes.add(null);
             }
