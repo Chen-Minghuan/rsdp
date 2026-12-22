@@ -39,7 +39,7 @@
 - **状态管理**：Pinia 2.3+
 - **路由**：Vue Router 4.5+
 - **HTTP**：Axios 1.7+
-- **大表格**：VxeTable 4.9+
+- **表格**：Naive UI 的 NDataTable，在页面或组件中按需导入。
 - **图表**：ECharts 6.x
 - **工具库**：@vueuse/core、dayjs
 - **测试**：Vitest 2.x + Playwright 1.49+（规划中）
@@ -63,7 +63,6 @@
 ├── Makefile                       # 统一命令入口（make help 查看全部命令）
 ├── .gitignore                     # Git 忽略规则
 ├── .ai-rules                      # AI 协作补充规则（可选但推荐）
-├── KimiCode-大型项目协作指南.md   # Kimi Code 大型项目协作指南
 ├── docs/                          # 文档（按主题分类）
 │   ├── 01-requirements/           # 需求文档
 │   ├── 02-architecture/           # 架构设计
@@ -112,6 +111,7 @@
 │   ├── pages/                     # index.vue 首页（11 区块）、ai-match.vue、products/index.vue、products/[id].vue
 │   ├── types/                     # 公开接口类型
 │   └── nuxt.config.ts             # SSR + runtimeConfig.public.apiBase + Noto Serif SC CDN
+├── rsdp-cad-parser/               # CAD 解析服务及独立测试工程
 ├── deploy/                        # 部署配置
 │   ├── docker-compose.yml         # 全服务编排
 │   ├── .env.example               # 环境变量模板
@@ -139,7 +139,7 @@
 
 ```
 ├── controller/   # REST 接口层（薄层，30+ Controller）
-├── service/      # 业务逻辑层（含 vector/ 向量检索、storage/ 文件存储子包）
+├── service/      # 按业务分包，详见 docs/06-reference/05-项目文件地图.md
 ├── mapper/       # MyBatis-Plus Mapper
 ├── entity/       # 数据库实体
 ├── dto/          # 请求/响应 DTO（按 request/ response 分包，另有 excel/ 导入子包）
@@ -245,10 +245,12 @@ cd deploy && docker compose up -d
 make dev
 ```
 
-### 全量测试
+### 常规测试
 ```bash
 make test
 ```
+
+完整回归用 `make test-full`，包含隔离 pgvector、录入集成测试和 CAD 测试。
 
 ### 清理
 ```bash
@@ -294,6 +296,7 @@ make clean
 2. 新增 public 方法必须写 JavaDoc。
 3. 不要引入未在本文件中声明的新依赖；如确需引入，先向用户说明理由。
 4. 修改后必须运行相关测试。
+5. 新增逻辑先查同类实现。修改大文件时按职责提取可独立测试的规则，避免继续向流程入口堆叠无关逻辑。用 `node scripts/check_source_size.js` 查看评审提示，拆分与清理原则见 [编码规范](docs/03-guides/02-编码规范.md)。
 
 ### 写代码后
 1. 简要说明改动点。

@@ -39,15 +39,17 @@
 
 ## 项目目录
 
+按功能查找代码和测试入口见[项目文件地图](docs/06-reference/05-项目文件地图.md#按业务定位)。从旧包结构更新后请先在 `server` 下运行 `mvn clean compile`，避免旧的编译产物造成 Spring Bean 重名。
+
 ```
 .
 ├── AGENTS.md                  # 项目级指令（AI 宪法）
 ├── .ai-rules                  # AI 协作补充规则
 ├── README.md                  # 本文件
 ├── Makefile                   # 统一命令入口
-├── KimiCode-大型项目协作指南.md # Kimi Code 大型项目协作指南
 ├── server/                    # SpringBoot 后端服务
-├── web/                       # Vue3 前端应用
+├── web/                       # Vue3 管理端
+├── rsdp-cad-parser/           # CAD 解析服务及回归样本
 ├── website/                   # Nuxt 3 用户端官网（SSR）
 ├── deploy/                    # Docker Compose / Nginx 部署配置
 ├── database/                  # PostgreSQL 脚本
@@ -62,8 +64,7 @@
 │   ├── 08-roadmap/            # 后续开发计划 / 整合方案
 │   └── FAQ.md                 # 常见问题
 ├── data/                      # 运行数据（uploads 上传文件 / style-knowledge 风格素材）
-├── scripts/                   # 常用脚本（setup / test / backup）
-└── ops/                       # 运维脚本
+└── scripts/                   # 常用脚本（setup / test / backup）
 ```
 
 ## 快速开始
@@ -154,7 +155,11 @@ cd web && pnpm install && pnpm dev
 | `make prod` | 生产部署：完整 Docker Compose 启动 |
 | `make backend` | 启动后端 |
 | `make frontend` | 启动前端开发服务器 |
-| `make test` | 运行全量测试 |
+| `make test` | 常规后端、管理端和源码检查脚本测试 |
+| `make test-entry` | 启动临时 pgvector，执行 Excel、单品、PDF 录入集成测试 |
+| `make test-cad` | 运行 CAD 解析回归 |
+| `make test-full` | 全部后端、录入集成、管理端和 CAD 回归，需要 Docker 及 .NET SDK |
+| `make check-size` | 只读列出建议评审的大文件。Windows 可直接运行 `node scripts/check_source_size.js` |
 | `make lint` | 代码检查 |
 | `make build` | 构建前后端 |
 | `make clean` | 清理容器与构建产物 |
