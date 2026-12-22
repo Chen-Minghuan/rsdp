@@ -26,6 +26,7 @@ import java.util.*;
 @RequiredArgsConstructor
 @Slf4j
 public class ProductAiService {
+    private final ProductAiReport reports;
     private final AiCallLedger ledger;
     private final RspuMapper products;
     private final ProductAiReview reviews;
@@ -42,12 +43,49 @@ public class ProductAiService {
     private boolean mock;
 
     public record Selection(@NotBlank @Size(max=64) String rspuId,@Size(max=64) String taskId,
-                            @Size(max=64) String imageId,Long revision) {}
+                            @Size(max=64) String imageId,Long revision,
+                            @Size(max=12) List<@NotBlank @Size(max=12) String> fields) {
+        /** 兼容原有完整建议和任务操作。 */
+        public Selection(String rspuId,String taskId,String imageId,Long revision) {
+            this(rspuId,taskId,imageId,revision,null);
+        }
+    }
     public record Command(@NotNull Action action,@NotEmpty @Size(max=500) List<@Valid @NotNull Selection> items,
                           boolean extras) {}
-    public enum Action { adopt, missing, retry, recognize, vector }
+    public enum Action { adopt, missing, retry, recognize, vector, fill }
     public record Skipped(String rspuId,String reason) {}
     public record Outcome(int processed,List<Skipped> skipped) {}
+
+    /** 按商品维护范围汇总质量及费用。 */
+    public com.rsdp.dto.response.AiReport report(com.rsdp.dto.request.AiReportQuery query) {
+        return reports.report(query);
+    }
+
+    public record Feedback(@NotNull @Valid Selection item,
+        @NotEmpty @Size(max=6) Map<@Pattern(regexp="[A-F]") String,@NotNull Verdict> verdicts) {}
+    public enum Verdict { correct, incorrect, corrected }
+
+    /** 人工逐维判定原建议，不写商品。更改结论时该任务该维仅计最后一次。 */
+    @org.springframework.transaction.annotation.Transactional
+    public boolean feedback(Feedback request) {
+        var item=request.item();
+        var row=lock(item.rspuId());
+        if (item.taskId()==null || !item.taskId().equals(row.get("suggestionTaskId"))
+                || !Objects.equals(item.revision(),row.get("revision")) || !Objects.equals(item.imageId(),row.get("imageId"))
+                || !(row.get("tags") instanceof Map<?,?> tags))
+            throw new BusinessException("建议已过期，请刷新");
+        for (var entry:request.verdicts().entrySet()) {
+            if (!(tags.get(entry.getKey()) instanceof List<?> values) || values.isEmpty())
+                throw new BusinessException("该维没有可评测的建议");
+            db.update("""
+                INSERT INTO ai_field_review(task_id,rspu_id,category_code,model,field_name,verdict,reviewer)
+                VALUES(?,?,?,?,?,?,?) ON CONFLICT(task_id,field_name) DO UPDATE
+                  SET verdict=excluded.verdict,reviewer=excluded.reviewer,reviewed_at=clock_timestamp()
+                """,row.get("visionTaskId"),item.rspuId(),row.get("category"),Objects.toString(row.get("model"),"unknown"),
+                entry.getKey(),entry.getValue().name(),SecurityOperatorContext.currentUsername());
+        }
+        return true;
+    }
 
     /** 批量预览仅返回当前有维护权的商品，不读取原工作簿、报价或模型原文。 */
     public List<Map<String,Object>> preview(List<String> ids) {
@@ -107,12 +145,20 @@ public class ProductAiService {
     private void process(Selection item,Command command) {
         String id=item.rspuId();
         var row=lock(id);
-        if (!Objects.equals(row.get(command.action()==Action.adopt?"suggestionTaskId":"taskId"),item.taskId()) || !Objects.equals(row.get("imageId"),item.imageId())
+        boolean useSuggestion=command.action()==Action.adopt || command.action()==Action.fill;
+        if (!Objects.equals(row.get(useSuggestion?"suggestionTaskId":"taskId"),item.taskId())
+            || !Objects.equals(row.get("imageId"),item.imageId())
             || !Objects.equals(row.get("revision"),item.revision()))
             throw new BusinessException("任务或主图已变化，请刷新");
         if (command.action()==Action.vector) {
             if (Boolean.TRUE.equals(row.get("vectorReady"))) throw new BusinessException("已有当前主图向量");
             media.queueCatalog(id,row,false,true);
+            return;
+        }
+        if (command.action()==Action.fill) {
+            if (item.taskId()==null) throw new BusinessException("缺少建议版本");
+            var change=reviews.fill(row,item.fields());
+            apply(row,item.taskId(),change,false,item.fields());
             return;
         }
         if (command.action()==Action.adopt) {
@@ -137,8 +183,14 @@ public class ProductAiService {
             if (!permitted.contains(scope+"fabric")) request.setFabricTags(null);
             if (!permitted.contains(scope+"scene")) request.setSceneTags(null);
         }
+        apply(row,taskId,request,automatic,null);
+    }
+
+    private void apply(Map<String,Object> row,String taskId,com.rsdp.dto.request.ProductUpdateRequest request,
+                       boolean automatic,List<String> fields) {
         var warning=query.applyRecognition((String)row.get("rspuId"),request,automatic);
         if (warning!=null && !warning.isBlank()) throw new BusinessException("六维建议需逐项核对");
+        reviews.adopted(taskId,request,fields);
     }
 
     boolean allowed(Map<String,Object> row) {

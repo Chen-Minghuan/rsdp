@@ -16,6 +16,7 @@ import java.util.*;
 class ProductAiReview {
     private final JdbcTemplate db;
     private final ObjectMapper json;
+    private final DictResolverService dicts;
     @org.springframework.beans.factory.annotation.Value("${rsdp.ai.mock.enabled:false}")
     private boolean mock;
     private static final List<String> AXES=List.of("A","B","C","D","E","F");
@@ -58,16 +59,24 @@ class ProductAiReview {
           ORDER BY a.created_at DESC,a.task_id DESC LIMIT 1
         ) t ON true
         LEFT JOIN LATERAL (
-          SELECT a.task_id,a.input_data,a.result_data,a.completed_at
-          FROM async_task a WHERE a.task_type='entry_media' AND a.status IN ('done','partial_success')
+          SELECT a.task_id,a.input_data,a.result_data,a.completed_at,a.task_type
+          FROM async_task a WHERE a.task_type IN ('entry_media','product_entry') AND a.status IN ('done','partial_success')
             AND a.input_data->>'rspuId'=p.rspu_id AND a.input_data->>'imageId'=i.image_id
-            AND a.input_data->>'revision'=i.content_revision::text
-            AND a.result_data->>'visionReady'='true'
-            AND a.input_data->>'recognize' IS DISTINCT FROM 'false'
+            AND ((a.task_type='entry_media' AND a.input_data->>'revision'=i.content_revision::text
+                    AND a.input_data->>'recognize' IS DISTINCT FROM 'false'
+                    AND a.result_data->>'visionReady'='true')
+              OR (a.task_type='product_entry' AND i.ai_processed IS TRUE
+                    AND jsonb_typeof(a.result_data->'sixDimSuggestions')='object'
+                    AND a.result_data->>'productTypeCode' IS NOT DISTINCT FROM p.product_type_code
+                    AND EXISTS (SELECT FROM ai_recognition r WHERE r.task_id=a.task_id AND r.status='success'
+                                AND r.image_id=i.image_id AND r.rspu_id=p.rspu_id)))
             AND coalesce(a.result_data->>'mock','false') <> 'true'
             AND lower(coalesce(a.result_data->>'model','')) <> 'mock'
             AND coalesce(a.result_data#>>'{ocr,otherInfo,notes}','') <> 'AI Mock 数据'
             AND NOT EXISTS (SELECT FROM ai_recognition ar WHERE ar.task_id=a.task_id AND NOT (%s))
+            AND (a.result_data->>'knownType' IS NULL OR a.result_data->>'knownType'=p.product_type_code)
+            AND (nullif(p.product_type_code,'') IS NULL OR coalesce(a.result_data->>'knownType',
+                a.result_data->>'suggestedType',a.result_data->>'productTypeCode')=p.product_type_code)
             AND a.result_data->>'categoryCode'=p.category_code
             AND a.result_data->>'imageRevision'=i.content_revision::text
           ORDER BY a.created_at DESC,a.task_id DESC LIMIT 1
@@ -140,11 +149,17 @@ class ProductAiReview {
         var rows=db.queryForList("""
             SELECT d.draft_id AS draft,d.task_id AS batch,p.rspu_id AS "rspuId",p.product_name AS name,
               p.rspu_code AS code,p.category_code AS category,advice.result_data::text AS prediction,
-              advice.task_id AS "suggestionTaskId",
+              advice.task_id AS "suggestionTaskId",advice.task_type AS advice_type,
+              coalesce(advice.result_data->>'visionTaskId',advice.input_data->>'previousTask',advice.task_id) AS "visionTaskId",
+              (SELECT jsonb_object_agg(f.field_name,f.verdict)::text FROM ai_field_review f
+                 WHERE f.task_id=coalesce(advice.result_data->>'visionTaskId',advice.input_data->>'previousTask',advice.task_id)
+                   AND f.rspu_id=p.rspu_id) AS verdict_data,
+              p.six_dim_tags::text AS originals,
+              (coalesce(p.material_tags,'[]'::jsonb)='[]'::jsonb) AS empty_material,
               (advice.completed_at > clock_timestamp() - make_interval(secs => %d)) AS within_window,
               (%s) AS running,(%s) AS saved,(%s) AS failed,(%s) AS legacy,
               (nullif(trim(p.product_type_code),'') IS NULL) AS empty_type,
-              (p.product_type_code=coalesce(advice.result_data->>'knownType',advice.result_data->>'suggestedType')) AS same_type,
+              (p.product_type_code=coalesce(advice.result_data->>'knownType',advice.result_data->>'suggestedType',advice.result_data->>'productTypeCode')) AS same_type,
               (coalesce(p.six_dim_tags,'{}'::jsonb)='{}'::jsonb) AS empty_tags,
               vision_step.task_id AS last_vision,vision_step.failed AS vision_failed,vector_step.failed AS vector_failed,
               vector_step.task_type='product_entry' AS legacy_vector,
@@ -169,7 +184,7 @@ class ProductAiReview {
             LEFT JOIN LATERAL (
               SELECT prior.model_name,prior.confidence FROM ai_recognition prior
               WHERE prior.rspu_id=p.rspu_id AND prior.image_id=i.image_id AND prior.status='success'
-                AND prior.task_id IN (advice.task_id,advice.input_data->>'previousTask')
+                AND prior.task_id IN (advice.task_id,advice.input_data->>'previousTask',advice.result_data->>'visionTaskId')
               ORDER BY prior.created_at DESC LIMIT 1
             ) ar ON true
             LEFT JOIN LATERAL (
@@ -183,10 +198,13 @@ class ProductAiReview {
                         AND fm.factory_code=source.factory_code AND fm.status='active')))
               LIMIT 1
             ) d ON d.matches=1
-            WHERE p.deleted_at IS NULL AND %s
+            WHERE p.deleted_at IS NULL AND %s ORDER BY p.rspu_id
             """.formatted(AUTO_SECONDS,RUNNING,SAVED,FAILED,LEGACY,READY,COVER,where),params.toArray());
         for (var row:rows) {
+            var verdictData=(String)row.remove("verdict_data");
             boolean current=Boolean.TRUE.equals(row.get("visionReady"));
+            boolean oldAdvice="product_entry".equals(row.remove("advice_type"));
+            var originals=com.rsdp.util.SixDimTags.read((String)row.remove("originals"));
             row.put("current",current);
             boolean sameType=Boolean.TRUE.equals(row.remove("same_type"));
             boolean emptyTags=Boolean.TRUE.equals(row.remove("empty_tags"));
@@ -200,7 +218,7 @@ class ProductAiReview {
             row.put("fillStyle",fillStyle);
             boolean withinWindow=Boolean.TRUE.equals(row.remove("within_window"));
             var lastVision=row.remove("last_vision");
-            boolean historical=current && !Objects.equals(row.get("suggestionTaskId"),lastVision);
+            boolean historical=current && (oldAdvice || !Objects.equals(row.get("visionTaskId"),lastVision));
             row.put("historical",historical);
             boolean visionFailed=Boolean.TRUE.equals(row.remove("vision_failed"));
             boolean vectorFailed=Boolean.TRUE.equals(row.remove("vector_failed"));
@@ -229,7 +247,21 @@ class ProductAiReview {
                 continue;
             }
             try {
-                var result=json.readTree(data);
+                var verdicts=verdictData==null?json.createObjectNode():json.readTree(verdictData);
+                row.put("verdicts",verdicts);
+                var rejected=AXES.stream().filter(key->verdicts.has(key)
+                    && !"correct".equals(verdicts.path(key).asText())).toList();
+                var result=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(data);
+                if (oldAdvice) {
+                    result.put("suggestedStyle",dicts.resolveCodeByName("style",result.path("style").asText("")));
+                    result.put("color",result.path("colorPrimaryName").asText(""));
+                    for (String key:List.of("material","fabric","scene")) {
+                        var names=new ArrayList<String>();
+                        result.path(key+"Tags").forEach(item->{ if (item.isTextual()) names.add(item.asText()); });
+                        result.set(key,json.valueToTree(dicts.resolveCodesByNames(key,names)));
+                    }
+                }
+                row.put("adopted",result.hasNonNull("adoptedFields") || result.path("automatic").asBoolean());
                 var tags=com.rsdp.util.SixDimTags.read(result.path("sixDimSuggestions").toString());
                 row.put("tags",tags);
                 row.put("unknownDimensions",AXES.stream().filter(key->!"clear".equals(result.path("sixDimCertainty").path(key).asText())
@@ -250,7 +282,7 @@ class ProductAiReview {
                 if (Boolean.TRUE.equals(row.get("empty_color")) && !protectedFields.contains("/colorPrimaryName")
                     && !protectedFields.contains("/colorPrimaryHsv") && usableColor(result.path("color").asText("")))
                     row.put("color",result.path("color").asText().strip());
-                for (String key:List.of("fabric","scene")) {
+                for (String key:List.of("material","fabric","scene")) {
                     if (Boolean.TRUE.equals(row.get("empty_"+key)) && !protectedFields.contains("/"+key+"Tags")
                             && result.path(key).isArray() && !result.path(key).isEmpty())
                         row.put(key,json.convertValue(result.path(key),List.class));
@@ -265,15 +297,32 @@ class ProductAiReview {
                 var inferred=dimensions.stream().filter(key->"inferred".equals(levels.path(key).asText())).toList();
                 row.put("inferredDimensions",inferred);
                 tags.entrySet().removeIf(e->!"clear".equals(levels.path(e.getKey()).asText()) && !inferred.contains(e.getKey()));
+                // 完整建议仍按原策略处理。局部补全只允许人工确认预览过的空字段。
+                var missing=new ArrayList<String>();
+                if (!Boolean.TRUE.equals(row.get("running")) && !pending && (sameType || emptyType)
+                        && !result.hasNonNull("sixDimWarning")) {
+                    if (emptyType && !protectedFields.contains("/productTypeCode") && !row.get("typeCode").toString().isBlank())
+                        missing.add("type");
+                    if (fillStyle && !row.get("styleCode").toString().isBlank()) missing.add("style");
+                    if (!protectedReview) {
+                        for (String axis:AXES) {
+                            if (!rejected.contains(axis) && originals.getOrDefault(axis,List.of()).isEmpty() && !tags.getOrDefault(axis,List.of()).isEmpty())
+                                missing.add(axis);
+                        }
+                    }
+                    for (String key:List.of("color","material","fabric","scene")) if (row.containsKey(key)) missing.add(key);
+                }
+                row.put("missingFields",missing);
                 boolean complete=dimensions.stream().allMatch(key->!tags.getOrDefault(key,List.of()).isEmpty()
                     && ("clear".equals(levels.path(key).asText()) || inferred.contains(key)));
                 if (Boolean.TRUE.equals(row.get("running"))) row.put("reviewReason","新任务处理中");
+                else if (!rejected.isEmpty()) row.put("reviewReason","抽检判错 "+String.join("、",rejected));
                 else if (!emptyTags) row.put("reviewReason",Boolean.TRUE.equals(row.get("saved"))?"已有标注":"六维部分已填，请人工补齐");
                 else if (protectedReview) row.put("reviewReason","已人工修订");
                 else if (!emptyType && !sameType) row.put("reviewReason","二级类型已变化");
                 else if (result.hasNonNull("sixDimWarning")) row.put("reviewReason","标签存在冲突");
                 else if (!complete || (fillStyle && row.get("styleCode").toString().isBlank()) || (emptyType && row.get("typeCode").toString().isBlank()))
-                    row.put("reviewReason","缺少有效建议");
+                    row.put("reviewReason",missing.isEmpty()?"缺少有效建议":"有部分建议待复核");
                 else {
                     row.put("canAdopt",true);
                     row.put("reliable",latest && !historical && withinWindow && inferred.isEmpty() && "high".equals(result.path("confidence").asText())
@@ -285,12 +334,63 @@ class ProductAiReview {
             }
         }
         for (var row:rows) {
-            for (String internal:List.of("stored_model","stored_confidence","empty_color","empty_fabric","empty_scene"))
+            for (String internal:List.of("empty_material","stored_model","stored_confidence","empty_color","empty_fabric","empty_scene"))
                 row.remove(internal);
         }
         return rows;
     }
 
+
+    ProductUpdateRequest fill(Map<String,Object> row,List<String> fields) {
+        if (mock || fields==null || fields.isEmpty() || !(row.get("missingFields") instanceof List<?> allowed)
+                || !allowed.containsAll(fields) || new HashSet<>(fields).size()!=fields.size())
+            throw new BusinessException("可补字段已变化，请重新预览");
+        var change=new ProductUpdateRequest();
+        if (fields.contains("type")) change.setProductTypeCode((String)row.get("typeCode"));
+        if (fields.contains("style")) change.setStyleCodes(List.of((String)row.get("styleCode")));
+        if (fields.contains("color")) change.setColorPrimaryName((String)row.get("color"));
+        if (fields.contains("material")) change.setMaterialTags(values(row,"material"));
+        if (fields.contains("fabric")) change.setFabricTags(values(row,"fabric"));
+        if (fields.contains("scene")) change.setSceneTags(values(row,"scene"));
+        var axes=new LinkedHashMap<String,List<String>>();
+        for (String key:AXES) if (fields.contains(key)) axes.put(key,values((Map<?,?>)row.get("tags"),key));
+        if (!axes.isEmpty()) {
+            if (allowed.contains("type") && !fields.contains("type")) throw new BusinessException("请先确认六维适用的二级类型");
+            change.setSixDimTags(merge(row,axes));
+        }
+        return change;
+    }
+
+    private List<String> values(Map<?,?> row,String key) {
+        return ((List<?>)row.get(key)).stream().map(Object::toString).toList();
+    }
+
+    private Map<String,List<String>> merge(Map<String,Object> row,Map<String,List<String>> additions) {
+        // 调用者已经锁定主档。严校验原值，防止把畸形存量当作空值覆盖。
+        String raw=db.queryForObject("SELECT six_dim_tags::text FROM rspu_master WHERE rspu_id=?",String.class,row.get("rspuId"));
+        var values=com.rsdp.util.SixDimTags.input(com.rsdp.util.SixDimTags.parse(raw));
+        values.putAll(additions);
+        return values;
+    }
+
+    void adopted(String taskId,ProductUpdateRequest change,List<String> selected) {
+        var fields=new LinkedHashSet<String>();
+        if (selected!=null) fields.addAll(selected);
+        else {
+            if (change.getSixDimTags()!=null) fields.addAll(change.getSixDimTags().keySet());
+            if (change.getStyleCodes()!=null) fields.add("style");
+            if (change.getProductTypeCode()!=null) fields.add("type");
+            if (change.getColorPrimaryName()!=null) fields.add("color");
+            if (change.getMaterialTags()!=null) fields.add("material");
+            if (change.getFabricTags()!=null) fields.add("fabric");
+            if (change.getSceneTags()!=null) fields.add("scene");
+        }
+        db.update("""
+            UPDATE async_task SET result_data=jsonb_set(result_data,'{adoptedFields}',
+                coalesce(result_data->'adoptedFields','[]'::jsonb) || ?::jsonb)
+            WHERE task_id=?
+            """,json.valueToTree(fields).toString(),taskId);
+    }
 
     ProductUpdateRequest change(Map<String,Object> row,String taskId,boolean extras) {
         if (mock || taskId==null || !taskId.equals(row.get("suggestionTaskId")) || !Boolean.TRUE.equals(row.get("canAdopt")))

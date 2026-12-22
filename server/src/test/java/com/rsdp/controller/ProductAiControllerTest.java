@@ -10,6 +10,28 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class ProductAiControllerTest {
+    @Test void validatesReportAndFeedbackAndRequiresBothPermissions() throws Exception {
+        var service=mock(ProductAiService.class);
+        var mvc=MockMvcBuilders.standaloneSetup(new ProductAiController(service)).build();
+        var base="/api/v1/products/ai-review/";
+        var auth=ProductAiController.class.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
+        org.junit.jupiter.api.Assertions.assertEquals("hasAuthority('product:read') and hasAuthority('product:update')",auth.value());
+        mvc.perform(post(base+"report").contentType(MediaType.APPLICATION_JSON).content("""
+            {"page":1,"size":501}
+            """)).andExpect(status().isBadRequest());
+        mvc.perform(post(base+"report").contentType(MediaType.APPLICATION_JSON).content("""
+            {"page":1,"size":30,"from":"2026-12-22","category":"FS"}
+            """)).andExpect(status().isOk());
+        verify(service).report(argThat(query->query.size()==30 && "FS".equals(query.category())));
+        mvc.perform(post(base+"feedback").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"rspuId":"RSPU-1"},"verdicts":{"salePrice":"correct"}}
+            """)).andExpect(status().isBadRequest());
+        mvc.perform(post(base+"feedback").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"rspuId":"RSPU-1","taskId":"T"},"verdicts":{"A":"correct","B":"incorrect"}}
+            """)).andExpect(status().isOk());
+        verify(service).feedback(argThat(feedback->feedback.verdicts().size()==2));
+    }
+
     @Test void previewAndExecuteRequireExplicitProducts() throws Exception {
         var service=mock(ProductAiService.class);
         var mvc=MockMvcBuilders.standaloneSetup(new ProductAiController(service)).build();

@@ -203,10 +203,22 @@ class SingleEntryIT {
         var f=form(true);
         var id=commit(api.save(new Save(null,0,null,null,"T011",f)).getData());
         assertEquals(id,api.original(id,"T011").getData().target());
+        var report=new com.rsdp.dto.request.AiReportQuery(null,null,null,id,null,null,null,"all",1,10);
+        assertEquals(List.of(id),ai.report(report).products().getRows());
+        assertNull(ai.report(report).today());
+        var foreign=new com.rsdp.dto.request.AiReportQuery(null,null,null,platform,null,null,null,"all",1,10);
+        assertEquals(0L,ai.report(foreign).summary().get("total"));
+        assertTrue(ai.report(foreign).usage().isEmpty());
+        assertEquals(1,ai.preview(List.of(id,platform)).size());
+        assertThrows(BusinessException.class,()->ai.report(
+            new com.rsdp.dto.request.AiReportQuery("T013",null,null,null,null,null,null,null,1,10)));
+        assertThrows(BusinessException.class,()->ai.report(
+            new com.rsdp.dto.request.AiReportQuery(null,"other",null,null,null,null,null,null,1,10)));
         var draft=api.save(new Save(null,0,null,null,"T011",form(false))).getData();
         db.update("DELETE FROM sys_user_factory WHERE user_id='single-factory' AND factory_code='T011'");
         auth("single-factory");
         assertThrows(BusinessException.class,()->api.preview(draft.task(),1));
+        assertThrows(BusinessException.class,()->ai.report(report));
         assertTrue(api.list().getData().isEmpty());
     }
 
@@ -749,6 +761,8 @@ class SingleEntryIT {
         assertEquals(true,vector.get("vectorReady"));
         assertEquals(true,vector.get("retryVision"));
         assertEquals(false,vector.get("retryVector"));
+        var q=new AiReportQuery(null,null,null,id,null,null,null,"failed",1,10);
+        assertEquals(List.of(id),ai.report(q).products().getRows());
         var labels=json.writeValueAsString(Map.of("style","中古风","colorPrimaryName","米白"));
         models.stubFor(post(urlEqualTo("/chat/completions")).willReturn(okJson(json.writeValueAsString(Map.of(
             "choices",List.of(Map.of("message",Map.of("role","assistant","content",labels))))))));
@@ -756,7 +770,28 @@ class SingleEntryIT {
         assertEquals(true,done.get("visionReady"));
         assertEquals(false,done.get("vectorize"));
         assertEquals(false,done.get("failed"));
+        assertTrue(ai.report(q).products().getRows().isEmpty());
         models.verify(1,postRequestedFor(urlEqualTo("/embed")));
+        // 旧模拟数据沿用了真实模型名称。即使已经切回正式模式，预览、采纳、抽检均不可用。
+        String task=(String)done.get("suggestionTaskId");
+        assertTrue(((List<?>)done.get("missingFields")).contains("color"));
+        var item=new ProductAiService.Selection(id,task,(String)done.get("imageId"),(Long)done.get("revision"),List.of("color"));
+        org.springframework.test.util.ReflectionTestUtils.setField(reviews,"mock",true);
+        try {
+            assertEquals(true,ai.preview(List.of(id)).getFirst().get("reviewBlocked"));
+            assertEquals(0,ai.execute(new ProductAiService.Command(ProductAiService.Action.fill,List.of(item),false)).processed());
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(reviews,"mock",false);
+        }
+        db.update("""
+            UPDATE ai_recognition SET model_name='qwen3-vl-plus',
+              output_data='{"ocr":{"otherInfo":{"notes":"AI Mock 数据"}}}'::jsonb WHERE task_id=?
+            """,task);
+        assertNull(ai.preview(List.of(id)).getFirst().get("suggestionTaskId"));
+        assertEquals(0,ai.execute(new ProductAiService.Command(ProductAiService.Action.fill,List.of(item),false)).processed());
+        assertThrows(BusinessException.class,()->ai.feedback(new ProductAiService.Feedback(item,Map.of("A",ProductAiService.Verdict.correct))));
+        assertEquals(0L,ai.report(q).summary().get("recognized"));
+        assertNull(db.queryForObject("SELECT color_primary_name FROM rspu_master WHERE rspu_id=?",String.class,id));
     }
 
     @Test void vectorFailureSurvivesVisionAndRetryOnlySendsVector() throws Exception {

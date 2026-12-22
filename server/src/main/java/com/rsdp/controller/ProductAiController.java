@@ -20,6 +20,18 @@ public class ProductAiController {
     private final ProductAiService service;
     public record Preview(@NotEmpty @Size(max=500) List<@NotBlank @Size(max=64) String> ids) {}
 
+    /** 管理中心商品、用量和人工抽检统计。 */
+    @PostMapping("/report")
+    public Result<com.rsdp.dto.response.AiReport> report(@Valid @RequestBody com.rsdp.dto.request.AiReportQuery query) {
+        return Result.ok(service.report(query));
+    }
+
+    /** 提交当前有效建议的人工逐维评价。 */
+    @PostMapping("/feedback")
+    public Result<Boolean> feedback(@Valid @RequestBody ProductAiService.Feedback request) {
+        return Result.ok(service.feedback(request));
+    }
+
     /** 查询可维护商品的最新建议和采纳状态。 */
     @PostMapping("/preview")
     public Result<List<Map<String,Object>>> preview(@Valid @RequestBody Preview request) {

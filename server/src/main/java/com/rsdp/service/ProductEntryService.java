@@ -147,6 +147,7 @@ public class ProductEntryService {
             var change=media.suggestion(id,draft,ids.get(draft),target);
             String warning=productQuery.updateProduct(target,change);
             if (warning!=null && !warning.isBlank()) throw new BusinessException("六维建议需逐项核对");
+            media.adopted(ids.get(draft),change);
             return true;
         });
     }

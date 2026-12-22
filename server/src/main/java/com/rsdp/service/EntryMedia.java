@@ -150,6 +150,10 @@ class EntryMedia {
         return reviews.change(row,taskId,false);
     }
 
+    void adopted(String task,com.rsdp.dto.request.ProductUpdateRequest change) {
+        reviews.adopted(task,change,null);
+    }
+
     void retry(UUID draft,String target,String previous) {
         var latest=reviews.one(target);
         if (!draft.equals(latest.get("draft")) || !previous.equals(latest.get("taskId")))

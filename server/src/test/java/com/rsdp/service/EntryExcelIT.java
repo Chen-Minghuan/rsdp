@@ -542,6 +542,7 @@ class EntryExcelIT {
                 models.verify(calls,postRequestedFor(urlEqualTo("/chat/completions")));
                 assertThrows(com.rsdp.exception.BusinessException.class,()->service.retryAnalysis(id,draft,job.get("taskId").toString()));
                 assertEquals("unknown",db.queryForObject("SELECT result_data#>>'{sixDimCertainty,A}' FROM async_task WHERE task_id=?",String.class,done.get("suggestionTaskId")));
+                assertFalse(((List<?>)done.get("missingFields")).contains("A"));
                 var fill=new ProductEntryService.MissingMedia(List.of(draft),true,true);
                 assertEquals(0,service.fillMissing(id,fill).processed());
                 assertEquals(0,service.fillMissing(id,new ProductEntryService.MissingMedia(List.of(java.util.UUID.randomUUID()),true,true)).processed());
@@ -622,6 +623,33 @@ class EntryExcelIT {
                 assertEquals(1L,products.listProducts(list).getTotal());
                 db.update("UPDATE image_assets SET is_primary=true WHERE image_id=?",image);
                 var selection=new ProductAiService.Selection(target,(String)preview.get("suggestionTaskId"),image,(Long)preview.get("revision"));
+                var filter=new AiReportQuery("T001",id,null,null,null,java.time.LocalDate.now().minusDays(1),
+                    java.time.LocalDate.now().plusDays(1),"pending",1,50);
+                var report=productAi.report(filter);
+                assertEquals(1L,report.summary().get("total"));
+                assertEquals(List.of(target),report.products().getRows());
+                assertFalse(report.usage().isEmpty());
+                assertEquals(0L,report.summary().get("adopted"));
+                assertTrue(productAi.feedback(new ProductAiService.Feedback(selection,Map.of("A",ProductAiService.Verdict.incorrect))));
+                var rejected=productAi.preview(List.of(target)).getFirst();
+                assertFalse(Boolean.TRUE.equals(rejected.get("canAdopt")));
+                assertFalse(((List<?>)rejected.get("missingFields")).contains("A"));
+                assertEquals(job.get("taskId"),rejected.get("visionTaskId"));
+                assertEquals(0,productAi.execute(new ProductAiService.Command(ProductAiService.Action.adopt,List.of(selection),false)).processed());
+                assertTrue(productAi.feedback(new ProductAiService.Feedback(selection,Map.of("A",ProductAiService.Verdict.correct))));
+                assertEquals(1L,productAi.report(filter).quality().getFirst().get("correct"));
+                assertEquals(1L,productAi.report(filter).quality().getFirst().get("reviewed"));
+                String reused="reuse-"+UUID.randomUUID();
+                db.update("INSERT INTO product_entry_task(task_id,owner_id,source_kind,settings_cipher) VALUES (?,'entry','excel','sample')",reused);
+                db.update("""
+                    INSERT INTO product_entry_draft(draft_id,task_id,source_rows,payload_cipher,state,target_id,note)
+                    VALUES (?,?,'{1}','sample','done',?,'已复用本厂单品')
+                    """,UUID.randomUUID(),reused,target);
+                var otherBatch=productAi.report(new AiReportQuery(null,reused,null,null,null,null,null,null,1,10));
+                assertEquals(List.of(target),otherBatch.products().getRows());
+                assertTrue(otherBatch.quality().isEmpty());
+                assertEquals(1L,productAi.report(filter).quality().getFirst().get("reviewed"));
+                assertEquals(0L,productAi.report(new AiReportQuery(null,"unowned","DT",null,null,null,null,null,1,10)).summary().get("total"));
                 var latest=new ProductAiService.Selection(target,(String)preview.get("taskId"),image,selection.revision());
                 assertEquals(0,productAi.execute(new ProductAiService.Command(ProductAiService.Action.missing,List.of(latest),false)).processed());
                 var stale=new ProductAiService.Selection(target,selection.taskId(),image,selection.revision()+1);
@@ -682,6 +710,7 @@ class EntryExcelIT {
                     assertEquals(true,afterVector.get("failed"));
                     assertEquals(false,afterVector.get("retryable"));
                     assertEquals(selection.taskId(),afterVector.get("suggestionTaskId"));
+                    assertEquals(1L,productAi.report(filter).summary().get("failed"));
                     list.setAiStatus("failed");
                     assertEquals(1L,products.listProducts(list).getTotal());
                     models.verify(calls,postRequestedFor(urlEqualTo("/chat/completions")));
@@ -700,6 +729,30 @@ class EntryExcelIT {
                 if (existingStyle) {
                     assertEquals("MC",db.queryForObject("SELECT positioning_label FROM rspu_master WHERE rspu_id=?",String.class,target));
                     assertEquals(0,db.queryForObject("SELECT count(*) FROM rspu_style WHERE rspu_id=?",Integer.class,target));
+                }
+                assertEquals(1L,productAi.report(filter).summary().get("adopted"));
+                // 部分已有标签不重写，用户主动清空的颜色和越界字段不可回填。
+                if (!existingStyle && !smart) {
+                    String code=db.queryForObject("SELECT rspu_code FROM rspu_master WHERE rspu_id=?",String.class,target);
+                    db.update("""
+                        UPDATE rspu_master SET six_dim_tags=six_dim_tags-'D',color_primary_name=NULL,
+                            manual_override_fields=(manual_override_fields-'/sixDimTags') || '{"/colorPrimaryName":{"active":true}}'::jsonb
+                        WHERE rspu_id=?
+                        """,target);
+                    db.update("UPDATE async_task SET result_data=result_data || jsonb_build_object('color','米白') WHERE task_id=?",selection.taskId());
+                    var gaps=(List<?>)productAi.preview(List.of(target)).getFirst().get("missingFields");
+                    assertTrue(gaps.contains("D"));
+                    assertFalse(gaps.contains("color"));
+                    assertFalse(gaps.contains("A"));
+                    for (var field:List.of("color","price","A","D","D")) {
+                        var part=new ProductAiService.Selection(target,selection.taskId(),image,selection.revision(),List.of(field));
+                        var outcome=productAi.execute(new ProductAiService.Command(ProductAiService.Action.fill,List.of(part),false));
+                        if (field.equals("D") && gaps.contains("D")) {
+                            assertEquals(1,outcome.processed(),outcome.toString());
+                            gaps=List.of();
+                        } else assertEquals(0,outcome.processed());
+                    }
+                    assertEquals(code,db.queryForObject("SELECT rspu_code FROM rspu_master WHERE rspu_id=?",String.class,target));
                 }
                 assertEquals("DT-粗柱腿",db.queryForObject("SELECT six_dim_tags#>>'{D,0}' FROM rspu_master WHERE rspu_id=?",String.class,target));
                 assertEquals("DT-圆桌",db.queryForObject("SELECT six_dim_tags#>>'{A,0}' FROM rspu_master WHERE rspu_id=?",String.class,target));
