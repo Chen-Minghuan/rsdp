@@ -38,6 +38,11 @@ router.beforeEach(async (to, _from, next) => {
     }
   }
 
+  if (Array.isArray(to.meta.requiredPermissions) && to.meta.requiredPermissions.some(p => !userStore.hasPermission(p))) {
+    next('/403')
+    return
+  }
+
   if (requiresPermissionCheck) {
     if (!userStore.hasAnyPermission(to.meta.permissions as string[])) {
       next('/403')

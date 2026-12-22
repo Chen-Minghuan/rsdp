@@ -16,6 +16,7 @@ export interface NavItem {
   path: string
   /** 需要具备的权限（userStore.hasPermission） */
   permission?: string
+  requiredPermissions?: string[]
   /** 需要具备的角色（userStore.hasRole） */
   role?: string
   /** 需要具备的角色之一（userStore.hasAnyRole，优先于 role） */
@@ -147,7 +148,14 @@ export const navGroups: NavGroup[] = [
         path: '/products',
         permission: PERMISSIONS.PRODUCT_READ,
         activeMatch: 'prefix',
-        activeExcludes: ['/products/pdf-entry', '/products/document-import', '/products/excel-ai-import', '/products/single-entry', '/products/classification', '/products/office-reviews']
+        activeExcludes: ['/products/pdf-entry', '/products/document-import', '/products/excel-ai-import', '/products/single-entry', '/products/classification', '/products/ai-center', '/products/office-reviews']
+      },
+      {
+        key: 'ai-center',
+        label: 'AI 识别管理',
+        path: '/products/ai-center',
+        permission: PERMISSIONS.PRODUCT_UPDATE,
+        requiredPermissions: [PERMISSIONS.PRODUCT_READ]
       },
       {
         key: 'classification',

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { ProductAiRow } from '@/types/productAi'
-import { aiLabel, eligibleFor } from './productAi'
+import { aiEstimate, aiLabel, aiRatio, eligibleFor } from './productAi'
 
 const job: ProductAiRow = {
   name: '单椅', rspuId: 'p1', code: 'FS-01', imageId: 'img1', progress: 100,
@@ -24,4 +24,22 @@ it('在途和无图禁用操作，已保存与智能采纳分别展示', () => {
   const saved = { ...job, saved: true, canAdopt: false }
   expect(aiLabel(saved)).toBe('六维已保存')
   expect(aiLabel({ ...saved, automatic: true })).toContain('智能采纳')
+})
+
+it('仅补缺向量或用户选中的空项，不触发新识别', () => {
+  const row = { ...job, suggestionTaskId: 'S', missingFields: ['D'], vectorReady: false }
+  expect(eligibleFor(row, 'vector')).toBe(true)
+  expect(eligibleFor({ ...row, vectorReady: true }, 'vector')).toBe(false)
+  expect(eligibleFor(row, 'fill')).toBe(true)
+  expect(eligibleFor({ ...row, autoPending: true }, 'fill')).toBe(false)
+  expect(eligibleFor({ ...row, missingFields: [] }, 'fill')).toBe(false)
+  expect(aiEstimate('fill', [row]).cost).toBe(0)
+})
+
+it('二级分类、视觉和仅重试向量独立预估，未知用量不能当零', () => {
+  expect(aiEstimate('missing', [{ ...job, fillType: true, chatEstimate: 0.12 }])).toEqual({ chats: 2, vectors: 0, cost: 0.24 })
+  expect(aiEstimate('retry', [{ ...job, retryVector: true }])).toEqual({ chats: 0, vectors: 1, cost: null })
+  expect(aiEstimate('vector', [{ ...job, vectorEstimate: 0.004 }]).cost).toBe(0.004)
+  expect(aiRatio(0, 0)).toBe('—')
+  expect(aiRatio(1, 3)).toBe('33.3%')
 })

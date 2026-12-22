@@ -19,8 +19,41 @@ export function aiLabel(row: ProductAiRow) {
 
 export function eligibleFor(row: ProductAiRow, action: AiAction) {
   if (!row.imageId || row.running) return false
+  if (action === 'vector') return row.vectorReady === false
+  if (action === 'fill') return !!row.suggestionTaskId && !!row.missingFields?.length && !row.autoPending
   if (action === 'adopt') return !!row.canAdopt
   if (action === 'retry') return row.retryable ?? !!row.failed
   if (action === 'missing') return !(row.legacy || (row.visionReady && row.current))
   return true
+}
+
+export const aiFields: Record<string, string> = {
+  type: '二级类型', style: '风格', color: '主色', material: '材质', fabric: '面料', scene: '场景'
+}
+
+export function aiEstimate(action: AiAction, rows: ProductAiRow[]) {
+  let chats = 0
+  let vectors = 0
+  let cost = 0
+  let unknown = false
+  for (const row of rows) {
+    const vision = action === 'missing' || action === 'recognize' || (action === 'retry' && row.retryVision)
+    const vector = action === 'vector' || (action === 'retry' && row.retryVector)
+    if (vision) {
+      const n = row.fillType ? 2 : 1
+      chats += n
+      if (row.chatEstimate == null) unknown = true
+      else cost += row.chatEstimate * n
+    }
+    if (vector) {
+      vectors++
+      if (row.vectorEstimate == null) unknown = true
+      else cost += row.vectorEstimate
+    }
+  }
+  return { chats, vectors, cost: unknown ? null : Number(cost.toFixed(8)) }
+}
+
+export function aiRatio(part: number, total: number) {
+  return total ? (part * 100 / total).toFixed(1) + '%' : '—'
 }

@@ -86,6 +86,12 @@ export const routes = [
     meta: { requiresAuth: true, permissions: [PERMISSIONS.PRODUCT_CREATE, PERMISSIONS.PRODUCT_UPDATE], roles: [ROLES.ADMIN, ROLES.EDITOR, ROLES.FACTORY_ADMIN] }
   },
   {
+    path: '/products/ai-center',
+    name: 'ProductAiCenter',
+    component: () => import('@/views/ProductAiCenter.vue'),
+    meta: { requiresAuth: true, permissions: [PERMISSIONS.PRODUCT_UPDATE], requiredPermissions: [PERMISSIONS.PRODUCT_READ] }
+  },
+  {
     path: '/products/classification',
     name: 'ProductClassification',
     component: () => import('@/views/ProductClassificationView.vue'),
