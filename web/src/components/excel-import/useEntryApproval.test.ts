@@ -28,6 +28,13 @@ describe('主图建议复核', () => {
     expect(selection.selected.value[0].suggestionTaskId).toBe('task1')
   })
 
+  it('向量任务已完成仍展示未解决的视觉失败，不默认勾选历史建议', () => {
+    const rows = ref([job(3, { recognize: false, status: 'done', historical: true, suggestionTaskId: 'task1', failed: true })])
+    const selection = useEntryApproval(rows)
+    expect(selection.groups.value.failed).toHaveLength(1)
+    expect(selection.selected.value).toEqual([])
+  })
+
   it('含推测项的完整建议默认跨页选中，排除已有标注、缺项和失败', () => {
     const rows = ref([...Array.from({ length: 41 }, (_, n) => job(n)),
       job(41, { canAdopt: false, reviewReason: '已有标注' }),

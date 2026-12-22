@@ -93,12 +93,12 @@ public class EntryMediaProcessor {
     }
 
     private void process(String id,JsonNode args,AsyncTask task,RspuMaster product,com.rsdp.entity.ImageAssets image,
-                         long revision,byte[] bytes) throws java.io.IOException {
+                         long revision,byte[] bytes) {
         var target=product.getRspuId();
-        var result=previous(args);
+        // 向量任务只写自己的结果。复核直接关联原始视觉任务，不复制建议、采纳或评测状态。
+        var result=json.createObjectNode();
         var errors=new ArrayList<String>();
         if (args.path("vectorize").asBoolean()) {
-            result.remove("vectorReady");
             try {
                 // 重试期间其他任务可能已补齐向量，只复用同一原图版本和模型配置的结果。
                 var existing=vectors.findExisting(java.util.List.of(image.getImageId())).get(image.getImageId());
@@ -115,7 +115,7 @@ public class EntryMediaProcessor {
                 errors.add(error);
             }
         }
-        if (args.path("recognize").asBoolean() && !result.path("visionReady").asBoolean()) {
+        if (args.path("recognize").asBoolean()) {
             db.update("UPDATE async_task SET progress=55,result_data=?::jsonb WHERE task_id=? AND status='processing'",
                 result.toString(),id);
             try {
@@ -136,18 +136,6 @@ public class EntryMediaProcessor {
         finish(id,errors.isEmpty()?"done":any?"partial_success":"failed",result,
             errors.isEmpty()?null:String.join("，",errors));
         if (smart) events.publishEvent(new SmartReview(id,target,task.getCreatedBy(),args.path("reviewOwner").asText()));
-    }
-
-    private ObjectNode previous(JsonNode args) throws java.io.IOException {
-        if (args.hasNonNull("previousTask")) {
-            AsyncTask last=tasks.selectById(args.path("previousTask").asText());
-            if (last!=null && last.getResultData()!=null && json.readTree(last.getResultData()) instanceof ObjectNode saved) {
-                if (ProductAiReview.AUTO_WAIT.equals(saved.path("autoNote").asText()))
-                    saved.put("autoNote","请人工复核");
-                return saved;
-            }
-        }
-        return json.createObjectNode();
     }
 
     private void finish(String id,String status,ObjectNode result,String error) {

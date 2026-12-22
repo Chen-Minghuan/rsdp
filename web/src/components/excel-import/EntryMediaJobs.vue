@@ -23,7 +23,7 @@ const open = ref(false)
 const busy = ref(false)
 const approving = ref(false)
 const page = ref(1)
-const ready = computed(() => jobs.value.filter(j => j.status === 'done').length)
+const ready = computed(() => jobs.value.filter(j => j.status === 'done' && !failed(j)).length)
 const writable = computed(() => user.hasPermission(PERMISSIONS.PRODUCT_UPDATE))
 const { filter, groups, visible, eligible, chosen, selected, toggle } = useEntryApproval(jobs)
 const filters = { all: '全部', recommended: '待通过', check: '需处理', failed: '处理失败' }
@@ -185,7 +185,7 @@ async function act(job: EntryMediaJob, retry: boolean) {
           <n-space align="center" size="small">
             <strong>{{ job.name }}</strong><n-text depth="3">{{ job.code }}</n-text>
             <n-tag size="small" :type="failed(job) || needCheck(job) ? 'warning' : job.canAdopt ? 'success' : 'default'">
-              {{ job.reviewReason || (job.canAdopt ? '推荐' : job.alreadyRecognized ? '已单独识别' : labels[job.status]) }}
+              {{ job.reviewReason || (job.canAdopt ? '推荐' : failed(job) ? '有失败步骤' : job.alreadyRecognized ? '已单独识别' : labels[job.status]) }}
             </n-tag>
             <span v-if="job.typeName || job.typeCode || job.style">
               {{ job.typeName || job.typeCode }} · {{ job.canAdopt && job.fillStyle === false ? '保留现有风格' : job.style || job.styleCode }}

@@ -20,6 +20,26 @@ class ProductAiReview {
     private boolean mock;
     private static final List<String> AXES=List.of("A","B","C","D","E","F");
 
+    // 仅取这个封面版本上实际请求过相应步骤的最后一次任务，避免一次补跑掩盖另一步的失败。
+    private static String latestStep(String flag,String alias) {
+        boolean vector=flag.equals("vectorize");
+        return """
+            LEFT JOIN LATERAL (
+              SELECT a.task_id,a.task_type,coalesce(a.result_data->>'%sError',a.error_message) AS error_message,
+                CASE WHEN a.task_type='product_entry' THEN a.status='failed' OR (%s AND a.status='partial_success')
+                     ELSE a.status IN ('failed','partial_success') AND a.result_data->>'%sReady' IS DISTINCT FROM 'true'
+                END AS failed
+              FROM async_task a WHERE a.task_type IN ('entry_media','product_entry')
+                AND a.input_data->>'rspuId'=p.rspu_id AND a.input_data->>'imageId'=i.image_id
+                AND ((a.task_type='entry_media' AND a.input_data->>'revision'=i.content_revision::text
+                      AND a.input_data->>'%s'='true')
+                  OR (a.task_type='product_entry' AND (a.result_data->>'imageRevision'=i.content_revision::text
+                      OR (a.result_data->>'imageRevision' IS NULL AND i.content_revision=1))))
+              ORDER BY a.created_at DESC,a.task_id DESC LIMIT 1
+            ) %s ON true
+            """.formatted(vector?"vector":"vision",vector,vector?"vector":"vision",flag,alias);
+    }
+
     // 旧模拟任务用配置中的真实模型名，必须同时核对识别原文内的固定模拟标记。
     private static final String REAL_RECOGNITION = """
         coalesce(ar.output_data#>>'{ocr,otherInfo,notes}',ar.parsed_ocr#>>'{otherInfo,notes}','') <> 'AI Mock 数据'
@@ -43,6 +63,7 @@ class ProductAiReview {
             AND a.input_data->>'rspuId'=p.rspu_id AND a.input_data->>'imageId'=i.image_id
             AND a.input_data->>'revision'=i.content_revision::text
             AND a.result_data->>'visionReady'='true'
+            AND a.input_data->>'recognize' IS DISTINCT FROM 'false'
             AND coalesce(a.result_data->>'mock','false') <> 'true'
             AND lower(coalesce(a.result_data->>'model','')) <> 'mock'
             AND coalesce(a.result_data#>>'{ocr,otherInfo,notes}','') <> 'AI Mock 数据'
@@ -51,7 +72,8 @@ class ProductAiReview {
             AND a.result_data->>'imageRevision'=i.content_revision::text
           ORDER BY a.created_at DESC,a.task_id DESC LIMIT 1
         ) advice ON true
-        """.formatted(REAL_RECOGNITION);
+        """.formatted(REAL_RECOGNITION)
+        + latestStep("recognize","vision_step") + latestStep("vectorize","vector_step");
     static boolean usableColor(String color) {
         return color!=null && !color.isBlank() && color.length()<=64
             && !color.strip().matches("(?i)/|-|未知|无|不确定|无法判断|待识别|null|unknown|N/A");
@@ -68,12 +90,7 @@ class ProductAiReview {
         NOT EXISTS (SELECT FROM unnest(ARRAY['A','B','C','D','E','F']) dim
           WHERE coalesce(p.six_dim_tags->dim,'null'::jsonb) IN ('null'::jsonb,'[]'::jsonb,'""'::jsonb))
         """;
-    static final String FAILED = """
-        (t.status IN ('failed','partial_success') AND i.image_id=t.input_data->>'imageId'
-         AND (t.task_type='product_entry' AND (t.result_data->>'imageRevision' IS NULL
-              OR t.result_data->>'imageRevision'=i.content_revision::text)
-              OR t.task_type='entry_media' AND i.content_revision::text=t.input_data->>'revision'))
-        """;
+    static final String FAILED = "(coalesce(vision_step.failed,false) OR coalesce(vector_step.failed,false))";
     static final String LEGACY = """
         (i.ai_processed IS TRUE AND EXISTS (SELECT FROM ai_recognition ar JOIN async_task prior ON prior.task_id=ar.task_id
            WHERE ar.rspu_id=p.rspu_id AND ar.image_id=i.image_id AND ar.status='success'
@@ -129,7 +146,10 @@ class ProductAiReview {
               (nullif(trim(p.product_type_code),'') IS NULL) AS empty_type,
               (p.product_type_code=coalesce(advice.result_data->>'knownType',advice.result_data->>'suggestedType')) AS same_type,
               (coalesce(p.six_dim_tags,'{}'::jsonb)='{}'::jsonb) AS empty_tags,
-              CASE WHEN t.task_type='entry_media' THEN t.error_message END AS "errorMessage",
+              vision_step.task_id AS last_vision,vision_step.failed AS vision_failed,vector_step.failed AS vector_failed,
+              vector_step.task_type='product_entry' AS legacy_vector,
+              CASE WHEN vision_step.task_type='entry_media' THEN vision_step.error_message END AS vision_error,
+              CASE WHEN vector_step.task_type='entry_media' THEN vector_step.error_message END AS vector_error,
               (nullif(trim(p.color_primary_name),'') IS NULL AND p.color_primary_hsv IS NULL) AS empty_color,
               (coalesce(p.fabric_tags,'[]'::jsonb)='[]'::jsonb) AS empty_fabric,
               (coalesce(p.scene_tags,'[]'::jsonb)='[]'::jsonb AND NOT EXISTS
@@ -179,14 +199,21 @@ class ProductAiReview {
             boolean fillStyle=Boolean.TRUE.equals(row.remove("missing_style")) && !protectedFields.contains("/positioningLabel");
             row.put("fillStyle",fillStyle);
             boolean withinWindow=Boolean.TRUE.equals(row.remove("within_window"));
-            boolean historical=current && !Objects.equals(row.get("suggestionTaskId"),row.get("taskId"));
+            var lastVision=row.remove("last_vision");
+            boolean historical=current && !Objects.equals(row.get("suggestionTaskId"),lastVision);
             row.put("historical",historical);
-            boolean oldTask="product_entry".equals(row.get("taskType"));
-            boolean retryVision=!current && !Boolean.TRUE.equals(row.get("legacy"))
-                && (oldTask ? "failed".equals(row.get("status")) : Boolean.TRUE.equals(row.get("recognize")));
-            // 老任务在识别提交后才可能部分成功。新任务即使向量已被并发补齐，也允许重新核验并收敛状态。
-            boolean retryVector=oldTask ? !Boolean.TRUE.equals(row.get("vectorReady"))
-                : Boolean.TRUE.equals(row.get("vectorize")) && (!Boolean.TRUE.equals(row.get("vectorReady")) || current);
+            boolean visionFailed=Boolean.TRUE.equals(row.remove("vision_failed"));
+            boolean vectorFailed=Boolean.TRUE.equals(row.remove("vector_failed"));
+            boolean legacyVector=Boolean.TRUE.equals(row.remove("legacy_vector"));
+            String visionError=(String)row.remove("vision_error");
+            String vectorError=(String)row.remove("vector_error");
+            var errors=new LinkedHashSet<String>();
+            if (visionFailed) errors.add(visionError==null?"视觉识别失败":visionError);
+            if (vectorFailed) errors.add(vectorError==null?"向量步骤失败":vectorError);
+            if (!errors.isEmpty()) row.put("errorMessage",String.join("，",errors));
+            boolean retryVision=visionFailed && !current && !Boolean.TRUE.equals(row.get("legacy"));
+            // 向量已由并发任务补齐时仅核验，不再请求模型。旧任务仍只补缺失向量。
+            boolean retryVector=vectorFailed && (!Boolean.TRUE.equals(row.get("vectorReady")) || !legacyVector);
             boolean failed=Boolean.TRUE.equals(row.get("failed")) && !Boolean.TRUE.equals(row.get("running"));
             row.put("retryVision",failed && retryVision);
             row.put("retryVector",failed && retryVector);
@@ -210,7 +237,8 @@ class ProductAiReview {
                 row.put("automatic",result.path("automatic").asBoolean());
                 String note=result.path("autoNote").asText("");
                 boolean waiting=AUTO_WAIT.equals(note);
-                boolean pending=waiting && withinWindow && !historical && "smart".equals(row.get("mode"));
+                boolean latest=Objects.equals(row.get("suggestionTaskId"),row.get("taskId"));
+                boolean pending=waiting && withinWindow && latest && !historical && "smart".equals(row.get("mode"));
                 row.put("autoPending",pending);
                 row.put("autoNote",waiting && !pending ? "智能采纳已超时，请人工复核" : note);
                 row.put("confidence",result.path("confidence").asText(""));
@@ -248,7 +276,7 @@ class ProductAiReview {
                     row.put("reviewReason","缺少有效建议");
                 else {
                     row.put("canAdopt",true);
-                    row.put("reliable",!historical && withinWindow && inferred.isEmpty() && "high".equals(result.path("confidence").asText())
+                    row.put("reliable",latest && !historical && withinWindow && inferred.isEmpty() && "high".equals(result.path("confidence").asText())
                         && (!emptyType || "high".equals(result.path("typeConfidence").asText()))
                         && result.has("ambiguous") && !result.path("ambiguous").asBoolean(true));
                 }

@@ -45,7 +45,7 @@ public class ProductAiService {
                             @Size(max=64) String imageId,Long revision) {}
     public record Command(@NotNull Action action,@NotEmpty @Size(max=500) List<@Valid @NotNull Selection> items,
                           boolean extras) {}
-    public enum Action { adopt, missing, retry, recognize }
+    public enum Action { adopt, missing, retry, recognize, vector }
     public record Skipped(String rspuId,String reason) {}
     public record Outcome(int processed,List<Skipped> skipped) {}
 
@@ -110,6 +110,11 @@ public class ProductAiService {
         if (!Objects.equals(row.get(command.action()==Action.adopt?"suggestionTaskId":"taskId"),item.taskId()) || !Objects.equals(row.get("imageId"),item.imageId())
             || !Objects.equals(row.get("revision"),item.revision()))
             throw new BusinessException("任务或主图已变化，请刷新");
+        if (command.action()==Action.vector) {
+            if (Boolean.TRUE.equals(row.get("vectorReady"))) throw new BusinessException("已有当前主图向量");
+            media.queueCatalog(id,row,false,true);
+            return;
+        }
         if (command.action()==Action.adopt) {
             save(row,item.taskId(),false,command.extras());
             return;

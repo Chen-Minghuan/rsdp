@@ -33,5 +33,5 @@ export function needCheck(job: EntryMediaJob) {
 }
 
 export function failed(job: EntryMediaJob) {
-  return job.status === 'failed' || job.status === 'partial_success'
+  return job.failed ?? (job.status === 'failed' || job.status === 'partial_success')
 }

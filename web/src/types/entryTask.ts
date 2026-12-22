@@ -58,6 +58,7 @@ export interface EntryMediaJob {
   autoPending?: boolean
   historical?: boolean
   suggestionTaskId?: string
+  failed?: boolean
   retryable?: boolean
   current?: boolean
   model?: string

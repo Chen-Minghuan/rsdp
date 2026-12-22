@@ -714,6 +714,74 @@ class SingleEntryIT {
         assertEquals("A",api.original(id,"T011").getData().form().productLevel());
     }
 
+    private Map<String,Object> mediaStep(String id,ProductAiService.Action action) {
+        var before=ai.preview(List.of(id)).getFirst();
+        var item=new ProductAiService.Selection(id,(String)before.get("taskId"),(String)before.get("imageId"),(Long)before.get("revision"));
+        var outcome=ai.execute(new ProductAiService.Command(action,List.of(item),false));
+        assertEquals(1,outcome.processed(),outcome.toString());
+        // 预览有数据归属校验，在已认证的测试线程轮询。
+        org.awaitility.Awaitility.await().pollInSameThread().atMost(java.time.Duration.ofSeconds(10)).until(()->
+            !Boolean.TRUE.equals(ai.preview(List.of(id)).getFirst().get("running")));
+        return ai.preview(List.of(id)).getFirst();
+    }
+
+    @Test void simulationCreatesNoAdviceAndVectorOnlyDoesNotHideFailedVision() throws Exception {
+        var f=form(false);
+        f.pictures().add(uploadTestImage("style",List.of()));
+        String id=commit(save(f));
+        models.resetAll();
+        org.springframework.test.util.ReflectionTestUtils.setField(vision,"mockEnabled",true);
+        try {
+            var failed=mediaStep(id,ProductAiService.Action.missing);
+            assertEquals(true,failed.get("retryVision"));
+            assertNull(failed.get("suggestionTaskId"));
+            assertFalse(failed.containsKey("missingFields"));
+            assertTrue(failed.get("errorMessage").toString().contains("模拟"));
+            assertEquals(0,db.queryForObject("SELECT count(*) FROM ai_recognition WHERE rspu_id=?",Integer.class,id));
+            models.verify(0,postRequestedFor(urlEqualTo("/chat/completions")));
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(vision,"mockEnabled",false);
+        }
+        var output=Map.of("output",Map.of("embeddings",List.of(Map.of("embedding",Collections.nCopies(1024,0.03125)))));
+        models.stubFor(post(urlEqualTo("/embed")).willReturn(okJson(json.writeValueAsString(output))));
+        var vector=mediaStep(id,ProductAiService.Action.vector);
+        assertEquals("done",vector.get("status"));
+        assertEquals(true,vector.get("vectorReady"));
+        assertEquals(true,vector.get("retryVision"));
+        assertEquals(false,vector.get("retryVector"));
+        var labels=json.writeValueAsString(Map.of("style","中古风","colorPrimaryName","米白"));
+        models.stubFor(post(urlEqualTo("/chat/completions")).willReturn(okJson(json.writeValueAsString(Map.of(
+            "choices",List.of(Map.of("message",Map.of("role","assistant","content",labels))))))));
+        var done=mediaStep(id,ProductAiService.Action.retry);
+        assertEquals(true,done.get("visionReady"));
+        assertEquals(false,done.get("vectorize"));
+        assertEquals(false,done.get("failed"));
+        models.verify(1,postRequestedFor(urlEqualTo("/embed")));
+    }
+
+    @Test void vectorFailureSurvivesVisionAndRetryOnlySendsVector() throws Exception {
+        var f=form(false);
+        f.pictures().add(uploadTestImage("style",List.of()));
+        String id=commit(save(f));
+        models.resetAll();
+        models.stubFor(post(urlEqualTo("/embed")).willReturn(aResponse().withStatus(400)));
+        assertEquals(true,mediaStep(id,ProductAiService.Action.vector).get("retryVector"));
+        var labels=json.writeValueAsString(Map.of("style","中古风","colorPrimaryName","棕色"));
+        models.stubFor(post(urlEqualTo("/chat/completions")).willReturn(okJson(json.writeValueAsString(Map.of(
+            "choices",List.of(Map.of("message",Map.of("role","assistant","content",labels))))))));
+        var visual=mediaStep(id,ProductAiService.Action.missing);
+        assertEquals(true,visual.get("retryVector"));
+        assertEquals(false,visual.get("retryVision"));
+        int requests=models.findAll(postRequestedFor(urlEqualTo("/chat/completions"))).size();
+        var output=Map.of("output",Map.of("embeddings",List.of(Map.of("embedding",Collections.nCopies(1024,0.03125)))));
+        models.stubFor(post(urlEqualTo("/embed")).willReturn(okJson(json.writeValueAsString(output))));
+        var retry=mediaStep(id,ProductAiService.Action.retry);
+        assertEquals(false,retry.get("failed"));
+        assertEquals(true,retry.get("vectorReady"));
+        assertEquals(visual.get("taskId"),retry.get("suggestionTaskId"));
+        models.verify(requests,postRequestedFor(urlEqualTo("/chat/completions")));
+    }
+
     @Test void vectorOnlyUsesWireMockOnceWithoutRewritingProductOrBinding() throws Exception {
         var output=Map.of("output",Map.of("embeddings",List.of(Map.of("embedding",Collections.nCopies(1024,0.03125)))));
         models.stubFor(post(urlEqualTo("/embed")).willReturn(okJson(json.writeValueAsString(output))));

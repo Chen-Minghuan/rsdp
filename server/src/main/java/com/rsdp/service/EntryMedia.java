@@ -56,7 +56,7 @@ class EntryMedia {
                 """,cover.getImageId(),target);
         }
         if (form.recognize() || form.vectorize()) {
-            enqueue(draft,target,cover,form.recognize(),form.vectorize(),"initial",null,SecurityOperatorContext.currentUsername(),form.reviewMode());
+            enqueue(draft,target,cover,form.recognize(),form.vectorize(),"initial",SecurityOperatorContext.currentUsername(),form.reviewMode());
         }
         return true;
     }
@@ -71,7 +71,7 @@ class EntryMedia {
         boolean vector=vectorize && !Boolean.TRUE.equals(row.get("vectorReady"));
         if (!vision && !vector) return false;
         enqueue(draft,target,cover,vision,vector,UUID.randomUUID().toString(),
-            vision?null:(String)row.get("suggestionTaskId"),operator,(String)row.get("mode"));
+            operator,(String)row.get("mode"));
         return true;
     }
 
@@ -88,7 +88,7 @@ class EntryMedia {
     }
 
     private void enqueue(UUID draft,String target,ImageAssets cover,boolean recognize,boolean vectorize,
-                         String attempt,String previous,String operator,String mode) {
+                         String attempt,String operator,String mode) {
         String channel=draft==null?"catalog":db.queryForObject("""
             SELECT t.source_kind FROM product_entry_task t JOIN product_entry_draft d USING(task_id) WHERE d.draft_id=?
             """,String.class,draft);
@@ -102,7 +102,6 @@ class EntryMedia {
                 && SecurityOperatorContext.hasAuthority("product:import")) {
             input.put("reviewOwner",SecurityOperatorContext.currentUserId());
         }
-        if (previous!=null) input.put("previousTask",previous);
         var task=new AsyncTask();
         task.setTaskType("entry_media");
         task.setTaskId(IdGenerator.taskId());
@@ -132,7 +131,7 @@ class EntryMedia {
                 || !java.util.Objects.equals(cover.getContentRevision(),row.get("revision")))
             throw new BusinessException("主图已改变，请重新核对商品");
         enqueue((UUID)row.get("draft"),target,cover,recognize,vectorize,UUID.randomUUID().toString(),
-            recognize?null:(String)row.get("suggestionTaskId"),SecurityOperatorContext.currentUsername(),(String)row.get("mode"));
+            SecurityOperatorContext.currentUsername(),(String)row.get("mode"));
     }
 
     void retry(String target,Map<String,Object> row) {

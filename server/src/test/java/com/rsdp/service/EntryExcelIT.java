@@ -536,9 +536,12 @@ class EntryExcelIT {
                 assertEquals(true,done.get("vectorReady"));
                 assertEquals(true,done.get("visionReady"));
                 assertEquals(1,db.queryForObject("SELECT count(*) FROM product_image_embedding WHERE image_id=?",Integer.class,image));
-                assertEquals("FS-一字型",db.queryForObject("SELECT result_data#>>'{sixDimSuggestions,A,0}' FROM async_task WHERE task_id=?",String.class,done.get("taskId")));
+                assertEquals(job.get("taskId"),done.get("suggestionTaskId"));
+                assertEquals(0,db.queryForObject("SELECT count(*) FROM async_task WHERE task_id=? AND jsonb_exists_any(result_data,array['sixDimSuggestions','visionReady'])",Integer.class,done.get("taskId")));
+                assertEquals("FS-一字型",db.queryForObject("SELECT result_data#>>'{sixDimSuggestions,A,0}' FROM async_task WHERE task_id=?",String.class,done.get("suggestionTaskId")));
                 models.verify(calls,postRequestedFor(urlEqualTo("/chat/completions")));
                 assertThrows(com.rsdp.exception.BusinessException.class,()->service.retryAnalysis(id,draft,job.get("taskId").toString()));
+                assertEquals("unknown",db.queryForObject("SELECT result_data#>>'{sixDimCertainty,A}' FROM async_task WHERE task_id=?",String.class,done.get("suggestionTaskId")));
                 var fill=new ProductEntryService.MissingMedia(List.of(draft),true,true);
                 assertEquals(0,service.fillMissing(id,fill).processed());
                 assertEquals(0,service.fillMissing(id,new ProductEntryService.MissingMedia(List.of(java.util.UUID.randomUUID()),true,true)).processed());
@@ -557,25 +560,32 @@ class EntryExcelIT {
                 assertEquals(true,filled.get("visionReady"));
                 assertEquals(true,filled.get("vectorReady"));
                 models.verify(calls,postRequestedFor(urlEqualTo("/chat/completions")));
+                assertEquals(job.get("taskId"),filled.get("suggestionTaskId"));
+                assertEquals(false,filled.get("historical"));
                 db.update("UPDATE rspu_master SET category_code='DT',positioning_label='待识别' WHERE rspu_id=?",target);
+                // 给原始视觉任务注入可验证的桌类建议，智能采纳分支模拟刚完成的新视觉任务。
+                if (smart) db.update("""
+                    UPDATE async_task SET created_at=clock_timestamp(),status='done',
+                      input_data=input_data || '{"vectorize":false}'::jsonb WHERE task_id=?
+                    """,job.get("taskId"));
                 db.update("""
                     UPDATE async_task SET result_data=result_data || '{"categoryCode":"DT","suggestedType":"ROUND_DINING_TABLE",
                         "suggestedStyle":"IL","sixDimCertainty":{"A":"clear","B":"clear","C":"clear","D":"clear","E":"clear","F":"clear"},
                         "sixDimSuggestions":{"A":["DT-圆桌"],"B":["DT-厚台面"],"C":["DT-圆角边"],"D":["DT-粗柱腿"],
                             "E":["material:ST"],"F":["DT-固定式"]}}'::jsonb WHERE task_id=?
-                    """,filled.get("taskId"));
-                var choice=List.of(new ProductEntryService.Adoption(draft,filled.get("taskId").toString()));
+                    """,filled.get("suggestionTaskId"));
+                var choice=List.of(new ProductEntryService.Adoption(draft,filled.get("suggestionTaskId").toString()));
                 assertEquals(0,service.adoptAnalysis(id,List.of(new ProductEntryService.Adoption(draft,"old"))).processed());
                 assertEquals(true,service.analysis(id).getFirst().get("canAdopt"),service.analysis(id).toString());
-                db.update("UPDATE async_task SET result_data=jsonb_set(result_data,'{sixDimCertainty,D}',to_jsonb('unknown'::text)) WHERE task_id=?",filled.get("taskId"));
+                db.update("UPDATE async_task SET result_data=jsonb_set(result_data,'{sixDimCertainty,D}',to_jsonb('unknown'::text)) WHERE task_id=?",filled.get("suggestionTaskId"));
                 assertEquals(0,service.adoptAnalysis(id,choice).processed());
-                db.update("UPDATE async_task SET result_data=jsonb_set(result_data,'{sixDimCertainty,D}',to_jsonb('inferred'::text)) WHERE task_id=?",filled.get("taskId"));
+                db.update("UPDATE async_task SET result_data=jsonb_set(result_data,'{sixDimCertainty,D}',to_jsonb('inferred'::text)) WHERE task_id=?",filled.get("suggestionTaskId"));
                 var recommended=service.analysis(id).getFirst();
                 assertEquals(true,recommended.get("canAdopt"));
                 assertEquals(List.of("D"),recommended.get("inferredDimensions"));
-                db.update("UPDATE async_task SET result_data=result_data || jsonb_build_object('sixDimWarning','结构冲突') WHERE task_id=?",filled.get("taskId"));
+                db.update("UPDATE async_task SET result_data=result_data || jsonb_build_object('sixDimWarning','结构冲突') WHERE task_id=?",filled.get("suggestionTaskId"));
                 assertEquals(0,service.adoptAnalysis(id,choice).processed());
-                db.update("UPDATE async_task SET result_data=result_data-'sixDimWarning' WHERE task_id=?",filled.get("taskId"));
+                db.update("UPDATE async_task SET result_data=result_data-'sixDimWarning' WHERE task_id=?",filled.get("suggestionTaskId"));
                 db.update("UPDATE image_assets SET content_revision=content_revision+1 WHERE image_id=?",image);
                 assertEquals(0,service.adoptAnalysis(id,choice).processed());
                 assertEquals(false,service.analysis(id).getFirst().get("vectorReady"));
@@ -611,8 +621,9 @@ class EntryExcelIT {
                 list.setAiStatus("noImage");
                 assertEquals(1L,products.listProducts(list).getTotal());
                 db.update("UPDATE image_assets SET is_primary=true WHERE image_id=?",image);
-                var selection=new ProductAiService.Selection(target,(String)preview.get("taskId"),image,(Long)preview.get("revision"));
-                assertEquals(0,productAi.execute(new ProductAiService.Command(ProductAiService.Action.missing,List.of(selection),false)).processed());
+                var selection=new ProductAiService.Selection(target,(String)preview.get("suggestionTaskId"),image,(Long)preview.get("revision"));
+                var latest=new ProductAiService.Selection(target,(String)preview.get("taskId"),image,selection.revision());
+                assertEquals(0,productAi.execute(new ProductAiService.Command(ProductAiService.Action.missing,List.of(latest),false)).processed());
                 var stale=new ProductAiService.Selection(target,selection.taskId(),image,selection.revision()+1);
                 assertEquals(0,productAi.execute(new ProductAiService.Command(ProductAiService.Action.adopt,List.of(stale),false)).processed());
                 if (smart) {
@@ -650,7 +661,7 @@ class EntryExcelIT {
                     db.update("""
                         INSERT INTO async_task(task_id,task_type,status,input_data,created_at)
                         SELECT ?,'entry_media','failed',(input_data-'entryDraft') || '{"recognize":true,"vectorize":false}'::jsonb,
-                          created_at+interval '1 second' FROM async_task WHERE task_id=?
+                          clock_timestamp() FROM async_task WHERE task_id=?
                         """,failed,selection.taskId());
                     var history=service.analysis(id).getFirst();
                     assertEquals(failed,history.get("taskId"));
@@ -663,6 +674,17 @@ class EntryExcelIT {
                     var last=new ProductAiService.Selection(target,failed,image,selection.revision());
                     for (var action:List.of(ProductAiService.Action.retry,ProductAiService.Action.missing,ProductAiService.Action.adopt))
                         assertEquals(0,productAi.execute(new ProductAiService.Command(action,List.of(last),false)).processed());
+                    db.update("DELETE FROM product_image_embedding WHERE image_id=?",image);
+                    assertEquals(1,productAi.execute(new ProductAiService.Command(ProductAiService.Action.vector,List.of(last),false)).processed());
+                    var afterVector=awaitMedia(id);
+                    assertEquals("done",afterVector.get("status"));
+                    assertEquals(true,afterVector.get("historical"));
+                    assertEquals(true,afterVector.get("failed"));
+                    assertEquals(false,afterVector.get("retryable"));
+                    assertEquals(selection.taskId(),afterVector.get("suggestionTaskId"));
+                    list.setAiStatus("failed");
+                    assertEquals(1L,products.listProducts(list).getTotal());
+                    models.verify(calls,postRequestedFor(urlEqualTo("/chat/completions")));
                     var apply=new ProductAiService.Command(ProductAiService.Action.adopt,List.of(selection),false);
                     var outcome=productAi.execute(apply);
                     assertEquals(1,outcome.processed(),outcome.toString());
