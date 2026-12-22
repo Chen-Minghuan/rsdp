@@ -2553,3 +2553,23 @@ Excel 草稿新增可选 `reviewMode`。旧草稿按 `manual` 处理。`suggest`
 | POST `/api/v1/products/ai-review/execute` | `action` 为 adopt、missing、retry 或单款 recognize。`items` 为预览的 rspuId、taskId、imageId、revision，最多 500 款，不可重复。adopt 的 taskId 取 suggestionTaskId，其余动作取最新 taskId，首次补识别允许为空。adopt 可用 `extras` 明确同意一并补齐主色、面料和场景。返回 processed 和 skipped，逐项列出未处理的 rspuId 和 reason |
 
 两个 POST 同时要求 product:read、product:update，执行时重新判断归属、最新任务、主图版本和在途状态。客户端不上传标签值。商品与主图加锁，逐款独立事务，沿用主档字典校验、人工修订保护和审计。已存在部分标签时由人工编辑补齐。识别、向量可调用外部服务，预览和采纳不会调用模型。识别失败不影响已入库商品。
+
+### 2026-12-22 阶段 07 第一批 · AI 识别管理
+
+统一前缀 `/api/v1/products/ai-review`。下列操作均为 POST，必须同时拥有 product:read 和 product:update。平台运营人员可维护全库，工厂范围只看已核实且归属本厂的主档。商品数据以当前维护权为准。指定批次还要求 product:import 和本人录入任务。服务端不向产品复核页返回工作簿、价格、存储键和模型原文。
+
+| 路径 | 请求与返回 |
+| --- | --- |
+| /report | 必填 page（从 1 起）和 size（1–500）。factory、category 为代码，batch 为录入任务 ID，keyword 搜名称、编码或主键。state 可选 all、recognized、unrecognized、noImage、running、failed、pending、missing、vector、type、style、color、material、fabric、scene。仅限制 products 分页主键。summary 和 categories 为范围内总计和分品类快照。model、from、to 仅筛选 usage 和 quality，日期格式 YYYY-MM-DD，按北京时间含首尾。dailyBudget 和 today 仅平台可见 |
+| /preview | 仍为 ids 数组，1–500 款。新增 missingFields（可补字段白名单）、material（材质代码）、unknownDimensions、verdicts、adopted、visionTaskId 和 chatEstimate、vectorEstimate（每次请求估价，空表示未知）。历史可追溯建议要同版主图、同品类和兼容二级类型。缺少可信版本的旧结果不能直接采纳 |
+| /execute | 保留 adopt、missing、retry、recognize。vector 仅补当前版本及配置缺少的向量，用最新 taskId。fill 按商品传 suggestionTaskId 作为 taskId，另传 fields 非空子集，范围为 type、style、A–F、color、material、fabric、scene。示例 `{"action":"fill","items":[{"rspuId":"RSPU-…","taskId":"TASK-…","imageId":"IMG-…","revision":1,"fields":["material"]}]}`。只传字段名，服务端锁后重取建议、保护位、分类和原值。选中六维且需补建议二级类型时须一起确认。人工采纳沿用整组六维保护。仅投递任务的 processed 表示已提交，fill 和 adopt 表示已保存 |
+| /feedback | item 使用与 fill 相同的版本标识，verdicts 为 1–6 个有建议的维度到 correct、incorrect、corrected 的映射。示例 `{"item":{"rspuId":"RSPU-…","taskId":"TASK-…","imageId":"IMG-…","revision":1},"verdicts":{"B":"incorrect"}}`。最后一次评价生效，判错或已修正项禁止再次采纳。成功返回 true，不编辑商品 |
+
+复核与补跑约定如下。
+
+- 预览和 Excel 清单中的 `status`、`taskId` 表示最近任务。`failed` 按当前主图及版本分别取最后一次视觉和向量尝试。最新任务为 done 时仍可能有其他失败步骤。用 `retryable`、`retryVision`、`retryVector` 判断重试范围。已有可复用建议时不因后续视觉失败重复发起识别。
+- 向量任务不复制视觉建议。`suggestionTaskId`、`visionTaskId` 指向原视觉任务。较新的视觉尝试失败后，同版有效建议保留 `historical=true`，须人工选择。按批次查询 quality 只统计原视觉任务明确关联本人该批次已完成草稿的评价。仅复用商品、不具备任务来源证据的批次不计入该评价。
+- 模拟模式禁止生成可用的商品识别建议。已有建议返回 `reviewBlocked=true` 时不可采纳或抽检。识别原文中有旧模拟标记的结果不会作为有效建议或已识别依据。
+- 画册裁图使用单品图片建议接口时，后端从校验过的临时素材读取 `pdfTask`，按 pdf_entry 计入画册批次。单品建议只返回有 clear 或 inferred 依据的六维值，未知主色不返回。模型版本相同的旧 v2 临时建议无法区分模拟来源，不参与 v3 缓存命中。用户再次主动请求可能产生费用。
+
+指标口径见[阶段 07 记录](../05-status/阶段07识别管理与验收.md)。尚无抽检时正确率未定义。按日、模型、来源、任务展示的费用分别汇总实报、未实报部分的估算和未知次数。预算拦截单列。
