@@ -77,6 +77,7 @@ export interface Advice {
   suggestedType?: string
   colorPrimaryName?: string
   sixDimSuggestions?: Record<string, string[]>
+  sixDimCertainty?: Record<string, 'clear' | 'inferred' | 'unknown'>
   sixDimWarning?: string
 }
 export type Option = { label: string; value: string }

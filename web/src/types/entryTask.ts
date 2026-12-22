@@ -83,6 +83,7 @@ export interface EntryMediaJob {
   inferredDimensions?: string[]
   canAdopt?: boolean
   fillStyle?: boolean
+  reviewBlocked?: boolean
   reviewReason?: string
   alreadyRecognized?: boolean
   visionReady?: boolean

@@ -195,18 +195,7 @@ function suggest(pic: Picture) {
     const f = form.value
     const result = await single.suggest(await temporary(pic), f)
     if (form.value !== f || !f.pictures.includes(pic)) return
-    applyAdvice(f, result)
-    advice.value =
-      [
-        result.categoryCode,
-        result.suggestedStyle,
-        result.suggestedType,
-        result.colorPrimaryName,
-        ...Object.values(result.sixDimSuggestions || {}).flat(),
-        result.sixDimWarning
-      ]
-        .filter(Boolean)
-        .join(' · ') || '未获得合适建议'
+    advice.value = applyAdvice(f, result).join(' · ') || '未获得合适建议'
   })
 }
 </script>

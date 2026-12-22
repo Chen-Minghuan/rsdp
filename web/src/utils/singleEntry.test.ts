@@ -32,7 +32,7 @@ it('识别只补空项，保留人工清空、已有值与不同品类', () => {
     suggestedStyle: 'MC',
     suggestedType: 'TYPE',
     colorPrimaryName: '蓝色',
-    sixDimSuggestions: { A: ['旧值'], B: ['新值'] }
+    sixDimSuggestions: { A: ['旧值'], B: ['新值'] }, sixDimCertainty: { A: 'clear', B: 'inferred' }
   })
   expect(f.positioningLabel).toBeNull()
   expect(f.sixDimTags).toEqual({ B: ['新值'] })
@@ -40,6 +40,18 @@ it('识别只补空项，保留人工清空、已有值与不同品类', () => {
   expect(f.colorPrimaryName).toBe('米色')
   applyAdvice(f, { categoryCode: 'OF', sixDimSuggestions: { C: ['不应填入'] } })
   expect(f.sixDimTags.C).toBeUndefined()
+})
+
+it('未知、缺依据、占位主色不进入表单或建议摘要，保留推测提示', () => {
+  for (const colorPrimaryName of ['unknown', ' N/A ', '未知', '/', '待识别', '无法判断']) {
+    const f = blank()
+    const preview = applyAdvice(f, { categoryCode: 'FS', colorPrimaryName,
+      sixDimSuggestions: { A: ['未核实'], B: ['漏评'], C: ['有扶手'], D: ['木腿'] },
+      sixDimCertainty: { A: 'unknown', C: 'clear', D: 'inferred' } })
+    expect(f.sixDimTags).toEqual({ C: ['有扶手'], D: ['木腿'] })
+    expect(f.colorPrimaryName).toBeNull()
+    expect(preview).toEqual(['FS', '有扶手', '木腿（推测）'])
+  }
 })
 
 it('空编辑无差异，补图和改价分开呈现', () => {

@@ -100,6 +100,7 @@ public class SingleEntryMedia {
     @Transactional
     public ObjectNode suggest(UUID id,String category,String type) {
         var data=data(id);
+        vision.requireProductModel();
         // 来源只取已验证权限的服务端裁图记录，定位、分类、识别共享同一画册预算。
         String batch=data.pdfTask();
         try (var scope=AiCallScope.source(id.toString(),null,batch,batch==null?"single_entry":"pdf_entry",category)) {
@@ -123,8 +124,15 @@ public class SingleEntryMedia {
         if (category==null || category.isBlank()) throw new BusinessException("未识别品类，请手工选择");
         var result=json.createObjectNode().put("context",context).put("model",vision.suggestionVersion());
         if (type!=null && !type.isBlank()) result.put("suggestedType",type);
-        var labels=processor.analyze(id.toString(),category,type,1,data.bytes,result);
-        result.put("colorPrimaryName",labels.getColorPrimaryName());
+        processor.analyze(id.toString(),category,type,1,data.bytes,result);
+        if (result.hasNonNull("color")) result.set("colorPrimaryName",result.get("color"));
+        // 原始追溯候选不得成为单品表单的可填值。
+        var suggestions=result.withObject("/sixDimSuggestions");
+        var keys=suggestions.fieldNames();
+        while (keys.hasNext()) {
+            String level=result.path("sixDimCertainty").path(keys.next()).asText();
+            if (!"clear".equals(level) && !"inferred".equals(level)) keys.remove();
+        }
         db.update("UPDATE entry_single_media SET suggestion_cipher=? WHERE media_id=?",ledger.seal(result),id);
         return result;
     }

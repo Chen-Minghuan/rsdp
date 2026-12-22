@@ -123,7 +123,8 @@ public class EntryMediaProcessor {
                 result.put("visionReady",true);
             } catch (Exception ex) {
                 log.warn("录入视觉建议失败 task={}",id,ex);
-                String error=ex instanceof com.rsdp.exception.BusinessException ? "视觉受预算或业务限制" : "视觉识别或建议校验失败";
+                String error=vision.simulated() ? "模拟模式不生成商品建议"
+                    : ex instanceof com.rsdp.exception.BusinessException ? "视觉受预算或业务限制" : "视觉识别或建议校验失败";
                 result.put("visionError",error);
                 errors.add(error);
             }
@@ -170,6 +171,7 @@ public class EntryMediaProcessor {
 
     com.rsdp.dto.AiLabels analyze(String id,String category,String type,long revision,byte[] bytes,ObjectNode result) {
 
+        vision.requireProductModel();
         if (StringUtils.hasText(type)) result.put("knownType",type);
         if (!StringUtils.hasText(type)) {
             try {
@@ -177,10 +179,10 @@ public class EntryMediaProcessor {
                     && category.equals(t.getBusinessCategoryCode())).toList();
                 if (!options.isEmpty()) {
                     var prediction=vision.classifyCategoryShadow(new ByteArrayInputStream(bytes),Set.of(category),options);
-                    if (prediction!=null && prediction.productType()!=null) {
+                    if (prediction!=null && category.equals(prediction.categoryCode()) && prediction.productType()!=null) {
                         type=types.validateCode(category,prediction.productType());
                         result.put("suggestedType",type);
-                        if (category.equals(prediction.categoryCode())) result.put("typeConfidence",prediction.confidence());
+                        result.put("typeConfidence",prediction.confidence());
                         for (var option:options) {
                             if (option.getTypeCode().equals(type)) result.put("suggestedTypeName",option.getTypeName());
                         }
@@ -196,17 +198,22 @@ public class EntryMediaProcessor {
         scope.setCategoryCode(category);
         scope.setProductTypeCode(type);
         var prediction=persistence.reviewSuggestions(scope,labels);
+        // 缺少逐维自评时保留已通过词表的候选供追溯，禁止把它当作有依据的推测采纳。
+        var levels=new java.util.LinkedHashMap<>(prediction.certainty());
+        levels.replaceAll((axis,level)->labels.getSixDimCertainty().containsKey(axis)?level:"unknown");
+        result.put("promptVersion","product-v2");
         result.put("categoryCode",category).put("style",labels.getStyle()).put("imageRevision",revision);
         result.put("suggestedStyle",dicts.resolveCodeByName("style",labels.getStyle()));
         result.put("confidence",labels.getConfidence());
         result.put("ambiguous",labels.getSixDimAlternatives()!=null && !labels.getSixDimAlternatives().isEmpty());
         String color=labels.getColorPrimaryName();
-        if (StringUtils.hasText(color) && color.length()<=64 && !java.util.List.of("/","未知","无","不确定").contains(color.strip()))
+        if (ProductAiReview.usableColor(color))
             result.put("color",color.strip());
+        result.set("material",json.valueToTree(dicts.resolveCodesByNames("material",clean(labels.getMaterialTags()))));
         result.set("fabric",json.valueToTree(dicts.resolveCodesByNames("fabric",clean(labels.getFabricTags()))));
         result.set("scene",json.valueToTree(dicts.resolveCodesByNames("scene",clean(labels.getSceneTags()))));
         result.set("sixDimSuggestions",json.valueToTree(prediction.tags()));
-        result.set("sixDimCertainty",json.valueToTree(prediction.certainty()));
+        result.set("sixDimCertainty",json.valueToTree(levels));
         if (prediction.warning()!=null) result.put("sixDimWarning",prediction.warning());
         return labels;
     }

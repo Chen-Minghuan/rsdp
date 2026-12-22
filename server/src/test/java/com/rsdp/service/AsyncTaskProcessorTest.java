@@ -120,6 +120,19 @@ class AsyncTaskProcessorTest {
     }
 
     @Test
+    void simulatedProductNeverChangesMasterOrStoresRecognition() {
+        var task=new AsyncTask();
+        task.setTaskId(taskId);
+        task.setStatus("processing");
+        when(visionService.simulated()).thenReturn(true);
+        when(asyncTaskMapper.selectById(taskId)).thenReturn(task);
+        asyncTaskProcessor.processProductEntry(taskId, rspuId, imageId, objectKey);
+        assertThat(task.getStatus()).isEqualTo("failed");
+        assertThat(task.getErrorMessage()).contains("模拟");
+        org.mockito.Mockito.verifyNoInteractions(persistenceService,storageService);
+    }
+
+    @Test
     void processProductEntry_shouldSkipWhenTaskAlreadyClaimed() {
         // Given：任务已被其他执行器认领或不处于 pending 状态
         when(asyncTaskMapper.claimPendingTask(taskId)).thenReturn(0);

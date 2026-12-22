@@ -1,5 +1,5 @@
 import type { Advice, Form, Variant } from '@/types/singleEntry'
-import { reviewTags } from './entryReview'
+import { reviewSuggestions } from './entryReview'
 import { roles } from './entryOptions'
 
 export const newId = () =>
@@ -51,16 +51,23 @@ export function protect(f: Form, key: string) {
   if (!f.protectedFields.includes('/' + key)) f.protectedFields.push('/' + key)
 }
 export function applyAdvice(f: Form, a: Advice) {
+  const color = a.colorPrimaryName?.trim()
+  const usableColor = color && color.length <= 64 && !/^(?:\/|-|未知|无|不确定|无法判断|待识别|null|unknown|N\/A)$/i.test(color)
+  const tags = reviewSuggestions(a)
   const free = (key: string) => !f.protectedFields.includes('/' + key)
   if (!f.categoryCode && free('categoryCode')) f.categoryCode = a.categoryCode
-  if (f.categoryCode !== a.categoryCode) return
+  if (f.categoryCode !== a.categoryCode) return []
   if (a.suggestedStyle && !f.positioningLabel && free('positioningLabel')) f.positioningLabel = a.suggestedStyle
   if (a.suggestedType && !f.productTypeCode && free('productTypeCode')) f.productTypeCode = a.suggestedType
-  if (a.colorPrimaryName && !f.colorPrimaryName && free('colorPrimaryName')) f.colorPrimaryName = a.colorPrimaryName
-  for (const [key, values] of Object.entries(reviewTags(a.sixDimSuggestions))) {
+  if (usableColor && !f.colorPrimaryName && free('colorPrimaryName')) f.colorPrimaryName = color
+  for (const [key, values] of Object.entries(tags)) {
     if (free('sixDimTags') && free('sixDimTags/' + key) && !f.sixDimTags[key]?.length && values?.length)
       f.sixDimTags[key] = [...values]
   }
+  return [a.categoryCode, a.suggestedStyle, a.suggestedType, usableColor ? color : undefined,
+    ...Object.entries(tags).flatMap(([axis, values]) =>
+      values.map(value => a.sixDimCertainty?.[axis] === 'inferred' ? value + '（推测）' : value)),
+    a.sixDimWarning].filter(Boolean)
 }
 
 export function issues(form: Form, editing: boolean, allowedLevels?: string[], originalLevel?: string | null) {

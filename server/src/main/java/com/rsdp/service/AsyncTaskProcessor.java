@@ -122,6 +122,11 @@ public class AsyncTaskProcessor {
             return;
         }
 
+        if (visionService.simulated()) {
+            // 旧版录入会直接写入商品，模拟模式不得进入保存或失败改档流程。
+            safeUpdateTaskStatus(taskId,"failed",100,null,"模拟模式不生成正式商品识别结果");
+            return;
+        }
         // 审计操作人和输入数据共用一次任务查询。
         AsyncTask task = loadTaskQuietly(taskId);
         // 审计操作人：异步线程无 SecurityContext（ThreadLocal 为空会落成 anonymous），

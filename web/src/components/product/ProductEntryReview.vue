@@ -7,7 +7,7 @@ import { useRequestAbort } from '@/composables/useRequestAbort'
 import { useUserStore } from '@/stores/user'
 import { hasVerifiedFactoryOwner } from '@/utils/catalogSource'
 import { PERMISSIONS, ROLES } from '@/utils/constants'
-import { reviewCertainty, reviewChanges, reviewDraft, reviewSizes, reviewTags } from '@/utils/entryReview'
+import { reviewCertainty, reviewChanges, reviewDraft, reviewSizes, reviewSuggestions, reviewTags } from '@/utils/entryReview'
 import type { DictItem } from '@/types/dict'
 import type { OcrResult, ProductDetail } from '@/types/product'
 import type { TaskItem } from '@/types/task'
@@ -32,12 +32,15 @@ const category = computed(() => props.categories.find(item => item.dictCode === 
   || master.value?.categoryPath || master.value?.categoryCode)
 const ocr = computed(() => props.task.result?.ocr as OcrResult | undefined)
 const sizes = computed(() => reviewSizes(variants.value, image.value?.variantId, master.value?.keySpecs?.dimensions, ocr.value))
-const comparison = computed(() => reviewTags(props.task.result?.sixDimSuggestions ?? props.task.result?.sixDimTags))
+const simulated = computed(() => props.task.result?.mock === true || String(props.task.result?.model).toLowerCase() === 'mock'
+  || ocr.value?.otherInfo?.notes === 'AI Mock 数据')
+const comparison = computed(() => props.task.result?.sixDimSuggestions
+  ? reviewSuggestions(props.task.result) : reviewTags(props.task.result?.sixDimTags))
 const certainty = computed(() => reviewCertainty(props.task.result))
 const comparisonLabel = computed(() => props.task.result?.sixDimSuggestions ? 'AI 建议' : '任务记录')
 const sameRevision = computed(() => props.task.result?.imageRevision == null ||
   props.task.result.imageRevision === image.value?.contentRevision)
-const canAdopt = computed(() => !!props.task.result?.sixDimSuggestions && !!image.value && sameRevision.value
+const canAdopt = computed(() => !simulated.value && !!props.task.result?.sixDimSuggestions && !!image.value && sameRevision.value
   && props.task.imageIds?.[0] === image.value.imageId && props.task.result.categoryCode === master.value?.categoryCode)
 const suggestedType = computed(() => typeof props.task.result?.suggestedType === 'string' ? props.task.result.suggestedType : '')
 const suggestedStyle = computed(() => typeof props.task.result?.suggestedStyle === 'string' ? props.task.result.suggestedStyle : '')
@@ -181,7 +184,8 @@ async function save() {
             </n-space>
           </n-space>
           <h3>二级类型与六维特征</h3>
-          <p v-if="Object.keys(certainty).length" class="note">请优先核对推测项。标记只说明本次 AI 建议的依据，修改后需保存。</p>
+          <n-alert v-if="simulated" type="warning">历史模拟结果，仅供查看，不能采纳。</n-alert>
+          <p v-else-if="Object.keys(certainty).length" class="note">请优先核对推测项。标记只说明本次 AI 建议的依据，修改后需保存。</p>
           <p v-else class="note">选框显示当前主档，下方为{{ comparisonLabel }}。本次任务未记录逐维判断。</p>
           <SixDimFields
             v-model="draft.tags" v-model:product-type-code="draft.productTypeCode"

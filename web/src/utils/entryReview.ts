@@ -33,9 +33,19 @@ export function reviewTags(source: unknown): Record<string, string[]> {
   }))
 }
 
+/** 旧任务未标明依据的候选只供追溯，不预填。 */
+export function reviewSuggestions(result?: { sixDimSuggestions?: unknown; sixDimCertainty?: unknown }) {
+  const tags = reviewTags(result?.sixDimSuggestions)
+  const levels = result?.sixDimCertainty as Record<string, unknown> | undefined
+  for (const key of SIX_DIM_KEYS) {
+    if (levels?.[key] !== 'clear' && levels?.[key] !== 'inferred') tags[key] = []
+  }
+  return tags
+}
+
 export function reviewDraft(master: ReviewFields, recommendation?: Record<string, unknown>) {
   const tags = reviewTags(master.sixDimTags)
-  const suggestions = reviewTags(recommendation?.sixDimSuggestions)
+  const suggestions = reviewSuggestions(recommendation)
   for (const key of SIX_DIM_KEYS) {
     if (!tags[key].length) tags[key] = suggestions[key]
   }

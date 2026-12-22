@@ -18,8 +18,10 @@ describe('录入核对的变更范围', () => {
 
   it('批量复核单品预填主选，兼容多选值，已有标注和备选保持不变', () => {
     const recommendation = { suggestedType: 'SOFA', sixDimSuggestions: { A: ['SF-圆弧'], D: ['粗柱腿'], E: ['木', '石'] },
-      sixDimAlternatives: { D: ['四直腿'] } }
+      sixDimCertainty: { A: 'clear', D: 'inferred', E: 'clear' }, sixDimAlternatives: { D: ['四直腿'] } }
     const blank = { ...master, productTypeCode: '', sixDimTags: {} }
+    expect(reviewDraft(blank, { ...recommendation, sixDimCertainty: { D: 'unknown' } }).tags.D).toEqual([])
+    expect(reviewDraft(blank, { ...recommendation, sixDimCertainty: {} }).tags.E).toEqual([])
     const draft = reviewDraft(blank, recommendation)
     expect(draft.productTypeCode).toBe('SOFA')
     expect(draft.tags.E).toEqual(['木', '石'])

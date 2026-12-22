@@ -201,7 +201,7 @@ async function act(job: EntryMediaJob, retry: boolean) {
             </n-text>
           </div>
         </div>
-        <n-button v-if="job.visionReady && job.current !== false" size="small" :disabled="busy" @click="act(job, false)">核对识别建议</n-button>
+        <n-button v-if="job.visionReady && job.current !== false && !job.reviewBlocked" size="small" :disabled="busy" @click="act(job, false)">核对识别建议</n-button>
         <n-button v-if="(job.retryable ?? failed(job)) && writable" size="small" :disabled="busy" @click="act(job, true)">重试失败步骤</n-button>
       </div>
       <n-pagination v-if="visible.length > 10" v-model:page="page" :item-count="visible.length" :page-size="10" />

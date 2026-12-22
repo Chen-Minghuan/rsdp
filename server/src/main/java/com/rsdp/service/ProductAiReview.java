@@ -16,6 +16,16 @@ import java.util.*;
 class ProductAiReview {
     private final JdbcTemplate db;
     private final ObjectMapper json;
+    @org.springframework.beans.factory.annotation.Value("${rsdp.ai.mock.enabled:false}")
+    private boolean mock;
+    private static final List<String> AXES=List.of("A","B","C","D","E","F");
+
+    // 旧模拟任务用配置中的真实模型名，必须同时核对识别原文内的固定模拟标记。
+    private static final String REAL_RECOGNITION = """
+        coalesce(ar.output_data#>>'{ocr,otherInfo,notes}',ar.parsed_ocr#>>'{otherInfo,notes}','') <> 'AI Mock 数据'
+        AND coalesce(ar.output_data->>'mock','false') <> 'true'
+        AND lower(coalesce(ar.model_name,'')) <> 'mock'
+        """;
 
     static final String COVER = """
         LEFT JOIN LATERAL (
@@ -33,11 +43,20 @@ class ProductAiReview {
             AND a.input_data->>'rspuId'=p.rspu_id AND a.input_data->>'imageId'=i.image_id
             AND a.input_data->>'revision'=i.content_revision::text
             AND a.result_data->>'visionReady'='true'
+            AND coalesce(a.result_data->>'mock','false') <> 'true'
+            AND lower(coalesce(a.result_data->>'model','')) <> 'mock'
+            AND coalesce(a.result_data#>>'{ocr,otherInfo,notes}','') <> 'AI Mock 数据'
+            AND NOT EXISTS (SELECT FROM ai_recognition ar WHERE ar.task_id=a.task_id AND NOT (%s))
             AND a.result_data->>'categoryCode'=p.category_code
             AND a.result_data->>'imageRevision'=i.content_revision::text
           ORDER BY a.created_at DESC,a.task_id DESC LIMIT 1
         ) advice ON true
-        """;
+        """.formatted(REAL_RECOGNITION);
+    static boolean usableColor(String color) {
+        return color!=null && !color.isBlank() && color.length()<=64
+            && !color.strip().matches("(?i)/|-|未知|无|不确定|无法判断|待识别|null|unknown|N/A");
+    }
+
     static final String READY = "advice.task_id IS NOT NULL";
     static final String AUTO_WAIT = "正在核对自动采纳条件";
     static final int AUTO_SECONDS = 120;
@@ -58,11 +77,14 @@ class ProductAiReview {
     static final String LEGACY = """
         (i.ai_processed IS TRUE AND EXISTS (SELECT FROM ai_recognition ar JOIN async_task prior ON prior.task_id=ar.task_id
            WHERE ar.rspu_id=p.rspu_id AND ar.image_id=i.image_id AND ar.status='success'
-           AND prior.task_type='product_entry'
+           AND prior.task_type='product_entry' AND (%s)
+           AND coalesce(prior.result_data->>'mock','false') <> 'true'
+           AND lower(coalesce(prior.result_data->>'model','')) <> 'mock'
+           AND coalesce(prior.result_data#>>'{ocr,otherInfo,notes}','') <> 'AI Mock 数据'
            AND (prior.result_data->>'categoryCode' IS NULL OR prior.result_data->>'categoryCode'=p.category_code)
-           AND (prior.result_data->>'imageRevision' IS NULL
+           AND ((prior.result_data->>'imageRevision' IS NULL AND i.content_revision=1)
              OR prior.result_data->>'imageRevision'=i.content_revision::text)))
-        """;
+        """.formatted(REAL_RECOGNITION);
 
     static String filter(String value) {
         String clause=switch (value) {
@@ -174,10 +196,17 @@ class ProductAiReview {
                 if (Boolean.TRUE.equals(row.get("legacy"))) row.put("alreadyRecognized",true);
                 continue;
             }
+            if (mock) {
+                row.put("reviewBlocked",true);
+                row.put("reviewReason","模拟模式下不能采纳或抽检");
+                continue;
+            }
             try {
                 var result=json.readTree(data);
                 var tags=com.rsdp.util.SixDimTags.read(result.path("sixDimSuggestions").toString());
                 row.put("tags",tags);
+                row.put("unknownDimensions",AXES.stream().filter(key->!"clear".equals(result.path("sixDimCertainty").path(key).asText())
+                    && !"inferred".equals(result.path("sixDimCertainty").path(key).asText())).toList());
                 row.put("automatic",result.path("automatic").asBoolean());
                 String note=result.path("autoNote").asText("");
                 boolean waiting=AUTO_WAIT.equals(note);
@@ -191,8 +220,8 @@ class ProductAiReview {
                     row.put("confidence",row.get("stored_confidence"));
                 }
                 if (Boolean.TRUE.equals(row.get("empty_color")) && !protectedFields.contains("/colorPrimaryName")
-                    && !protectedFields.contains("/colorPrimaryHsv") && result.hasNonNull("color"))
-                    row.put("color",result.path("color").asText());
+                    && !protectedFields.contains("/colorPrimaryHsv") && usableColor(result.path("color").asText("")))
+                    row.put("color",result.path("color").asText().strip());
                 for (String key:List.of("fabric","scene")) {
                     if (Boolean.TRUE.equals(row.get("empty_"+key)) && !protectedFields.contains("/"+key+"Tags")
                             && result.path(key).isArray() && !result.path(key).isEmpty())
@@ -203,10 +232,11 @@ class ProductAiReview {
                 row.put("typeCode",result.path("suggestedType").asText(""));
                 row.put("typeName",result.path("suggestedTypeName").asText(""));
                 // predict 已校验并按证据优先级选出主选。同一维度允许多个兼容标签，不混入备选。
-                var dimensions=List.of("A","B","C","D","E","F");
+                var dimensions=AXES;
                 var levels=result.path("sixDimCertainty");
                 var inferred=dimensions.stream().filter(key->"inferred".equals(levels.path(key).asText())).toList();
                 row.put("inferredDimensions",inferred);
+                tags.entrySet().removeIf(e->!"clear".equals(levels.path(e.getKey()).asText()) && !inferred.contains(e.getKey()));
                 boolean complete=dimensions.stream().allMatch(key->!tags.getOrDefault(key,List.of()).isEmpty()
                     && ("clear".equals(levels.path(key).asText()) || inferred.contains(key)));
                 if (Boolean.TRUE.equals(row.get("running"))) row.put("reviewReason","新任务处理中");
@@ -235,7 +265,7 @@ class ProductAiReview {
 
 
     ProductUpdateRequest change(Map<String,Object> row,String taskId,boolean extras) {
-        if (taskId==null || !taskId.equals(row.get("suggestionTaskId")) || !Boolean.TRUE.equals(row.get("canAdopt")))
+        if (mock || taskId==null || !taskId.equals(row.get("suggestionTaskId")) || !Boolean.TRUE.equals(row.get("canAdopt")))
             throw new BusinessException("建议已变化或缺少有效信息，请核对");
         var request=new ProductUpdateRequest();
         if (Boolean.TRUE.equals(row.get("fillStyle"))) request.setStyleCodes(List.of(row.get("styleCode").toString()));

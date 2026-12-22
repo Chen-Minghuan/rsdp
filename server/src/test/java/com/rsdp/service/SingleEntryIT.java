@@ -47,6 +47,9 @@ class SingleEntryIT {
 
     @Autowired com.rsdp.security.datascope.DataScopeContext scope;
     @Autowired SingleEntryController api;
+    @Autowired ProductAiService ai;
+    @Autowired VisionService vision;
+    @Autowired ProductAiReview reviews;
     @Autowired JdbcTemplate db;
     @Autowired com.rsdp.migration.ProductCreatePermissionMigration permissionNames;
 
@@ -573,6 +576,15 @@ class SingleEntryIT {
         assertTrue(count>0);
         assertEquals(json.writeValueAsString(advice),json.writeValueAsString(api.suggest(temp.id(),"FS",null).getData()));
         assertEquals("MC",json.valueToTree(advice).path("suggestedStyle").asText());
+        assertFalse(json.valueToTree(advice).path("sixDimSuggestions").has("A"));
+        // 即使有缓存也不能在模拟模式下复用表单建议。
+        org.springframework.test.util.ReflectionTestUtils.setField(vision,"mockEnabled",true);
+        try {
+            assertThrows(BusinessException.class,()->api.suggest(temp.id(),"FS",null));
+            assertThrows(BusinessException.class,()->api.suggest(crop.id(),"FS",null));
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(vision,"mockEnabled",false);
+        }
         models.verify(count,postRequestedFor(urlEqualTo("/chat/completions")));
     }
 

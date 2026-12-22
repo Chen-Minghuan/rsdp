@@ -57,6 +57,7 @@ class PdfEntryIT {
     @Autowired JdbcTemplate db;
     @Autowired ObjectMapper json;
     @Autowired SingleEntryMedia media;
+    @Autowired AiCallLedger calls;
     @Autowired SingleEntryService singles;
 
     @BeforeEach void login() {
@@ -381,6 +382,43 @@ class PdfEntryIT {
         assertTrue(api.image(id,page.preview().id()).getBody().length>0);
         db.update("UPDATE product_entry_task SET updated_at=now()-interval '31 days' WHERE task_id=?",id);
         assertThrows(BusinessException.class,()->api.get(id));
+    }
+
+    @Test void cropSuggestionsSharePdfBudgetAndDoNotFillUnknownValues() throws Exception {
+        String id=start().task();
+        var page=api.parse(id,1,1,0,false).getData().preview();
+        var image=api.crop(id,2,new Crop(1,page.id(),new ProductBoundingBox(.3,.2,.6,.5),1)).getData();
+        var before=org.springframework.test.util.ReflectionTestUtils.getField(calls,"batchBudget");
+        var price=org.springframework.test.util.ReflectionTestUtils.getField(calls,"chat");
+        models.resetAll();
+        try {
+            org.springframework.test.util.ReflectionTestUtils.setField(calls,"chat",new java.math.BigDecimal("0.01"));
+            org.springframework.test.util.ReflectionTestUtils.setField(calls,"batchBudget",java.math.BigDecimal.ZERO);
+            assertThrows(BusinessException.class,()->media.suggest(image.id(),"FS","ARMCHAIR"));
+            models.verify(0,postRequestedFor(urlEqualTo("/chat/completions")));
+            assertEquals(1,db.queryForObject("""
+                SELECT count(*) FROM ai_call_log WHERE batch_id=? AND task_id=? AND source='pdf_entry' AND status='blocked'
+                """,Integer.class,id,image.id().toString()));
+            var labels=Map.of("colorPrimaryName","unknown","sixDimTags",Map.of("A",List.of("FS-一字型")));
+            models.stubFor(post(urlEqualTo("/chat/completions")).willReturn(okJson(json.writeValueAsString(Map.of(
+                "choices",List.of(Map.of("message",Map.of("role","assistant","content",json.writeValueAsString(labels)))))))));
+            org.springframework.test.util.ReflectionTestUtils.setField(calls,"batchBudget",new java.math.BigDecimal("0.01"));
+            var suggestion=media.suggest(image.id(),"FS","ARMCHAIR");
+            assertFalse(suggestion.hasNonNull("colorPrimaryName"));
+            assertFalse(suggestion.path("sixDimSuggestions").has("A"));
+            assertEquals("unknown",suggestion.path("sixDimCertainty").path("A").asText());
+            assertEquals(json.writeValueAsString(suggestion),json.writeValueAsString(media.suggest(image.id(),"FS","ARMCHAIR")));
+            assertEquals(1,db.queryForObject("SELECT count(*) FROM ai_call_log WHERE batch_id=? AND status='success'",Integer.class,id));
+            // 同一批次中另一个裁图即便没有命中缓存也不能突破累计额度。
+            var other=api.crop(id,2,new Crop(1,page.id(),new ProductBoundingBox(.1,.1,.5,.6),1)).getData();
+            assertThrows(BusinessException.class,()->media.suggest(other.id(),"FS","ARMCHAIR"));
+            assertEquals(2,db.queryForObject("SELECT count(*) FROM ai_call_log WHERE batch_id=? AND status='blocked'",Integer.class,id));
+            models.verify(1,postRequestedFor(urlEqualTo("/chat/completions")));
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(calls,"chat",price);
+            org.springframework.test.util.ReflectionTestUtils.setField(calls,"batchBudget",before);
+            models.resetAll();
+        }
     }
 
     @Test void detectionUsesWireMockAndDropsInvalidBoxes() throws Exception {

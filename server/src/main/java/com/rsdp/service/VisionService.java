@@ -147,8 +147,8 @@ public class VisionService {
         - 场景（scene）：%s
         - 材质（material）：%s
         - 面料（fabric）：%s
-        六维按维度单独判断，不沿用整图 confidence。每维有依据时务必选出最符合主体的合法选项，不因相似或部分遮挡直接留空。
-        sixDimCertainty 每维只填一个值：clear 表示能明确辨认；inferred 表示有依据但需推测；unknown 仅用于没有依据或没有合法候选，此时该维返回 []。
+        六维按维度单独判断，不沿用整图 confidence。先确定同一主体及其可见部件，再逐维核对品类与二级类型候选。遮挡、画面裁断或相邻家具不能作为“无该部件”的证据。
+        sixDimCertainty 每维只填一个值：clear 表示能明确辨认；inferred 表示有依据但需推测；unknown 表示没有可核实依据或没有合法候选，此时主选与备选都返回 []。不要为了 A–F 齐全而从常见款式、风格或邻近商品猜标签。
         同一特征有多个相近候选时，sixDimTags 只选最佳项，标记 inferred。不同且共存的特征可多选，按证据强弱排序，含推测项则该维标记 inferred。
         sixDimAlternatives 只记录有证据的次选，按匹配度从高到低，以维度字母为键、候选字符串数组为值，每维最多两项。没有则返回 {}。不允许凑数。
         materialTags 和 fabricTags 只填中文名。sixDimTags.E 及其备选只复制等号右侧含来源的完整编码，不含中文名或等号。每一可辨部件选一个最可靠的大类，重复材质去重。
@@ -159,7 +159,7 @@ public class VisionService {
         不能根据绒感猜测羊毛或聚酯、根据木纹猜测实木。无法确定细分时选有依据的大类，不同时填大类和子类。
         面料（fabricTags）指沙发、床垫、软包椅等软体商品的接触面面料（如亚麻、科技布、真皮），
         与框架等结构材质（materialTags）区分；非软体商品或无法判断时填 []。
-        六维以外的字段无法判断或图片中没有对应文字时，填 null 或 "unknown"。
+        主色只看主体，忽略背景和灯光偏色。场景只选有环境或用途证据的项目。六维以外的字段无法判断或图片中没有对应文字时，填 null 或 "unknown"。
         只输出 JSON，不要任何其他文字说明。
         """;
 
@@ -595,7 +595,14 @@ public class VisionService {
         }
     }
 
-    String suggestionVersion() { return model+"/single-suggest-v1"; }
+    // 旧缓存没有标明模拟来源，不能在切回真实模型后复用。
+    String suggestionVersion() { return model+"/single-suggest-v3"; }
+
+    boolean simulated() { return mockEnabled; }
+
+    void requireProductModel() {
+        if (simulated()) throw new com.rsdp.exception.BusinessException("模拟模式不生成可写入商品的识别建议");
+    }
 
     String pdfDetector() { return model+"/pdf-subject-v1"; }
 
