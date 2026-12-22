@@ -49,10 +49,10 @@ output/
 Thumbs.db
 
 # Docker
-.dockerignore
 deploy/data/
 
 # 测试报告
+/test-results/
 coverage/
 .nyc_output/
 
@@ -74,4 +74,3 @@ test_image.png
 
 # AI 协作工具本机配置（不入库）
 .agents/
-.agent-notes.md

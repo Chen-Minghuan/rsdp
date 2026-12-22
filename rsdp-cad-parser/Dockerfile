@@ -9,9 +9,13 @@ WORKDIR /src
 COPY rsdp-cad-parser.csproj ./
 RUN dotnet restore
 
-# 拷贝源码并发布（.dockerignore 已排除 bin/obj/tests）
+# 拷贝源码并发布（.dockerignore 已排除 bin/obj）
 COPY . .
 RUN dotnet publish -c Release -o /app --no-restore
+
+# 回归阶段仅在 Jenkins --target test 执行，测试数据不进入运行镜像。
+FROM build AS test
+RUN dotnet test tests/RsdpCadParser.Tests/RsdpCadParser.Tests.csproj -c Release
 
 # ---- 运行阶段 ----
 FROM mcr.microsoft.com/dotnet/aspnet:7.0 AS runtime

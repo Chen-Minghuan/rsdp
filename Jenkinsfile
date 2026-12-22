@@ -47,6 +47,22 @@ docker cp "$container:/build/target/surefire-reports/." test-results/java/
                 }
             }
         }
+        stage('Entry integration tests') {
+            steps {
+                sh 'RSDP_ENTRY_TEST_IMAGE="rsdp-server-tests:$BUILD_NUMBER" bash scripts/test_product_entry.sh'
+            }
+            post {
+                always {
+                    junit testResults: "test-results/entry/${env.BUILD_NUMBER}/TEST-*.xml", allowEmptyResults: false
+                }
+            }
+        }
+        stage('CAD and source checks') {
+            steps {
+                sh 'docker build --target test -t rsdp-cad-tests:$BUILD_NUMBER rsdp-cad-parser'
+                sh 'tar -cf - scripts/check_source_size.js scripts/check_source_size.test.js | docker run --rm -i -w /check node:20-alpine sh -c "tar -xf - && node --test scripts/check_source_size.test.js"'
+            }
+        }
         stage('Frontend tests') {
             steps {
                 sh 'docker build --target test -t rsdp-web-tests:${BUILD_NUMBER} web'

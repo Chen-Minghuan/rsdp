@@ -1,4 +1,4 @@
-.PHONY: help infra init-db seed seed-dev dev prod test clean lint build backend frontend
+.PHONY: test-web test-entry test-cad test-full help infra init-db seed seed-dev dev prod test clean lint build backend frontend check-size
 
 POSTGRES_USER ?= rsdp
 POSTGRES_PASSWORD ?= rsdp
@@ -62,8 +62,23 @@ frontend: ## 启动前端开发服务器
 check-migration-sync: ## 校验 schema/ 重放与 Flyway V1+ 执行结果零差异（发布前必跑）
 	./scripts/check_flyway_schema_sync.sh
 
-test: ## 运行全部测试
+check-size: ## 列出建议评审的大文件（只读）
+	node scripts/check_source_size.js
+
+test-entry: ## 隔离 pgvector 录入集成测试
+	bash scripts/test_product_entry.sh
+
+test-cad: ## CAD 解析回归
+	dotnet test rsdp-cad-parser/tests/RsdpCadParser.Tests/RsdpCadParser.Tests.csproj
+
+test-full: test-web test-cad ## 隔离库运行后端全套、录入集成、管理端及 CAD 回归
+	RSDP_ENTRY_FULL=1 bash scripts/test_product_entry.sh
+
+test: test-web ## 后端单元测试、管理端检查和源码检查脚本测试
 	cd server && mvn test
+
+test-web: ## 管理端及源码检查脚本测试
+	node --test scripts/check_source_size.test.js
 	cd web && pnpm install && pnpm type-check && pnpm lint
 	cd web && pnpm test
 

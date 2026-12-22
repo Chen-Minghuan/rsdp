@@ -10,7 +10,7 @@ COPY package.json pnpm-lock.yaml* ./
 RUN npm config set registry https://registry.npmmirror.com \
     && npm install -g pnpm@9 \
     && pnpm config set registry https://registry.npmmirror.com \
-    && pnpm install
+    && pnpm install --frozen-lockfile
 
 FROM deps AS test
 COPY . .
