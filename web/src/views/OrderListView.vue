@@ -1,15 +1,10 @@
 <script setup lang="ts">
+import {
+  NPagination, NButton, NDataTable, NEmpty, NRadioButton, NRadioGroup, NSpace, NSpin
+} from 'naive-ui'
+import { formatTime, formatOrderPrice } from '@/utils/format'
 import { computed, h, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import {
-  NButton,
-  NDataTable,
-  NEmpty,
-  NRadioButton,
-  NRadioGroup,
-  NSpace,
-  NSpin
-} from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import PageContainer from '@/components/PageContainer.vue'
 import StatusPill from '@/components/StatusPill.vue'
@@ -70,16 +65,6 @@ function handlePageChange(value: number) {
   loadOrders()
 }
 
-function formatTime(value?: string): string {
-  if (!value) return '-'
-  return value.replace('T', ' ').slice(0, 16)
-}
-
-function formatPrice(value?: number): string {
-  if (value == null) return '-'
-  return `¥${Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-}
-
 const columns: DataTableColumns<Order> = [
   {
     title: '订单编号',
@@ -110,7 +95,7 @@ const columns: DataTableColumns<Order> = [
     title: '到手价总额',
     key: 'finalTotalPrice',
     width: 130,
-    render: row => h('span', { class: 'rsdp-mono' }, formatPrice(row.finalTotalPrice))
+    render: row => h('span', { class: 'rsdp-mono' }, formatOrderPrice(row.finalTotalPrice))
   },
   { title: '收货地区', key: 'receiverArea', width: 140, render: row => row.receiverArea || '-' },
   {

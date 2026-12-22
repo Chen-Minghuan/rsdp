@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatProductPrice } from '@/utils/format'
 import { ref, reactive, computed, onMounted, watch, h } from 'vue'
 import {
   NButton,
@@ -222,10 +223,6 @@ function formatCategoryPath(raw: string): string {
   return raw
 }
 
-function formatPrice(price?: number): string {
-  return price != null ? `¥ ${Number(price).toFixed(2)}` : '-'
-}
-
 const baseColumns: DataTableColumns<ProductSummary> = [
   { type: 'selection', disabled: (row: ProductSummary) => isDisabled(row) },
   {
@@ -256,7 +253,7 @@ const baseColumns: DataTableColumns<ProductSummary> = [
     title: '销售价',
     key: 'retailPrice',
     width: 110,
-    render: (row) => formatPrice(row.retailPrice)
+    render: (row) => formatProductPrice(row.retailPrice)
   }
 ]
 
@@ -269,7 +266,7 @@ const columns = computed<DataTableColumns<ProductSummary>>(() =>
 
 /** 卡片价格：平台员工看最低出厂价，其他角色看零售参考价（与筛选/排序口径一致）。 */
 function cardPrice(row: ProductSummary): string {
-  return userStore.isPlatformStaff ? formatPrice(row.minFactoryPrice) : formatPrice(row.retailPrice)
+  return userStore.isPlatformStaff ? formatProductPrice(row.minFactoryPrice) : formatProductPrice(row.retailPrice)
 }
 
 onMounted(() => {

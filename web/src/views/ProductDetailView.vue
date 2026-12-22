@@ -1,34 +1,39 @@
 <script setup lang="ts">
+import {
+  NAlert, NButton, NDropdown, NForm, NFormItem, NInput, NInputNumber, NModal, NSelect, NSpace, NSpin,
+  NTabPane, NTabs, type DropdownOption, useDialog, useMessage
+} from 'naive-ui'
 import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  NAlert,
-  NButton,
-  NCard,
-  NCheckbox,
-  NDivider,
-  NDropdown,
-  NForm,
-  NFormItem,
-  NInput,
-  NInputNumber,
-  NModal,
-  NSelect,
-  NSpace,
-  NSpin,
-  NTabs,
-  NTabPane,
-  useDialog,
-  useMessage,
-  type DropdownOption
-} from 'naive-ui'
 import { categoryPathText, displayTime, priceText } from '@/utils/productDetail'
+import { getProductDetail, deleteProduct, reRecognizeProduct } from '@/api/product'
+import { listRskuByRspu, createRsku, deleteRsku } from '@/api/rsku'
+import { listVariantsByRspu, createVariant } from '@/api/variant'
+import { mergeVariants } from '@/api/product'
+import { listFactories } from '@/api/factory'
+import { listDicts } from '@/api/dict'
+import { createRelation, deleteRelation } from '@/api/relation'
+import { useUserStore } from '@/stores/user'
+import { PERMISSIONS, ROLES } from '@/utils/constants'
+import type { ProductDetail, ProductSummary } from '@/types/product'
+import { entryActorLabel, hasVerifiedFactoryOwner, sourceLabel } from '@/utils/catalogSource'
+import type { DictItem } from '@/types/dict'
+import type { Rsku, RskuCreateRequest } from '@/types/rsku'
+import type { Factory } from '@/types/factory'
+import type { RspuVariant, RspuVariantCreateRequest } from '@/types/variant'
+import type { RspuRelationCreateRequest } from '@/types/relation'
+import { useRequestAbort } from '@/composables/useRequestAbort'
+import { useProductFavorite } from '@/composables/useProductFavorite'
+import { useBatchRsku } from '@/composables/useBatchRsku'
+import { useProductEdit } from '@/composables/useProductEdit'
+import VariantCreateDialog from '@/components/product/VariantCreateDialog.vue'
+import BatchRskuDialog from '@/components/product/BatchRskuDialog.vue'
+import RskuCreateDialog from '@/components/product/RskuCreateDialog.vue'
 import ProductDescription from '@/components/product/ProductDescription.vue'
 import '@/styles/productDialogs.css'
 import PageContainer from '@/components/PageContainer.vue'
 import HoverZoomImage from '@/components/HoverZoomImage.vue'
 import ProductPicker from '@/components/ProductPicker.vue'
-import DimsEditor from '@/components/DimsEditor.vue'
 import StatusPill from '@/components/StatusPill.vue'
 import ProductSidePanel from '@/components/product/ProductSidePanel.vue'
 import BasicInfoTab from '@/components/product/BasicInfoTab.vue'
@@ -36,28 +41,7 @@ import VariantRskuTab from '@/components/product/VariantRskuTab.vue'
 import RelationTab from '@/components/product/RelationTab.vue'
 import AiInsightTab from '@/components/product/AiInsightTab.vue'
 import ProductAiReview from '@/components/product/ProductAiReview.vue'
-import { getProductDetail, updateProduct, deleteProduct, reRecognizeProduct } from '@/api/product'
-import { addFavorite, checkFavorites, listFavoriteFolders } from '@/api/favorite'
-import { listRskuByRspu, createRsku, deleteRsku, batchCreateRskus } from '@/api/rsku'
-import { listVariantsByRspu, createVariant } from '@/api/variant'
-import { mergeVariants } from '@/api/product'
-import { listFactories } from '@/api/factory'
-import { listDicts, createDict } from '@/api/dict'
-import { createRelation, deleteRelation } from '@/api/relation'
-import { useUserStore } from '@/stores/user'
-import { PERMISSIONS, ROLES } from '@/utils/constants'
 import SixDimFields from '@/components/product/SixDimFields.vue'
-import { sixDimValues } from '@/utils/sixDimLabels'
-import { invalidateSixDimCatalog, SIX_DIM_KEYS } from '@/composables/useSixDimCatalog'
-import type { ProductDetail, ProductSummary, ProductUpdateRequest } from '@/types/product'
-import { entryActorLabel, hasVerifiedFactoryOwner, sourceLabel } from '@/utils/catalogSource'
-import type { DictItem } from '@/types/dict'
-import type { Rsku, RskuBatchCreateRequest, RskuBatchCreateResult, RskuBatchFactoryQuote, RskuCreateRequest } from '@/types/rsku'
-import type { Factory } from '@/types/factory'
-import type { RspuVariant, RspuVariantCreateRequest } from '@/types/variant'
-import type { RspuRelationCreateRequest } from '@/types/relation'
-import type { FavoriteFolder } from '@/types/favorite'
-import { useRequestAbort } from '@/composables/useRequestAbort'
 import MergeProductDialog from '@/components/MergeProductDialog.vue'
 
 const route = useRoute()
@@ -77,77 +61,6 @@ const canCreateDict = computed(() => userStore.hasPermission(PERMISSIONS.DICT_CR
 const isFactoryAdmin = computed(() => userStore.hasRole(ROLES.FACTORY_ADMIN))
 const isPlatformStaff = computed(() => userStore.isPlatformStaff)
 const factoryCodes = computed(() => userStore.userInfo?.factoryCodes || [])
-
-/** 当前产品的收藏状态。 */
-const isFavorited = ref(false)
-const favoriteLoading = ref(false)
-const favoriteFolders = ref<FavoriteFolder[]>([])
-const showFavoriteFolderModal = ref(false)
-const selectedFavoriteFolderId = ref<string | null>(null)
-
-async function refreshFavoriteStatus() {
-  try {
-    const id = rspuId.value
-    const ids = await checkFavorites([id])
-    if (id === rspuId.value) isFavorited.value = ids.includes(id)
-  } catch (e) {
-    console.error('加载收藏状态失败', e)
-  }
-}
-
-async function loadFavoriteFolders() {
-  try {
-    favoriteFolders.value = await listFavoriteFolders()
-  } catch (e) {
-    console.error('加载收藏文件夹失败', e)
-  }
-}
-
-async function toggleFavorite() {
-  if (favoriteLoading.value) return
-  errorMessage.value = ''
-  successMessage.value = ''
-
-  if (isFavorited.value) {
-    message.warning('该产品已在收藏中')
-    return
-  }
-
-  await loadFavoriteFolders()
-  if (favoriteFolders.value.length > 0) {
-    selectedFavoriteFolderId.value = null
-    showFavoriteFolderModal.value = true
-    return
-  }
-
-  favoriteLoading.value = true
-  try {
-    await addFavorite({ rspuId: rspuId.value })
-    isFavorited.value = true
-    message.success('已加入收藏')
-  } catch (e) {
-    message.error(e instanceof Error ? e.message : '收藏操作失败')
-  } finally {
-    favoriteLoading.value = false
-  }
-}
-
-async function confirmAddFavorite() {
-  favoriteLoading.value = true
-  try {
-    await addFavorite({
-      rspuId: rspuId.value,
-      folderId: selectedFavoriteFolderId.value || undefined
-    })
-    isFavorited.value = true
-    showFavoriteFolderModal.value = false
-    message.success('已加入收藏')
-  } catch (e) {
-    message.error(e instanceof Error ? e.message : '收藏操作失败')
-  } finally {
-    favoriteLoading.value = false
-  }
-}
 
 // 平台运营人员（ADMIN/EDITOR）即使开启全库视图也不应只读
 const hasOwnProduct = computed(() =>
@@ -191,6 +104,17 @@ const errorMessage = ref('')
 const successMessage = ref('')
 const detail = ref<ProductDetail | null>(null)
 
+const {
+  isFavorited,
+  favoriteLoading,
+  favoriteFolders,
+  showFavoriteFolderModal,
+  selectedFavoriteFolderId,
+  refreshFavoriteStatus,
+  toggleFavorite,
+  confirmAddFavorite
+} = useProductFavorite({ rspuId, errorMessage, successMessage, message })
+
 const rskuList = ref<Rsku[]>([])
 const rskuLoading = ref(false)
 const showRskuModal = ref(false)
@@ -214,92 +138,20 @@ const rskuForm = ref<RskuCreateRequest>({
   autoExtendCapability: false
 })
 
-const showBatchRskuModal = ref(false)
-const submittingBatchRsku = ref(false)
-const batchRskuForm = ref<RskuBatchCreateRequest>({
-  variantIds: [],
-  factoryQuotes: [],
-  productLevel: undefined,
-  autoExtendCapability: false
-})
-const batchRskuResult = ref<RskuBatchCreateResult | null>(null)
-
-const BATCH_RSKU_LIMIT = 20
-
-const batchUniformQuote = ref<RskuBatchFactoryQuote>({
-  factoryCode: '',
-  factorySku: '',
-  factoryPrice: 0,
-  materialCode: '',
-  materialDescription: '',
-  leadTimeDays: undefined,
-  moq: undefined,
-  warrantyYears: undefined,
-  shippingFrom: '',
-  diffNotes: '',
-  quoteConfidence: ''
-})
-
-const selectedBatchVariants = computed(() =>
-  variantList.value.filter(v => batchRskuForm.value.variantIds.includes(v.variantId))
-)
-
-function createQuoteFromUniform(factoryCode: string): RskuBatchFactoryQuote {
-  return {
-    factoryCode,
-    factorySku: batchUniformQuote.value.factorySku,
-    factoryPrice: batchUniformQuote.value.factoryPrice,
-    materialCode: batchUniformQuote.value.materialCode,
-    materialDescription: batchUniformQuote.value.materialDescription,
-    leadTimeDays: batchUniformQuote.value.leadTimeDays,
-    moq: batchUniformQuote.value.moq,
-    warrantyYears: batchUniformQuote.value.warrantyYears,
-    shippingFrom: batchUniformQuote.value.shippingFrom,
-    diffNotes: batchUniformQuote.value.diffNotes,
-    quoteConfidence: batchUniformQuote.value.quoteConfidence
-  }
-}
-
-const batchFactoryCodes = computed<string[]>({
-  get: () => batchRskuForm.value.factoryQuotes.map(q => q.factoryCode),
-  set: (codes) => {
-    const existing = new Map(batchRskuForm.value.factoryQuotes.map(q => [q.factoryCode, q]))
-    batchRskuForm.value.factoryQuotes = codes.map(code =>
-      existing.get(code) ?? createQuoteFromUniform(code)
-    )
-  }
-})
-
-function applyUniformToAllFactories() {
-  for (const quote of batchRskuForm.value.factoryQuotes) {
-    quote.factoryPrice = batchUniformQuote.value.factoryPrice
-    quote.materialCode = batchUniformQuote.value.materialCode
-    quote.materialDescription = batchUniformQuote.value.materialDescription
-    quote.leadTimeDays = batchUniformQuote.value.leadTimeDays
-    quote.moq = batchUniformQuote.value.moq
-    quote.warrantyYears = batchUniformQuote.value.warrantyYears
-    quote.shippingFrom = batchUniformQuote.value.shippingFrom
-    quote.diffNotes = batchUniformQuote.value.diffNotes
-    quote.quoteConfidence = batchUniformQuote.value.quoteConfidence
-    // factorySku 保留各家已填的值，不统一覆盖
-  }
-}
-
-const batchRskuTotalCount = computed(() =>
-  batchRskuForm.value.variantIds.length * batchRskuForm.value.factoryQuotes.length
-)
-
-const batchRskuProductLevel = computed(() => {
-  if (batchRskuForm.value.productLevel) return batchRskuForm.value.productLevel
-  const variants = selectedBatchVariants.value
-  const levels = new Set(variants.map(v => v.productLevel).filter(Boolean))
-  if (levels.size === 1) return [...levels][0]
-  return detail.value?.rspu.productLevel
-})
-
 const quoteConfidenceOptions = ref<DictItem[]>([])
 
 const variantList = ref<RspuVariant[]>([])
+
+const batch = useBatchRsku({
+  variantList,
+  detail,
+  factories,
+  successMessage,
+  message,
+  errorMessage,
+  rspuId,
+  loadRskuList
+})
 const variantOptions = computed(() => {
   const counts = new Map<string, number>()
   for (const v of variantList.value) counts.set(v.displayName, (counts.get(v.displayName) || 0) + 1)
@@ -392,29 +244,12 @@ const relationTypeOptions = ref<{ label: string; value: string }[]>([
   { label: '互斥排除', value: 'exclude' }
 ])
 
-interface ProductEditForm extends ProductUpdateRequest {
-  /** 六维标签编辑态（维度键 → 字典码或自由文本，null 表示未设置） */
-  sixDimTagsEdit: Record<string, string[]>
-  keySpecsJson?: string
-}
-
-const showEditModal = ref(false)
-const submittingEdit = ref(false)
-const editForm = ref<ProductEditForm>({ sixDimTagsEdit: {} })
-
-const showDictCreateModal = ref(false)
-const submittingDictCreate = ref(false)
-const dictCreateType = ref<'material' | 'fabric' | 'scene'>('material')
-const dictCreateForm = ref({
-  dictCode: '',
-  dictName: '',
-  dictNameEn: ''
-})
-
-/** 新增字典弹窗标题。 */
-const dictCreateModalTitle = computed(() => {
-  const label = dictCreateType.value === 'material' ? '材质' : dictCreateType.value === 'fabric' ? '面料' : '场景'
-  return `新增${label}标签`
+const {
+  showEditModal, submittingEdit, editForm, showDictCreateModal, submittingDictCreate, dictCreateForm,
+  dictCreateModalTitle, openDictCreateModal, handleCreateDict, openEditModal, handleUpdateProduct
+} = useProductEdit({
+  detail, rspuId, currentGrade, originalStyles, isPlatformStaff, materialOptions, fabricOptions,
+  sceneOptions, successMessage, errorMessage, loadDetail
 })
 
 /** 页面标题：商品名称 → 业务编码 → RSPU ID。 */
@@ -672,151 +507,6 @@ function handleMerged(targetRspuId: string) {
   router.replace({ name: 'ProductDetail', params: { rspuId: targetRspuId } })
 }
 
-function openDictCreateModal(type: 'material' | 'fabric' | 'scene') {
-  dictCreateType.value = type
-  dictCreateForm.value = { dictCode: '', dictName: '', dictNameEn: '' }
-  showDictCreateModal.value = true
-}
-
-async function handleCreateDict() {
-  const code = dictCreateForm.value.dictCode.trim()
-  const name = dictCreateForm.value.dictName.trim()
-  if (!code) {
-    message.error('请输入字典编码')
-    return
-  }
-  if (!name) {
-    message.error('请输入字典名称')
-    return
-  }
-
-  submittingDictCreate.value = true
-  errorMessage.value = ''
-  successMessage.value = ''
-
-  try {
-    const created = await createDict({
-      dictType: dictCreateType.value,
-      dictCode: code,
-      dictName: name,
-      dictNameEn: dictCreateForm.value.dictNameEn?.trim() || undefined
-    })
-
-    if (dictCreateType.value === 'material') {
-      materialOptions.value = await listDicts('material')
-      if (!editForm.value.materialTags?.includes(created.dictCode)) {
-        editForm.value.materialTags = [...(editForm.value.materialTags || []), created.dictCode]
-      }
-    } else if (dictCreateType.value === 'fabric') {
-      fabricOptions.value = await listDicts('fabric')
-      if (!editForm.value.fabricTags?.includes(created.dictCode)) {
-        editForm.value.fabricTags = [...(editForm.value.fabricTags || []), created.dictCode]
-      }
-    } else {
-      sceneOptions.value = await listDicts('scene')
-      if (!editForm.value.sceneTags?.includes(created.dictCode)) {
-        editForm.value.sceneTags = [...(editForm.value.sceneTags || []), created.dictCode]
-      }
-    }
-
-    if (dictCreateType.value !== 'scene') invalidateSixDimCatalog()
-    const dictTypeLabel = dictCreateType.value === 'material' ? '材质' : dictCreateType.value === 'fabric' ? '面料' : '场景'
-    successMessage.value = `已新增${dictTypeLabel}标签：${name}`
-    showDictCreateModal.value = false
-  } catch (e) {
-    successMessage.value = ''
-    message.error(e instanceof Error ? e.message : '创建标签失败')
-  } finally {
-    submittingDictCreate.value = false
-  }
-}
-
-function openEditModal() {
-  if (!detail.value) return
-  const r = detail.value.rspu
-  editForm.value = {
-    productName: r.productName,
-    description: r.description,
-    positioningLabel: r.positioningLabel,
-    styleCodes: [...originalStyles.value],
-    colorPrimaryName: r.colorPrimaryName,
-    colorPrimaryHsv: Array.isArray(r.colorPrimaryHsv) ? [...r.colorPrimaryHsv] : [],
-    materialTags: Array.isArray(r.materialTags) ? [...r.materialTags] : [],
-    fabricTags: Array.isArray(r.fabricTags) ? [...r.fabricTags] : [],
-    sceneTags: Array.isArray(r.sceneTags) ? [...r.sceneTags] : [],
-    referencePriceBand: r.referencePriceBand,
-    retailPrice: r.derivedPricing ? undefined : r.retailPrice,
-    productLevel: r.productLevel,
-    warrantyYears: r.warrantyYears,
-    productTypeCode: r.productTypeCode ?? "",
-    sixDimTagsEdit: Object.fromEntries(SIX_DIM_KEYS.map(key => [key, sixDimValues(r.sixDimTags?.[key])])),
-    keySpecsJson: r.keySpecs ? JSON.stringify(r.keySpecs, null, 2) : '{}'
-  }
-  showEditModal.value = true
-}
-
-async function handleUpdateProduct() {
-  const styles = editForm.value.styleCodes ?? []
-  const preserveGrade = currentGrade.value && JSON.stringify(styles) === JSON.stringify(originalStyles.value)
-  if (!styles.length && !preserveGrade) {
-    message.error('请选择风格/定位标签')
-    return
-  }
-
-  const originalSixDim = detail.value?.rspu.sixDimTags ?? {}
-  const sixDimTagChanges = Object.fromEntries(SIX_DIM_KEYS
-    .map(key => [key, sixDimValues(editForm.value.sixDimTagsEdit[key])] as const)
-    .filter(([key, values]) => JSON.stringify(values) !== JSON.stringify(sixDimValues(originalSixDim[key]))))
-  let keySpecs: Record<string, string> | undefined
-
-  try {
-    if (editForm.value.keySpecsJson?.trim()) {
-      keySpecs = JSON.parse(editForm.value.keySpecsJson.trim())
-    }
-  } catch {
-    message.error('关键规格 JSON 格式不正确')
-    return
-  }
-
-  // 职级只保存在主档。编辑其他字段时不把原职级发到风格关联表。
-  const request: ProductUpdateRequest = {
-    productName: editForm.value.productName,
-    description: editForm.value.description,
-    positioningLabel: preserveGrade ? undefined : styles[0],
-    styleCodes: preserveGrade ? undefined : styles,
-    colorPrimaryName: editForm.value.colorPrimaryName,
-    colorPrimaryHsv: editForm.value.colorPrimaryHsv,
-    materialTags: editForm.value.materialTags,
-    fabricTags: editForm.value.fabricTags,
-    sceneTags: editForm.value.sceneTags,
-    referencePriceBand: editForm.value.referencePriceBand,
-    retailPrice: isPlatformStaff.value && !detail.value?.rspu.derivedPricing ? editForm.value.retailPrice ?? undefined : undefined,
-    productLevel: editForm.value.productLevel,
-    warrantyYears: editForm.value.warrantyYears,
-    keySpecs,
-    productTypeCode: editForm.value.productTypeCode !== (detail.value?.rspu.productTypeCode ?? "")
-      ? editForm.value.productTypeCode : undefined,
-    sixDimTagChanges: Object.keys(sixDimTagChanges).length ? sixDimTagChanges : undefined
-  }
-
-  submittingEdit.value = true
-  errorMessage.value = ''
-  successMessage.value = ''
-
-  try {
-    const warning = await updateProduct(rspuId.value, request)
-    if (warning) message.warning(warning, { duration: 9000 })
-    else successMessage.value = '产品元数据已更新'
-    showEditModal.value = false
-    await loadDetail()
-  } catch (e) {
-    successMessage.value = ''
-    message.error(e instanceof Error ? e.message : '更新失败')
-  } finally {
-    submittingEdit.value = false
-  }
-}
-
 function openRskuModal(variantId?: string) {
   const factories = selectableFactories.value
   rskuForm.value = {
@@ -872,96 +562,6 @@ async function handleCreateRsku() {
     message.error(e instanceof Error ? e.message : '添加报价失败')
   } finally {
     submittingRsku.value = false
-  }
-}
-
-function openBatchRskuModal(variantId?: string) {
-  batchRskuResult.value = null
-  batchRskuForm.value = {
-    variantIds: variantId ? [variantId] : variantList.value.length > 0 ? [variantList.value[0].variantId] : [],
-    factoryQuotes: [],
-    productLevel: undefined,
-    autoExtendCapability: false
-  }
-  batchUniformQuote.value = {
-    factoryCode: '',
-    factorySku: '',
-    factoryPrice: 0,
-    materialCode: '',
-    materialDescription: '',
-    leadTimeDays: undefined,
-    moq: undefined,
-    warrantyYears: undefined,
-    shippingFrom: '',
-    diffNotes: '',
-    quoteConfidence: ''
-  }
-  showBatchRskuModal.value = true
-}
-
-function getBatchFactoryName(code: string): string {
-  const factory = factories.value.find(f => f.factoryCode === code)
-  return factory ? `${factory.factoryName} (${code})` : code
-}
-
-function getBatchVariantLabel(variantId?: string): string {
-  const variant = variantList.value.find(v => v.variantId === variantId)
-  return variant ? `${variant.displayName} (${variant.variantId})` : (variantId || '')
-}
-
-async function handleBatchCreateRsku() {
-  if (batchRskuForm.value.variantIds.length === 0) {
-    successMessage.value = ''
-    message.error('请至少选择一个变体')
-    return
-  }
-  if (batchRskuForm.value.factoryQuotes.length === 0) {
-    successMessage.value = ''
-    message.error('请至少选择一个工厂')
-    return
-  }
-  for (const quote of batchRskuForm.value.factoryQuotes) {
-    if (!quote.factoryPrice || quote.factoryPrice <= 0) {
-      successMessage.value = ''
-      message.error(`请为 ${getBatchFactoryName(quote.factoryCode)} 填写有效的出厂价`)
-      return
-    }
-  }
-
-  const level = batchRskuProductLevel.value
-  if (!level) {
-    successMessage.value = ''
-    message.error('请先为产品或变体设置产品等级，或在下方选择产品等级')
-    return
-  }
-  if (batchRskuTotalCount.value > BATCH_RSKU_LIMIT) {
-    successMessage.value = ''
-    message.error(`单次最多创建 ${BATCH_RSKU_LIMIT} 条报价，当前组合为 ${batchRskuTotalCount.value} 条，请减少变体或工厂数量`)
-    return
-  }
-
-  submittingBatchRsku.value = true
-  errorMessage.value = ''
-  successMessage.value = ''
-  batchRskuResult.value = null
-
-  try {
-    const result = await batchCreateRskus(rspuId.value, batchRskuForm.value)
-    batchRskuResult.value = result
-    if (result.failedCount === 0) {
-      successMessage.value = `成功创建 ${result.successCount} 条报价`
-      showBatchRskuModal.value = false
-    } else if (result.successCount === 0) {
-      message.error('所有报价创建失败，请查看失败明细')
-    } else {
-      successMessage.value = `成功 ${result.successCount} 条，失败 ${result.failedCount} 条`
-    }
-    await loadRskuList()
-  } catch (e) {
-    successMessage.value = ''
-    message.error(e instanceof Error ? e.message : '批量添加报价失败')
-  } finally {
-    submittingBatchRsku.value = false
   }
 }
 
@@ -1213,7 +813,7 @@ onBeforeUnmount(() => confirmation?.destroy())
               :can-delete-rsku-row="canDeleteRskuRow"
               @create-variant="openVariantModal"
               @create-rsku="openRskuModal"
-              @batch-create-rsku="openBatchRskuModal"
+              @batch-create-rsku="batch.openBatchRskuModal"
               @delete-rsku="handleDeleteRsku"
               @open-rsku="(row: Rsku) => router.push(`/products/${rspuId}/rsku/${row.rskuId}`)"
               @merge-variant="openVariantMergeModal"
@@ -1248,362 +848,42 @@ onBeforeUnmount(() => confirmation?.destroy())
       </template>
     </n-spin>
 
-    <n-modal
-      v-model:show="showRskuModal"
-      title="新增工厂报价"
-      preset="card"
-      class="product-dialog product-dialog--medium"
-    >
-      <n-form label-placement="top" class="product-form">
-        <n-form-item label="工厂" required>
-          <n-select
-            v-model:value="rskuForm.factoryCode"
-            :options="selectableFactories.map(f => ({ label: `${f.factoryName} (${f.factoryCode})`, value: f.factoryCode }))"
-            placeholder="选择工厂"
-          />
-        </n-form-item>
-        <n-form-item label="变体" required>
-          <n-select
-            v-model:value="rskuForm.variantId"
-            :options="variantOptions"
-            placeholder="选择变体"
-          />
-        </n-form-item>
-        <n-form-item label="产品等级">
-          <n-input v-if="rskuProductLevel" :value="rskuProductLevel" disabled />
-          <n-select
-            v-else
-            v-model:value="rskuForm.productLevel"
-            :options="productLevelOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
-            placeholder="请选择产品等级"
-          />
-        </n-form-item>
-        <n-alert
-          v-if="rskuForm.factoryCode && rskuProductLevel && !isFactoryCapable"
-          type="error"
-          :show-icon="true"
-        >
-          工厂 {{ selectedFactory?.factoryName }} 未声明 {{ rskuProductLevel }} 级能力，无法录入该等级报价。
-        </n-alert>
-        <n-form-item class="span-all" v-if="rskuForm.factoryCode && rskuProductLevel && !isFactoryCapable">
-          <n-checkbox v-model:checked="rskuForm.autoExtendCapability">
-            同时将 {{ rskuProductLevel }} 级加入该工厂能力等级
-          </n-checkbox>
-        </n-form-item>
-        <n-form-item label="工厂 SKU">
-          <n-input
-            v-model:value="rskuForm.factorySku"
-            placeholder="如 A001-CH-2024-07（工厂内部型号）"
-          />
-        </n-form-item>
-        <h3 class="form-heading">报价与交付</h3>
-        <n-form-item label="含税出厂价" required>
-          <!-- 金额以 JS number 提交：JSON.stringify 输出可精确往返的十进制文本，后端 Jackson 反序列化为 BigDecimal；
-               ≤ 999,999,999.99（两位小数以内）全链路精确，超限需改字符串传输 -->
-          <n-input-number v-model:value="rskuForm.factoryPrice" :min="0.01" placeholder="含税出厂价" />
-        </n-form-item>
-        <n-form-item label="材质编码">
-          <n-select
-            v-model:value="rskuForm.materialCode"
-            :options="materialOptions.map(d => ({ label: `${d.dictName}（${d.dictCode}）`, value: d.dictCode }))"
-            placeholder="选择材质编码"
-            clearable
-            filterable
-          />
-        </n-form-item>
-        <n-form-item label="材质说明">
-          <n-input v-model:value="rskuForm.materialDescription" placeholder="材质说明" />
-        </n-form-item>
-        <n-form-item label="交期（天）">
-          <n-input-number v-model:value="rskuForm.leadTimeDays" :min="0" placeholder="交期天数" />
-        </n-form-item>
-        <n-form-item label="最小起订量">
-          <n-input-number v-model:value="rskuForm.moq" :min="1" placeholder="最小起订量" />
-        </n-form-item>
-        <n-form-item label="质保（年）">
-          <n-input-number v-model:value="rskuForm.warrantyYears" :min="0" placeholder="质保年限" />
-        </n-form-item>
-        <n-form-item label="发货地">
-          <n-input v-model:value="rskuForm.shippingFrom" placeholder="发货地" />
-        </n-form-item>
-        <n-form-item label="报价置信度">
-          <n-select
-            v-model:value="rskuForm.quoteConfidence"
-            :options="quoteConfidenceOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
-            placeholder="报价置信度"
-            clearable
-          />
-        </n-form-item>
-        <n-form-item label="差异备注" class="span-all">
-          <n-input v-model:value="rskuForm.diffNotes" type="textarea" placeholder="差异备注" />
-        </n-form-item>
-      </n-form>
+    <RskuCreateDialog
+      v-model:show-rsku-modal="showRskuModal"
+      v-model:rsku-form="rskuForm"
+      :selectable-factories="selectableFactories"
+      :variant-options="variantOptions"
+      :product-level-options="productLevelOptions"
+      :material-options="materialOptions"
+      :quote-confidence-options="quoteConfidenceOptions"
+      :submitting-rsku="submittingRsku"
+      :rsku-product-level="rskuProductLevel"
+      :is-factory-capable="isFactoryCapable"
+      :selected-factory="selectedFactory"
+      :handle-create-rsku="handleCreateRsku"
+    />
 
-      <template #footer>
-        <n-space justify="end">
-          <n-button @click="showRskuModal = false">取消</n-button>
-          <n-button type="primary" :loading="submittingRsku" @click="handleCreateRsku">
-            提交报价
-          </n-button>
-        </n-space>
-      </template>
-    </n-modal>
+    <BatchRskuDialog
+      :selectable-factories="selectableFactories"
+      :variant-options="variantOptions"
+      :product-level-options="productLevelOptions"
+      :material-options="materialOptions"
+      :quote-confidence-options="quoteConfidenceOptions"
+      :variant-list="variantList"
+      :batch="batch"
+    />
 
-    <n-modal
-      v-model:show="showBatchRskuModal"
-      title="批量新增工厂报价"
-      preset="card"
-      class="product-dialog product-dialog--wide"
-    >
-      <n-alert v-if="variantList.length === 0" type="warning" :show-icon="true" style="margin-bottom: 16px;">
-        当前产品暂无变体，请先添加变体，或等待 AI 识别完成后自动创建默认变体。
-      </n-alert>
-
-      <n-form label-placement="top" class="product-form">
-        <n-form-item label="变体" required class="span-all">
-          <n-select
-            v-model:value="batchRskuForm.variantIds"
-            multiple
-            :options="variantOptions"
-            placeholder="选择要录入报价的变体（可多选）"
-          />
-        </n-form-item>
-        <n-form-item label="产品等级">
-          <n-input v-if="batchRskuProductLevel" :value="batchRskuProductLevel" disabled />
-          <n-select
-            v-else
-            v-model:value="batchRskuForm.productLevel"
-            :options="productLevelOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
-            placeholder="请选择产品等级"
-          />
-        </n-form-item>
-        <n-form-item label="工厂" required>
-          <n-select
-            v-model:value="batchFactoryCodes"
-            multiple
-            :options="selectableFactories.map(f => ({ label: `${f.factoryName} (${f.factoryCode})`, value: f.factoryCode }))"
-            placeholder="选择要录入报价的工厂（可多选）"
-          />
-        </n-form-item>
-      </n-form>
-
-      <n-divider title-placement="left">统一报价模板</n-divider>
-
-      <n-alert type="info" :show-icon="true" style="margin-bottom: 12px;">
-        新选的工厂会带入模板值。修改模板后，点击「应用到所有已选工厂」可覆盖已填报价。
-      </n-alert>
-
-      <n-form label-placement="top" class="product-form">
-        <n-form-item label="统一含税出厂价">
-          <n-input-number v-model:value="batchUniformQuote.factoryPrice" :min="0.01" placeholder="统一含税出厂价" style="width: 100%;" />
-        </n-form-item>
-        <n-form-item label="工厂 SKU 模板">
-          <n-input v-model:value="batchUniformQuote.factorySku" placeholder="各家工厂默认型号（可选）" />
-        </n-form-item>
-        <n-form-item label="材质编码">
-          <n-select
-            v-model:value="batchUniformQuote.materialCode"
-            :options="materialOptions.map(d => ({ label: `${d.dictName}（${d.dictCode}）`, value: d.dictCode }))"
-            placeholder="选择材质编码"
-            clearable
-            filterable
-          />
-        </n-form-item>
-        <n-form-item label="材质说明">
-          <n-input v-model:value="batchUniformQuote.materialDescription" placeholder="材质说明" />
-        </n-form-item>
-        <n-form-item label="交期（天）">
-          <n-input-number v-model:value="batchUniformQuote.leadTimeDays" :min="0" placeholder="交期天数" style="width: 100%;" />
-        </n-form-item>
-        <n-form-item label="最小起订量">
-          <n-input-number v-model:value="batchUniformQuote.moq" :min="1" placeholder="最小起订量" style="width: 100%;" />
-        </n-form-item>
-        <n-form-item label="质保（年）">
-          <n-input-number v-model:value="batchUniformQuote.warrantyYears" :min="0" placeholder="质保年限" style="width: 100%;" />
-        </n-form-item>
-        <n-form-item label="发货地">
-          <n-input v-model:value="batchUniformQuote.shippingFrom" placeholder="发货地" />
-        </n-form-item>
-        <n-form-item label="差异备注" class="span-all">
-          <n-input v-model:value="batchUniformQuote.diffNotes" type="textarea" placeholder="差异备注" />
-        </n-form-item>
-        <n-form-item label="报价置信度">
-          <n-select
-            v-model:value="batchUniformQuote.quoteConfidence"
-            :options="quoteConfidenceOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
-            placeholder="报价置信度"
-            clearable
-          />
-        </n-form-item>
-        <n-form-item>
-          <n-button type="primary" secondary :disabled="batchRskuForm.factoryQuotes.length === 0" @click="applyUniformToAllFactories">
-            应用到所有已选工厂
-          </n-button>
-        </n-form-item>
-      </n-form>
-
-      <n-alert
-        type="info"
-        :show-icon="true"
-        style="margin: 16px 0;"
-      >
-        将创建 {{ batchRskuTotalCount }} 条 RSKU（{{ batchRskuForm.variantIds.length }} 个变体 × {{ batchRskuForm.factoryQuotes.length }} 家工厂）
-      </n-alert>
-      <n-alert
-        v-if="batchRskuTotalCount > BATCH_RSKU_LIMIT"
-        type="warning"
-        :show-icon="true"
-        style="margin-bottom: 16px;"
-      >
-        单次最多创建 {{ BATCH_RSKU_LIMIT }} 条报价，当前 {{ batchRskuTotalCount }} 条，请减少变体或工厂数量
-      </n-alert>
-
-      <n-card
-        v-for="quote in batchRskuForm.factoryQuotes"
-        :key="quote.factoryCode"
-        :title="getBatchFactoryName(quote.factoryCode)"
-        size="small"
-        style="margin-bottom: 12px;"
-      >
-        <n-form label-placement="top" class="product-form">
-          <n-form-item label="工厂 SKU">
-            <n-input v-model:value="quote.factorySku" placeholder="工厂内部型号" />
-          </n-form-item>
-          <n-form-item label="含税出厂价" required>
-            <n-input-number v-model:value="quote.factoryPrice" :min="0.01" placeholder="含税出厂价" style="width: 100%;" />
-          </n-form-item>
-          <n-form-item label="材质编码">
-            <n-select
-              v-model:value="quote.materialCode"
-              :options="materialOptions.map(d => ({ label: `${d.dictName}（${d.dictCode}）`, value: d.dictCode }))"
-              placeholder="选择材质编码"
-              clearable
-              filterable
-            />
-          </n-form-item>
-          <n-form-item label="材质说明">
-            <n-input v-model:value="quote.materialDescription" placeholder="材质说明" />
-          </n-form-item>
-          <n-form-item label="交期（天）">
-            <n-input-number v-model:value="quote.leadTimeDays" :min="0" placeholder="交期天数" style="width: 100%;" />
-          </n-form-item>
-          <n-form-item label="最小起订量">
-            <n-input-number v-model:value="quote.moq" :min="1" placeholder="最小起订量" style="width: 100%;" />
-          </n-form-item>
-          <n-form-item label="质保（年）">
-            <n-input-number v-model:value="quote.warrantyYears" :min="0" placeholder="质保年限" style="width: 100%;" />
-          </n-form-item>
-          <n-form-item label="发货地">
-            <n-input v-model:value="quote.shippingFrom" placeholder="发货地" />
-          </n-form-item>
-          <n-form-item label="差异备注" class="span-all">
-            <n-input v-model:value="quote.diffNotes" type="textarea" placeholder="差异备注" />
-          </n-form-item>
-          <n-form-item label="报价置信度">
-            <n-select
-              v-model:value="quote.quoteConfidence"
-              :options="quoteConfidenceOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
-              placeholder="报价置信度"
-              clearable
-            />
-          </n-form-item>
-        </n-form>
-      </n-card>
-
-      <n-alert
-        v-if="batchRskuResult && batchRskuResult.failedCount > 0"
-        type="warning"
-        :show-icon="true"
-        style="margin-bottom: 16px;"
-      >
-        <div>成功 {{ batchRskuResult.successCount }} 条，失败 {{ batchRskuResult.failedCount }} 条</div>
-        <ul style="margin: 8px 0 0 0; padding-left: 16px;">
-          <li v-for="f in batchRskuResult.failures" :key="`${f.factoryCode}-${f.variantId}`">
-            {{ getBatchFactoryName(f.factoryCode) }} / {{ getBatchVariantLabel(f.variantId) }}：{{ f.reason }}
-          </li>
-        </ul>
-      </n-alert>
-
-      <template #footer>
-        <n-space justify="end">
-          <n-button @click="showBatchRskuModal = false">取消</n-button>
-          <n-button type="primary" :loading="submittingBatchRsku" @click="handleBatchCreateRsku">
-            批量提交
-          </n-button>
-        </n-space>
-      </template>
-    </n-modal>
-
-    <n-modal
-      v-model:show="showVariantModal"
-      title="新增变体"
-      preset="card"
-      class="product-dialog product-dialog--medium"
-    >
-      <n-form label-placement="top" class="product-form">
-        <n-form-item label="显示名称" required>
-          <n-input
-            v-model:value="variantForm.displayName"
-            placeholder="如：兰卡沙发 2450mm 布艺版"
-          />
-        </n-form-item>
-        <n-form-item label="变体编码">
-          <n-input v-model:value="variantForm.variantCode" placeholder="如：单人位 / S / M / L" />
-        </n-form-item>
-        <h3 class="form-heading">尺寸与外观</h3>
-        <n-form-item label="尺寸码">
-          <n-select
-            v-model:value="variantForm.sizeCode"
-            :options="sizeOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
-            placeholder="选择尺寸码"
-            clearable
-          />
-        </n-form-item>
-        <n-form-item label="颜色码">
-          <n-select
-            v-model:value="variantForm.colorCode"
-            :options="colorOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
-            placeholder="选择颜色码"
-            clearable
-          />
-        </n-form-item>
-        <n-form-item label="具体尺寸" class="span-all">
-          <DimsEditor v-model="variantForm.dimensions" />
-        </n-form-item>
-        <n-form-item label="主材质" required>
-          <n-select
-            v-model:value="variantForm.materialCode"
-            :options="materialOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
-            placeholder="选择主材质"
-          />
-        </n-form-item>
-        <n-form-item label="参考价格带">
-          <n-select
-            v-model:value="variantForm.referencePriceBand"
-            :options="priceBandOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
-            placeholder="选择参考价格带"
-            clearable
-          />
-        </n-form-item>
-        <n-form-item label="产品等级">
-          <n-select
-            v-model:value="variantForm.productLevel"
-            :options="productLevelOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
-            placeholder="选择产品等级（覆盖 RSPU 默认等级）"
-            clearable
-          />
-        </n-form-item>
-      </n-form>
-
-      <template #footer>
-        <n-space justify="end">
-          <n-button @click="showVariantModal = false">取消</n-button>
-          <n-button type="primary" :loading="submittingVariant" @click="handleCreateVariant">
-            提交变体
-          </n-button>
-        </n-space>
-      </template>
-    </n-modal>
+    <VariantCreateDialog
+      v-model:show-variant-modal="showVariantModal"
+      v-model:variant-form="variantForm"
+      :submitting-variant="submittingVariant"
+      :handle-create-variant="handleCreateVariant"
+      :size-options="sizeOptions"
+      :color-options="colorOptions"
+      :material-options="materialOptions"
+      :price-band-options="priceBandOptions"
+      :product-level-options="productLevelOptions"
+    />
 
     <n-modal
       v-model:show="showEditModal"
@@ -1911,62 +1191,4 @@ onBeforeUnmount(() => confirmation?.destroy())
   </PageContainer>
 </template>
 
-<style scoped>
-.product-detail {
-  --rsdp-page-max-width: 1560px;
-  --inset: clamp(16px, 2vw, 32px);
-  overflow-wrap: anywhere;
-  color: var(--rsdp-text);
-}
-.toolbar, nav, .name-row, .subtitle {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.toolbar { justify-content: space-between; margin-bottom: 20px; }
-nav span { border-left: 1px solid var(--rsdp-border); padding-left: 14px; color: #626c68; }
-.product-detail :deep(.n-alert) { margin-bottom: 14px; }
-.profile, .workspace {
-  background: var(--rsdp-card-bg);
-  padding: var(--inset);
-  border-radius: 16px;
-  border: 1px solid var(--rsdp-border);
-  box-sizing: border-box;
-}
-.hero { display: grid; grid-template-columns: 41% minmax(0, 1fr); gap: clamp(22px, 3vw, 50px); }
-.summary { min-width: 0; }
-h1 { font-size: clamp(26px, 2vw, 34px); line-height: 1.3; margin: 0; letter-spacing: .02em; }
-.level { background: #f3f1ea; color: #776034; font-size: 12px; padding: 2px 8px; border-radius: 5px; }
-.subtitle { margin-top: 6px; color: #68706d; font-size: 13px; gap: 5px 16px; }
-.subtitle button { display: flex; align-items: center; gap: 6px; cursor: pointer; font-family: var(--rsdp-font-mono); color: inherit; border: 0; padding: 0; background: transparent; }
-.subtitle button:hover { color: var(--rsdp-primary); }
-.metrics { display: grid; grid-template-columns: 1.45fr 1.45fr 1fr 1fr; margin: 20px 0; padding: 16px 0; background: #f3f6f4; border-radius: 10px; }
-.metrics div { padding: 0 clamp(10px, 1.25vw, 24px); display: grid; gap: 4px; }
-.metrics div + div { border-left: 1px solid #dce4df; }
-.metrics span { font-size: 13px; color: #56665d; }
-.metrics strong { font: 600 clamp(17px, 1.45vw, 23px)/1.3 var(--rsdp-font-body); font-variant-numeric: tabular-nums; }
-.metrics div:first-child strong { color: #285542; }
-.workspace { margin-top: 20px; padding-top: 6px; }
-.workspace :deep(.n-tabs-tab) { font-size: 16px; font-weight: 600; padding: 15px 0; }
-.workspace :deep(.n-tab-pane) { padding-top: 20px; }
-.origin { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 36px; }
-.origin div { display: flex; gap: 12px; border-bottom: 1px solid var(--rsdp-border); padding: 14px 0; }
-.origin dt { flex: 0 0 100px; color: #68706d; }
-.origin dd { margin: 0; }
-.origin button { margin-left: 6px; }
-@media (max-width: 1100px) {
-  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 12px; }
-  .metrics div:nth-child(3) { border-left: 0; }
-}
-@media (max-width: 900px) {
-  .hero, .origin { grid-template-columns: minmax(0, 1fr); }
-  .hero :deep(.gallery) { width: min(100%, 520px); margin: auto; }
-}
-@media (max-width: 600px) {
-  .product-detail { --rsdp-page-padding: 12px; }
-  .toolbar { margin-bottom: 14px; }
-  .workspace :deep(.n-tabs-tab) { font-size: 13px; }
-  .workspace :deep(.n-tabs-tab-pad) { width: 14px !important; }
-}
-</style>
+<style scoped src="../styles/views/ProductDetailView.css"></style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatTime } from '@/utils/format'
 import { h, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -125,11 +126,6 @@ function handleProjectChange() {
   selectedRowKeys.value = []
   page.value = 1
   loadList()
-}
-
-function formatTime(value?: string): string {
-  if (!value) return '-'
-  return value.replace('T', ' ').slice(0, 16)
 }
 
 /** 跳转四步向导步骤 2（带 analysisId 直接进入空间校正）。 */

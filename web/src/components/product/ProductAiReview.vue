@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import {
+  NButton, NCheckbox, NCheckboxGroup, NImage, NModal, NPagination, NSelect, NSpace, NSpin, NTag,
+  NText, useMessage
+} from 'naive-ui'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { useMessage } from 'naive-ui'
 import { previewAi, applyAi, feedbackAi } from '@/api/productAi'
 import type { ProductAiRow, AiAction, AiOutcome, AiVerdict } from '@/types/productAi'
 import { aiEstimate, aiFields, aiLabel, eligibleFor } from '@/utils/productAi'

@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import {
+  NAlert, NButton, NCheckbox, NEmpty, NInput, NModal,
+  NPagination, NRadioButton, NRadioGroup, NSelect, NSpace, NText
+} from 'naive-ui'
 import { rowNumbers, unitConflict } from '@/utils/entryDisplay'
 import { computed, ref, watch } from 'vue'
 import { useEntryTask } from '@/stores/entryTask'

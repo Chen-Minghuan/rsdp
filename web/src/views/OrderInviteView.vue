@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatTime, formatOrderPrice } from '@/utils/format'
 import { computed, h, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import {
@@ -67,16 +68,6 @@ function handleConfirm() {
   })
 }
 
-function formatTime(value?: string): string {
-  if (!value) return '-'
-  return value.replace('T', ' ').slice(0, 16)
-}
-
-function formatPrice(value?: number): string {
-  if (value == null) return '-'
-  return `¥${Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-}
-
 const itemColumns: DataTableColumns<OrderInviteItem> = [
   {
     title: '图片',
@@ -95,8 +86,8 @@ const itemColumns: DataTableColumns<OrderInviteItem> = [
   { title: '产品名称', key: 'productName', render: row => row.productName || '-' },
   { title: '型号', key: 'model', width: 120, render: row => row.model || '-' },
   { title: '数量', key: 'quantity', width: 80, render: row => row.quantity ?? '-' },
-  { title: '单价', key: 'finalPrice', width: 120, render: row => formatPrice(row.finalPrice) },
-  { title: '小计', key: 'subtotal', width: 130, render: row => formatPrice(row.subtotal) }
+  { title: '单价', key: 'finalPrice', width: 120, render: row => formatOrderPrice(row.finalPrice) },
+  { title: '小计', key: 'subtotal', width: 130, render: row => formatOrderPrice(row.subtotal) }
 ]
 
 // ---------- 空间分组（步骤 5：任一明细带空间信息时按空间分组展示；存量订单保持平铺） ----------
@@ -176,8 +167,8 @@ onMounted(loadView)
                   <div class="space-item-meta">{{ item.model || '-' }} · x{{ item.quantity ?? '-' }}</div>
                 </div>
                 <div class="space-item-price">
-                  <div>{{ formatPrice(item.finalPrice) }}</div>
-                  <div class="space-item-subtotal">小计 {{ formatPrice(item.subtotal) }}</div>
+                  <div>{{ formatOrderPrice(item.finalPrice) }}</div>
+                  <div class="space-item-subtotal">小计 {{ formatOrderPrice(item.subtotal) }}</div>
                 </div>
               </div>
             </div>
@@ -188,7 +179,7 @@ onMounted(loadView)
             <span style="font-size: 16px;">
               合计（到手价）：
               <strong style="color: var(--rsdp-price); font-size: 20px; font-family: var(--rsdp-font-mono); font-weight: 700;">
-                {{ formatPrice(view.finalTotalPrice) }}
+                {{ formatOrderPrice(view.finalTotalPrice) }}
               </strong>
             </span>
           </n-space>

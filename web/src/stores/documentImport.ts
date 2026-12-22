@@ -4,7 +4,7 @@ import axios from 'axios'
 import type { UploadFileInfo } from 'naive-ui'
 import { importProductsFromDocument, getDocumentImportBatch } from '@/api/product'
 import { useTaskPolling } from '@/composables/useTaskPolling'
-import { useUserStore } from './user'
+import { useSavedImport } from './useSavedImport'
 import type { TaskItem } from '@/types/task'
 import type { DocumentImportResult } from '@/types/product'
 
@@ -67,34 +67,8 @@ export const useDocumentImportStore = defineStore('documentImport', () => {
   /** 批次轮询代际令牌（与任务轮询令牌相互独立） */
   let batchPollGeneration = 0
 
-  // ---------- 批次进度持久化（刷新恢复；阶段 3.5） ----------
+  const { persistBatch, clearPersistedBatch, cancelRestore, restore } = useSavedImport('document', clearAll)
 
-  /** 持久化 TTL（7 天），超期不恢复并清除 */
-  const PERSIST_TTL_MS = 7 * 24 * 60 * 60 * 1000
-
-  /** localStorage 键按用户名隔离，换账号互不可见 */
-  function persistedBatchKey() {
-    const username = useUserStore().userInfo?.username ?? 'anonymous'
-    return `rsdp:document-import:batch:${username}`
-  }
-
-  function persistBatch(id: string) {
-    try {
-      localStorage.setItem(persistedBatchKey(), JSON.stringify({ batchId: id, savedAt: Date.now() }))
-    } catch (e) {
-      console.error('持久化导入批次失败', e)
-    }
-  }
-
-  function clearPersistedBatch() {
-    try {
-      localStorage.removeItem(persistedBatchKey())
-    } catch (e) {
-      console.error('清除持久化导入批次失败', e)
-    }
-  }
-
-  /** 导入完成（批次终态且识别任务全部终态）后清除持久化，由任务轮询每轮回调触发 */
   function clearPersistedBatchIfFinished() {
     const result = importResult.value
     if (result && batchTerminalStatuses.includes(result.status) && pendingTaskCount.value === 0) {
@@ -102,38 +76,18 @@ export const useDocumentImportStore = defineStore('documentImport', () => {
     }
   }
 
-  /**
-   * 刷新后按持久化的 batchId 恢复：批次处理中续走批次轮询，
-   * 终态批次重建结果与识别任务轮询（复用 onBatchFinished）。
-   */
-  async function restoreFromStorage() {
-    // 已有批次状态（同会话内路由往返）时不恢复，避免覆盖
-    if (batchId.value) return
-    let saved: { batchId?: string; savedAt?: number } | null = null
-    try {
-      const raw = localStorage.getItem(persistedBatchKey())
-      saved = raw ? JSON.parse(raw) : null
-    } catch {
-      saved = null
-    }
-    if (!saved?.batchId) return
-    if (saved.savedAt && Date.now() - saved.savedAt > PERSIST_TTL_MS) {
-      clearPersistedBatch()
-      return
-    }
-    try {
-      const result = await getDocumentImportBatch(saved.batchId)
-      batchId.value = saved.batchId
-      importResult.value = result
-      if (batchTerminalStatuses.includes(result.status)) {
-        onBatchFinished(result)
-      } else {
-        ensureBatchPolling()
-      }
-    } catch {
-      // 批次已被清理或查询失败：丢弃持久化，回到初始状态
-      clearPersistedBatch()
-    }
+  function restoreFromStorage() {
+    return restore({
+      idle: () => !batchId.value && !uploading.value && !fileList.value.length,
+      query: getDocumentImportBatch,
+      apply(result, id) {
+        batchId.value = id
+        importResult.value = result
+        if (batchTerminalStatuses.includes(result.status)) onBatchFinished(result)
+        else ensureBatchPolling()
+      },
+      warn: message => { errorMessage.value = message }
+    })
   }
 
   // ==================== 批次轮询（3s 间隔） ====================
@@ -165,6 +119,7 @@ export const useDocumentImportStore = defineStore('documentImport', () => {
 
     try {
       const result = await getDocumentImportBatch(batchId.value, signal)
+      if (gen !== batchPollGeneration) return
       importResult.value = result
       batchPollError.value = ''
       if (batchTerminalStatuses.includes(result.status)) {
@@ -173,18 +128,16 @@ export const useDocumentImportStore = defineStore('documentImport', () => {
         return
       }
     } catch (e) {
-      if (axios.isCancel(e)) {
+      if (gen !== batchPollGeneration || axios.isCancel(e)) {
         return
       }
       // 批次轮询失败只记录到独立字段展示，不清空已有进度（后台批处理不受影响）
       batchPollError.value = e instanceof Error ? e.message : '批次进度查询失败'
     } finally {
-      batchPollAbortController = null
+      if (gen === batchPollGeneration) batchPollAbortController = null
       // 令牌已作废说明期间发生了 stopBatchPolling/clearAll，由新链接管，不再重排
       if (gen === batchPollGeneration && batchRunning.value) {
         batchPollTimeoutId = setTimeout(() => pollBatchOnce(gen), 3000)
-      } else {
-        batchPollTimeoutId = null
       }
     }
   }
@@ -222,6 +175,7 @@ export const useDocumentImportStore = defineStore('documentImport', () => {
   }
 
   async function handleStartImport() {
+    if (uploading.value || batchRunning.value) return
     const file = selectedFile.value
     if (!file) {
       errorMessage.value = '请先选择 PDF 文件'
@@ -245,16 +199,19 @@ export const useDocumentImportStore = defineStore('documentImport', () => {
     batchPollError.value = ''
     taskList.value = []
     stopPolling()
+    cancelRestore()
     stopBatchPolling()
-    uploadAbortController = new AbortController()
+    const controller = new AbortController()
+    uploadAbortController = controller
 
     try {
       // 提交即返回 batchId；批次处理在后台异步执行，转批次轮询（3s）
       const submit = await importProductsFromDocument(
         file,
         categoryHint.value ?? undefined,
-        uploadAbortController.signal
+        controller.signal
       )
+      if (controller.signal.aborted) return
       batchId.value = submit.batchId
       persistBatch(submit.batchId)
       // 立即查一次批次状态，随后由轮链接管
@@ -262,18 +219,22 @@ export const useDocumentImportStore = defineStore('documentImport', () => {
       await pollBatchOnce(gen)
       ensureBatchPolling()
     } catch (e) {
+      if (controller.signal.aborted) return
       if (axios.isCancel(e)) {
         errorMessage.value = '上传已取消'
       } else {
         errorMessage.value = e instanceof Error ? e.message : '导入失败'
       }
     } finally {
-      uploading.value = false
-      uploadAbortController = null
+      if (uploadAbortController === controller) {
+        uploading.value = false
+        uploadAbortController = null
+      }
     }
   }
 
   function clearAll() {
+    uploading.value = false
     fileList.value = []
     batchId.value = ''
     importResult.value = null

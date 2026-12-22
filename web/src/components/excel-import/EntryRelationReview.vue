@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import {
+  NButton, NCard, NCheckbox, NCheckboxGroup, NEmpty, NPagination, NRadio, NRadioButton, NRadioGroup,
+  NSpace, NText, useMessage
+} from 'naive-ui'
 import { computed, ref, watch } from 'vue'
-import { useMessage } from 'naive-ui'
 import { entrySuggestions } from '@/api/entryTask'
 import type { EntryAdvice } from '@/types/entryTask'
 import { useEntryTask } from '@/stores/entryTask'

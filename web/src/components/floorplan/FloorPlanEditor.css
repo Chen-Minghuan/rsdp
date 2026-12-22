@@ -1,0 +1,416 @@
+/* 编辑器根：flex 列布局（工具栏 + 画布），宿主的 min-height 由画布 flex:1 继承 */
+.fp-editor {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--rsdp-border);
+  border-radius: var(--rsdp-radius);
+  overflow: hidden;
+  background: var(--rsdp-card-bg);
+}
+
+/* 顶部工具栏（文档流，下边框分隔；控件多时可换行） */
+.fp-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--rsdp-border);
+}
+
+/* 画布视口：overflow 裁剪缩放平移溢出的图纸 */
+.fp-canvas {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+}
+
+.fp-image-error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  color: var(--rsdp-text-secondary);
+  text-align: center;
+}
+
+.fp-image-error strong {
+  color: var(--rsdp-text);
+  font-weight: 500;
+}
+
+/* 变换层在正常文档流中撑起画布高度（transform 不影响布局），缩放平移仅视觉变换；
+   position:relative 使叠加层 inset:0 以图片布局盒为基准（bbox 百分比定位随 transform 联动） */
+.fp-viewport {
+  position: relative;
+  width: 100%;
+}
+
+.fp-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+}
+
+.fp-overlay {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+}
+
+.fp-overlay:active {
+  cursor: grabbing;
+}
+
+/* 手绘 / 画标定线态：十字光标，既有框暂不可点，避免与拖拽冲突 */
+.fp-overlay.drawing,
+.fp-overlay.calibrating {
+  cursor: crosshair;
+}
+
+.fp-overlay.drawing .fp-bbox,
+.fp-overlay.calibrating .fp-bbox {
+  pointer-events: none;
+}
+
+.fp-bbox {
+  position: absolute;
+  border: 1.5px solid var(--rsdp-warning);
+  cursor: move;
+}
+
+.fp-bbox.active {
+  border-color: var(--rsdp-primary);
+  border-width: 2px;
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.fp-bbox-no {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  padding: 0 5px;
+  font-size: 11px;
+  line-height: 1.6;
+  background: var(--rsdp-warning-bg);
+  color: var(--rsdp-warning);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+.fp-bbox.active .fp-bbox-no {
+  background: var(--rsdp-primary);
+  color: var(--rsdp-card-bg);
+}
+
+/* 缩放手柄（4 角 4 边，仅选中框显示；反向缩放保持恒定视觉尺寸） */
+.fp-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: var(--rsdp-card-bg);
+  border: 1.5px solid var(--rsdp-primary);
+  border-radius: 50%;
+  z-index: 2;
+}
+
+.fp-handle-nw { left: 0; top: 0; cursor: nwse-resize; }
+.fp-handle-n { left: 50%; top: 0; cursor: ns-resize; }
+.fp-handle-ne { left: 100%; top: 0; cursor: nesw-resize; }
+.fp-handle-e { left: 100%; top: 50%; cursor: ew-resize; }
+.fp-handle-se { left: 100%; top: 100%; cursor: nwse-resize; }
+.fp-handle-s { left: 50%; top: 100%; cursor: ns-resize; }
+.fp-handle-sw { left: 0; top: 100%; cursor: nesw-resize; }
+.fp-handle-w { left: 0; top: 50%; cursor: ew-resize; }
+
+/* 手绘拖拽中的虚线草稿框 */
+.fp-draft {
+  position: absolute;
+  border: 1.5px dashed var(--rsdp-primary);
+  background: rgba(0, 0, 0, 0.06);
+  pointer-events: none;
+}
+
+/* 边缘吸附参考线（贯穿图纸的细虚线） */
+.fp-snap-guide-v {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed var(--rsdp-warning);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.fp-snap-guide-h {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1px dashed var(--rsdp-warning);
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* 标定线（SVG 铺满叠加层，非等比坐标 + non-scaling-stroke 保持 2px 线宽） */
+.fp-calib-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.fp-calib-line {
+  stroke: var(--rsdp-primary);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
+/* CAD 多边形叠加层：与规范底图共用同一坐标范围。 */
+.fp-polygon-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.fp-polygon-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.fp-polygon {
+  fill: rgba(194, 98, 43, 0.12);
+  stroke: var(--rsdp-warning);
+  stroke-width: 1.5;
+  cursor: pointer;
+}
+
+.fp-polygon.active {
+  fill: rgba(26, 26, 26, 0.14);
+  stroke: var(--rsdp-primary);
+  stroke-width: 2;
+}
+
+/* 多边形代号/面积标签（质心锚点，点击选中联动表格） */
+.fp-polygon-label {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 2px 8px;
+  background: var(--rsdp-card-bg);
+  border: 1px solid var(--rsdp-border);
+  border-radius: var(--rsdp-radius);
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.fp-polygon-label.active {
+  border-color: var(--rsdp-primary);
+}
+
+/* 家具占地轮廓（绿色系与空间多边形区分；UNKNOWN 用红色虚线醒目提示） */
+.fp-furniture {
+  fill: rgba(32, 128, 96, 0.14);
+  stroke: var(--rsdp-success);
+  stroke-width: 1.5;
+  cursor: pointer;
+}
+
+.fp-furniture.unknown {
+  fill: rgba(208, 48, 80, 0.10);
+  stroke: var(--rsdp-error);
+  stroke-dasharray: 4 3;
+}
+
+.fp-furniture.active {
+  fill: rgba(26, 26, 26, 0.16);
+  stroke: var(--rsdp-primary);
+  stroke-width: 2;
+}
+
+/* 家具名称标签（默认仅选中项与无轮廓标记项显示，避免满图标签遮挡图纸） */
+.fp-furniture-label {
+  position: absolute;
+  padding: 1px 6px;
+  background: var(--rsdp-card-bg);
+  border: 1px solid var(--rsdp-success);
+  border-radius: 3px;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.fp-furniture-label.active {
+  border-color: var(--rsdp-primary);
+}
+
+/* 无轮廓家具（仅锚点）：圆点 + 名称标记 */
+.fp-furniture-label.marker {
+  border-style: dashed;
+  border-color: var(--rsdp-warning);
+}
+
+.fp-furniture-name {
+  font-size: 11px;
+  color: var(--rsdp-text);
+}
+
+/* 目标场景候选范围框（虚线；推荐项高亮） */
+.fp-candidate {
+  position: absolute;
+  border: 1.5px dashed var(--rsdp-text-secondary);
+  background: rgba(0, 0, 0, 0.03);
+  cursor: pointer;
+}
+
+.fp-candidate.recommended {
+  border-color: var(--rsdp-primary);
+  background: var(--rsdp-primary-suppl);
+}
+
+.fp-candidate-label {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  padding: 0 5px;
+  font-size: 11px;
+  line-height: 1.6;
+  background: var(--rsdp-card-bg);
+  border-radius: 3px;
+  color: var(--rsdp-text);
+  white-space: nowrap;
+}
+
+/* 画布点选新增家具模式：十字光标；手绘/标定/新增态下家具暂不可点，避免与拖拽冲突 */
+.fp-overlay.adding-furniture {
+  cursor: crosshair;
+}
+
+.fp-overlay.drawing .fp-furniture,
+.fp-overlay.calibrating .fp-furniture,
+.fp-overlay.adding-furniture .fp-furniture,
+.fp-overlay.drawing .fp-furniture-label,
+.fp-overlay.calibrating .fp-furniture-label,
+.fp-overlay.adding-furniture .fp-furniture-label {
+  pointer-events: none;
+}
+
+.fp-polygon-code {
+  font-size: 12px;
+  color: var(--rsdp-text);
+}
+
+.fp-polygon-area {
+  font-size: 11px;
+  color: var(--rsdp-text-secondary);
+}
+
+.fp-zoom-label {
+  min-width: 40px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--rsdp-text-secondary);
+}
+
+.fp-toolbar-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--rsdp-border);
+}
+
+.fp-scale-label {
+  font-size: 12px;
+  color: var(--rsdp-text-secondary);
+  white-space: nowrap;
+}
+
+/* 提示小字：工具栏右端（margin-left:auto 顶到最右），不悬浮不遮挡图纸 */
+.fp-hint {
+  margin: 0 0 0 auto;
+  font-size: 12px;
+  color: var(--rsdp-text-secondary);
+}
+
+/* 标定对照表 */
+.fp-check-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  color: var(--rsdp-text);
+}
+
+.fp-check-table th,
+.fp-check-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--rsdp-border);
+  text-align: left;
+}
+
+.fp-check-table th {
+  font-weight: 500;
+  color: var(--rsdp-text-secondary);
+}
+
+.fp-check-ok {
+  color: var(--rsdp-success);
+}
+
+.fp-check-bad {
+  color: var(--rsdp-error);
+}
+
+.fp-check-bad-text {
+  font-size: 11px;
+  color: var(--rsdp-error);
+}
+
+/* 多段标定段列表（工具栏弹层） */
+.fp-segments {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fp-segment {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--rsdp-border);
+}
+
+.fp-segment-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.fp-segment-source {
+  font-size: 13px;
+  color: var(--rsdp-text);
+  white-space: nowrap;
+}
+
+.fp-segment-vals {
+  flex: 1;
+  font-size: 12px;
+  color: var(--rsdp-text-secondary);
+}
+
+.fp-segment-bad {
+  margin: 0;
+  font-size: 11px;
+  color: var(--rsdp-error);
+}

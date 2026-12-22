@@ -1,44 +1,27 @@
 <script setup lang="ts">
-import { ref, onMounted, h, computed } from 'vue'
-import { useRoute, useRouter, onBeforeRouteUpdate } from 'vue-router'
 import {
-  NCard,
-  NButton,
-  NSpace,
-  NAlert,
-  NSpin,
-  NDescriptions,
-  NDescriptionsItem,
-  NDataTable,
-  NTag,
-  NModal,
-  NForm,
-  NFormItem,
-  NSelect,
-  NInput,
-  NInputNumber,
-  NGrid,
-  NGridItem,
-  NDivider,
-  type DataTableColumns
+  NAlert, NButton, NCard, NDataTable, NDescriptions, NDescriptionsItem, NDivider, NForm, NFormItem,
+  NGrid, NGridItem, NInput, NInputNumber, NModal, NSelect, NSpace, NSpin, NTag, type DataTableColumns
 } from 'naive-ui'
-import HoverZoomImage from '@/components/HoverZoomImage.vue'
+import { ref, onMounted, computed } from 'vue'
+import { useRoute, useRouter, onBeforeRouteUpdate } from 'vue-router'
 import {
   getFactory,
   listRskuByFactory,
   updateFactoryLevel,
   updateCapableLevels,
   listFactoryCapabilities,
-  syncFactoryCapabilities,
-  updateFactory
+  syncFactoryCapabilities
 } from '@/api/factory'
 import { listDicts } from '@/api/dict'
 import { useUserStore } from '@/stores/user'
 import { PERMISSIONS, ROLES } from '@/utils/constants'
 import { useRequestAbort } from '@/composables/useRequestAbort'
-import type { Factory, FactoryProductCapability, FactoryUpdateRequest } from '@/types/factory'
+import type { Factory, FactoryProductCapability } from '@/types/factory'
 import type { Rsku } from '@/types/rsku'
 import type { DictItem } from '@/types/dict'
+import { parseJsonArray, stringifyJsonArray, JsonTags, FactoryImages } from '@/components/factory/presentation'
+import { useFactoryEdit } from '@/composables/useFactoryEdit'
 
 const route = useRoute()
 const router = useRouter()
@@ -75,9 +58,7 @@ const showCapableModal = ref(false)
 const submittingCapable = ref(false)
 const newCapableLevels = ref<string[]>([])
 
-const showEditModal = ref(false)
-const submittingEdit = ref(false)
-const editForm = ref<FactoryUpdateRequest>({})
+const { showEditModal, submittingEdit, editForm, openEditModal, handleUpdateFactory } = useFactoryEdit({ factory, errorMessage, successMessage, factoryCode, loadFactory })
 
 const equipmentOptions = ref<DictItem[]>([])
 const logisticsOptions = ref<DictItem[]>([])
@@ -222,20 +203,6 @@ async function loadDicts() {
   }
 }
 
-function parseJsonArray(value?: string): string[] {
-  if (!value) return []
-  try {
-    const parsed = JSON.parse(value)
-    return Array.isArray(parsed) ? parsed : []
-  } catch {
-    return []
-  }
-}
-
-function stringifyJsonArray(val: string[]): string {
-  return val.length > 0 ? JSON.stringify(val) : '[]'
-}
-
 const editEquipmentList = computed({
   get: () => parseJsonArray(editForm.value.equipmentList),
   set: (val: string[]) => { editForm.value.equipmentList = stringifyJsonArray(val) }
@@ -310,131 +277,8 @@ async function handleUpdateCapableLevels() {
   }
 }
 
-function openEditModal() {
-  if (!factory.value) return
-  editForm.value = {
-    factoryName: factory.value.factoryName,
-    homeCommercialTag: factory.value.homeCommercialTag,
-    region: factory.value.region,
-    address: factory.value.address,
-    contactPerson: factory.value.contactPerson,
-    contactPhone: factory.value.contactPhone,
-    notes: factory.value.notes,
-    certification: factory.value.certification,
-    engineeringCases: factory.value.engineeringCases,
-    factoryArea: factory.value.factoryArea,
-    employeeCount: factory.value.employeeCount,
-    monthlyCapacity: factory.value.monthlyCapacity,
-    foundedYear: factory.value.foundedYear,
-    equipmentList: factory.value.equipmentList,
-    frameWood: factory.value.frameWood,
-    spongeSupplier: factory.value.spongeSupplier,
-    leatherFabricSource: factory.value.leatherFabricSource,
-    hardwareSupplier: factory.value.hardwareSupplier,
-    qcItems: factory.value.qcItems,
-    qcStaffCount: factory.value.qcStaffCount,
-    shippingFrom: factory.value.shippingFrom,
-    logisticsMethods: factory.value.logisticsMethods,
-    defaultPackaging: factory.value.defaultPackaging,
-    auditorSignature: factory.value.auditorSignature,
-    factoryImages: factory.value.factoryImages
-  }
-  showEditModal.value = true
-}
-
-function buildUpdateRequest(): FactoryUpdateRequest {
-  const request: FactoryUpdateRequest = {}
-  const source = editForm.value
-  if (source.factoryName !== undefined) request.factoryName = source.factoryName
-  if (source.homeCommercialTag !== undefined) request.homeCommercialTag = source.homeCommercialTag
-  if (source.region !== undefined) request.region = source.region
-  if (source.address !== undefined) request.address = source.address
-  if (source.contactPerson !== undefined) request.contactPerson = source.contactPerson
-  if (source.contactPhone !== undefined) request.contactPhone = source.contactPhone
-  if (source.notes !== undefined) request.notes = source.notes
-  if (source.certification !== undefined) request.certification = source.certification
-  if (source.engineeringCases !== undefined) request.engineeringCases = source.engineeringCases
-  if (source.factoryArea !== undefined) request.factoryArea = source.factoryArea
-  if (source.employeeCount !== undefined) request.employeeCount = source.employeeCount
-  if (source.monthlyCapacity !== undefined) request.monthlyCapacity = source.monthlyCapacity
-  if (source.foundedYear !== undefined) request.foundedYear = source.foundedYear
-  if (source.equipmentList !== undefined) request.equipmentList = source.equipmentList
-  if (source.frameWood !== undefined) request.frameWood = source.frameWood
-  if (source.spongeSupplier !== undefined) request.spongeSupplier = source.spongeSupplier
-  if (source.leatherFabricSource !== undefined) request.leatherFabricSource = source.leatherFabricSource
-  if (source.hardwareSupplier !== undefined) request.hardwareSupplier = source.hardwareSupplier
-  if (source.qcItems !== undefined) request.qcItems = source.qcItems
-  if (source.qcStaffCount !== undefined) request.qcStaffCount = source.qcStaffCount
-  if (source.shippingFrom !== undefined) request.shippingFrom = source.shippingFrom
-  if (source.logisticsMethods !== undefined) request.logisticsMethods = source.logisticsMethods
-  if (source.defaultPackaging !== undefined) request.defaultPackaging = source.defaultPackaging
-  if (source.auditorSignature !== undefined) request.auditorSignature = source.auditorSignature
-  if (source.factoryImages !== undefined) request.factoryImages = source.factoryImages
-  return request
-}
-
-async function handleUpdateFactory() {
-  submittingEdit.value = true
-  errorMessage.value = ''
-  successMessage.value = ''
-
-  try {
-    await updateFactory(factoryCode.value, buildUpdateRequest())
-    successMessage.value = '工厂资料更新成功'
-    showEditModal.value = false
-    await loadFactory()
-  } catch (e) {
-    errorMessage.value = e instanceof Error ? e.message : '更新工厂资料失败'
-  } finally {
-    submittingEdit.value = false
-  }
-}
-
 function handleRskuClick(row: Rsku) {
   router.push(`/products/${row.rspuId}/rsku/${row.rskuId}`)
-}
-
-/**
- * 通用 JSON 标签列表（局部函数式组件）。
- * 空值时渲染占位符“-”，避免把字符串“-”当作组件标签名传给 `<component :is>`。
- */
-function JsonTags(props: { value?: string }) {
-  const items = parseJsonArray(props.value)
-  if (items.length === 0) {
-    return h('span', '-')
-  }
-  return h(
-    NSpace,
-    { size: 4 },
-    {
-      default: () => items.map(item =>
-        h(NTag, { size: 'small', type: 'info' }, { default: () => item })
-      )
-    }
-  )
-}
-
-/**
- * 工厂图片列表（局部函数式组件）。
- */
-function FactoryImages(props: { value?: string }) {
-  const items = parseJsonArray(props.value)
-  if (items.length === 0) {
-    return h('span', '-')
-  }
-  return h(
-    NSpace,
-    { size: 8 },
-    {
-      default: () => items.map((item) =>
-        h(HoverZoomImage, {
-          src: item,
-          width: 120,
-          height: 90
-        })
-      )
-    }
-  )
 }
 
 onMounted(() => {

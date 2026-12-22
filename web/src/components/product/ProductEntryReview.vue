@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import {
+  NCheckbox, NAlert, NButton, NImage, NInput, NModal, NSpace, NSpin, useDialog, useMessage
+} from 'naive-ui'
 import { computed, onMounted, ref } from 'vue'
-import { NAlert, NButton, NImage, NInput, NModal, NSpace, NSpin, useDialog, useMessage } from 'naive-ui'
 import { getProductDetail, updateProduct } from '@/api/product'
 import { listVariantsByRspu } from '@/api/variant'
 import { useRequestAbort } from '@/composables/useRequestAbort'

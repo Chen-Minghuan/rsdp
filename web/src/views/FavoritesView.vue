@@ -5,6 +5,7 @@
  * 左侧文件夹树（全部/未归档/自建文件夹 + 新建/改名/删除）；
  * 右侧产品卡片（移动文件夹/加入报价单/取消收藏）+ 导出 Excel（可选隐藏供应商）。
  */
+import { formatTime } from '@/utils/format'
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -251,10 +252,6 @@ function handleBatchAddToBasket() {
   }
 }
 
-function formatTime(value?: string): string {
-  if (!value) return '-'
-  return value.replace('T', ' ').slice(0, 16)
-}
 </script>
 
 <template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatTime, formatProjectAmount } from '@/utils/format'
 import { ref, computed, onMounted, reactive } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -240,16 +241,6 @@ async function handleCopyFromTemplate() {
   }
 }
 
-function formatTime(value?: string): string {
-  if (!value) return '-'
-  return value.replace('T', ' ').slice(0, 16)
-}
-
-function formatPrice(value?: number | null): string {
-  if (value == null) return '¥0'
-  return `¥${Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
-}
-
 onMounted(async () => {
   loadDetail()
   try {
@@ -285,9 +276,9 @@ onMounted(async () => {
           <div v-if="project.remark" class="info-remark">{{ project.remark }}</div>
           <n-space style="margin-top: 14px;" :size="24">
             <span class="stat-item">{{ project.schemeCount }} 个方案</span>
-            <span class="stat-price">销售价合计 {{ formatPrice(project.totalSalePrice) }}</span>
+            <span class="stat-price">销售价合计 {{ formatProjectAmount(project.totalSalePrice) }}</span>
             <span v-if="isPlatformStaff && project.totalPrice != null" class="stat-item">
-              成本合计（仅内部）{{ formatPrice(project.totalPrice) }}
+              成本合计（仅内部）{{ formatProjectAmount(project.totalPrice) }}
             </span>
           </n-space>
         </n-card>
@@ -312,10 +303,10 @@ onMounted(async () => {
               <div class="scheme-title" :title="scheme.schemeName">{{ scheme.schemeName }}</div>
               <div class="scheme-stats">
                 <span>{{ scheme.itemCount ?? 0 }} 项商品</span>
-                <span class="scheme-price">{{ formatPrice(scheme.totalSalePrice) }}</span>
+                <span class="scheme-price">{{ formatProjectAmount(scheme.totalSalePrice) }}</span>
               </div>
               <div v-if="isPlatformStaff && scheme.totalPrice != null" class="scheme-time">
-                成本合计（仅内部）{{ formatPrice(scheme.totalPrice) }}
+                成本合计（仅内部）{{ formatProjectAmount(scheme.totalPrice) }}
               </div>
               <div class="scheme-time">创建于 {{ formatTime(scheme.createdAt) }}</div>
             </n-card>

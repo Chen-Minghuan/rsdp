@@ -137,3 +137,15 @@ export function adjust(box: Rect, dx: number, dy: number, mode: string): Rect {
 export function frame(page: number, source: string, box: Rect): Frame {
   return { page, source, box, id: newId(), version: 0, label: '手动框选' }
 }
+
+export function draftTitle(d: Draft) {
+  return (
+    '#' +
+    d.item.key +
+    ' ' +
+    (d.item.model || '待核型号') +
+    ' · ' +
+    (d.item.form.productName || '未命名') +
+    (d.target ? ' ✓' : d.item.excluded ? '（取消）' : d.note ? '（失败）' : '')
+  )
+}

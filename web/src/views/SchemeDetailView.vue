@@ -1,48 +1,27 @@
 <script setup lang="ts">
-import { ref, onMounted, h, computed, watch } from 'vue'
-import { useRoute, useRouter, onBeforeRouteUpdate } from 'vue-router'
 import {
-  NCard,
-  NButton,
-  NSpace,
-  NSpin,
-  NAlert,
-  NDescriptions,
-  NDescriptionsItem,
-  NDataTable,
-  NEmpty,
-  NDivider,
-  NModal,
-  NForm,
-  NFormItem,
-  NInput,
-  NSelect,
-  NTag,
-  NRadioGroup,
-  NRadioButton,
-  NSwitch,
-  useDialog,
-  useMessage,
-  type DataTableColumns
+  NAlert, NButton, NCard, NDataTable, NDescriptions, NDescriptionsItem, NDivider, NEmpty, NForm,
+  NFormItem, NInput, NModal, NRadioButton, NRadioGroup, NSelect, NSpace, NSpin, NSwitch, NTag, type
+  DataTableColumns, useMessage
 } from 'naive-ui'
-import HoverZoomImage from '@/components/HoverZoomImage.vue'
-import { getSchemeDetail, generateQuoteFromScheme, setSchemeTemplate, copyFromTemplate, reorderSchemeItems, updateSchemeShare } from '@/api/scheme'
+import { formatQuotePrice } from '@/utils/format'
+import { ref, onMounted, h, computed } from 'vue'
+import { useRoute, useRouter, onBeforeRouteUpdate } from 'vue-router'
+import { getSchemeDetail, generateQuoteFromScheme } from '@/api/scheme'
 import { exportQuote } from '@/api/quote'
-import { createOrder } from '@/api/order'
-import { listProjects } from '@/api/project'
-import { listDicts } from '@/api/dict'
 import { useUserStore } from '@/stores/user'
 import { PERMISSIONS, ROLES } from '@/utils/constants'
 import { useRequestAbort } from '@/composables/useRequestAbort'
-import type { DictItem } from '@/types/dict'
 import type { Scheme, SchemeItem } from '@/types/scheme'
 import type { PriceChange, QuoteItem, QuoteResponse } from '@/types/quote'
+import { useSchemeZones } from '@/composables/useSchemeZones'
+import { useSchemeActions } from '@/composables/useSchemeActions'
+import HoverZoomImage from '@/components/HoverZoomImage.vue'
 
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 const signal = useRequestAbort()
-const dialog = useDialog()
 const message = useMessage()
 const schemeId = computed(() => route.params.schemeId as string)
 
@@ -60,380 +39,43 @@ const canExportQuote = computed(() => userStore.hasPermission(PERMISSIONS.QUOTE_
 const canCreateScheme = computed(() => userStore.hasPermission(PERMISSIONS.SCHEME_CREATE))
 const canCreateOrder = computed(() => userStore.hasPermission(PERMISSIONS.ORDER_CREATE))
 
-/** 转订单弹窗。 */
-const showOrderModal = ref(false)
-const orderCreating = ref(false)
-const orderForm = ref({
-  receiverName: '',
-  receiverPhone: '',
-  receiverArea: '',
-  receiverAddress: '',
-  remark: ''
-})
-
-function openOrderModal() {
-  orderForm.value = { receiverName: '', receiverPhone: '', receiverArea: '', receiverAddress: '', remark: '' }
-  showOrderModal.value = true
-}
-
-async function handleCreateOrder() {
-  orderCreating.value = true
-  errorMessage.value = ''
-  try {
-    const result = await createOrder({
-      schemeId: schemeId.value,
-      receiverName: orderForm.value.receiverName || undefined,
-      receiverPhone: orderForm.value.receiverPhone || undefined,
-      receiverArea: orderForm.value.receiverArea || undefined,
-      receiverAddress: orderForm.value.receiverAddress || undefined,
-      remark: orderForm.value.remark || undefined
-    })
-    showOrderModal.value = false
-    message.success(`订单 ${result.orderNo} 已生成`)
-    router.push(`/orders/${result.orderId}`)
-  } catch (e) {
-    message.error(e instanceof Error ? e.message : '生成订单失败')
-  } finally {
-    orderCreating.value = false
-  }
-}
-
-/** 设为模板弹窗。 */
-const showTemplateModal = ref(false)
-const templateTagsInput = ref<string[]>([])
-const templateSaving = ref(false)
-
-// ---------- 方案分享弹窗（仿项目分享弹窗：开关即时保存 + 有效期 + 链接复制） ----------
-const showShareModal = ref(false)
-const shareEnabled = ref(false)
-/** 有效期天数（0=永久） */
-const shareExpireDays = ref<number | null>(null)
-const shareSaving = ref(false)
-
-const shareExpireOptions = [
-  { label: '7 天', value: 7 },
-  { label: '30 天', value: 30 },
-  { label: '90 天', value: 90 },
-  { label: '365 天', value: 365 },
-  { label: '永久有效', value: 0 }
-]
-
-const shareLink = computed(() => `${window.location.origin}/s/schemes/${schemeId.value}`)
-
-function openShareModal() {
-  if (!scheme.value) return
-  shareEnabled.value = scheme.value.shareEnabled === true
-  shareExpireDays.value = null
-  showShareModal.value = true
-}
-
-async function handleSaveShare() {
-  shareSaving.value = true
-  try {
-    const updated = await updateSchemeShare(schemeId.value, {
-      shareEnabled: shareEnabled.value,
-      expireDays: shareEnabled.value && shareExpireDays.value ? shareExpireDays.value : null
-    })
-    if (scheme.value) {
-      scheme.value.shareEnabled = updated.shareEnabled
-      scheme.value.shareExpireAt = updated.shareExpireAt
-    }
-    message.success(shareEnabled.value ? '分享已开启' : '分享已关闭')
-  } catch (e) {
-    message.error(e instanceof Error ? e.message : '保存失败')
-  } finally {
-    shareSaving.value = false
-  }
-}
-
-async function copyShareLink() {
-  try {
-    await navigator.clipboard.writeText(shareLink.value)
-    message.success('分享链接已复制')
-  } catch {
-    message.warning('复制失败，请手动复制链接')
-  }
-}
-
-function formatShareExpire(value?: string | null): string {
-  if (!value) return '永久有效'
-  return `有效期至 ${value.replace('T', ' ').slice(0, 16)}`
-}
-
-/** 套用模板弹窗。 */
-const showApplyModal = ref(false)
-const projectOptions = ref<{ label: string; value: string }[]>([])
-const projectsLoading = ref(false)
-const applyProjectId = ref<string | null>(null)
-const applySchemeName = ref('')
-const applying = ref(false)
-
-async function openTemplateModal() {
-  templateTagsInput.value = [...(scheme.value?.templateTags ?? [])]
-  showTemplateModal.value = true
-}
-
-async function handleSetTemplate() {
-  templateSaving.value = true
-  errorMessage.value = ''
-  try {
-    await setSchemeTemplate(schemeId.value, true, templateTagsInput.value, { signal })
-    showTemplateModal.value = false
-    message.success('已设为模板')
-    loadDetail()
-  } catch (e) {
-    errorMessage.value = e instanceof Error ? e.message : '设置模板失败'
-  } finally {
-    templateSaving.value = false
-  }
-}
-
-async function handleUnsetTemplate() {
-  errorMessage.value = ''
-  try {
-    await setSchemeTemplate(schemeId.value, false, undefined, { signal })
-    message.success('已取消模板')
-    loadDetail()
-  } catch (e) {
-    errorMessage.value = e instanceof Error ? e.message : '取消模板失败'
-  }
-}
-
-async function openApplyModal() {
-  showApplyModal.value = true
-  applyProjectId.value = null
-  applySchemeName.value = ''
-  projectsLoading.value = true
-  try {
-    const result = await listProjects({ page: 1, size: 100 })
-    projectOptions.value = result.rows.map(p => ({ label: p.projectName, value: p.projectId }))
-  } catch (e) {
-    message.error(e instanceof Error ? e.message : '加载项目列表失败')
-  } finally {
-    projectsLoading.value = false
-  }
-}
-
-async function handleApplyTemplate() {
-  if (!applyProjectId.value) {
-    message.warning('请选择目标项目')
-    return
-  }
-  applying.value = true
-  errorMessage.value = ''
-  try {
-    const result = await copyFromTemplate(schemeId.value, {
-      projectId: applyProjectId.value,
-      schemeName: applySchemeName.value.trim() || undefined
-    }, { signal })
-    showApplyModal.value = false
-    if (result.priceChanges.length > 0 || result.skippedRskuIds.length > 0) {
-      const changeLines = result.priceChanges
-        .map(c => `· ${c.rspuName || c.rspuId}：¥${c.oldPrice} → ¥${c.newPrice}`)
-        .join('\n')
-      const skippedLine = result.skippedRskuIds.length > 0
-        ? `\n\n以下 ${result.skippedRskuIds.length} 个 SKU 已失效被跳过：\n${result.skippedRskuIds.join('、')}`
-        : ''
-      dialog.info({
-        title: '套用成功，价格有变动',
-        content: `以下商品价格已更新为最新价：\n${changeLines}${skippedLine}`,
-        positiveText: '查看新方案',
-        onPositiveClick: () => router.push(`/schemes/${result.scheme.schemeId}`)
-      })
-    } else {
-      message.success('方案创建成功')
-      router.push(`/schemes/${result.scheme.schemeId}`)
-    }
-  } catch (e) {
-    errorMessage.value = e instanceof Error ? e.message : '套用模板失败'
-  } finally {
-    applying.value = false
-  }
-}
-
 const loading = ref(false)
 const generating = ref(false)
 const exporting = ref(false)
 const errorMessage = ref('')
 const scheme = ref<Scheme | null>(null)
+const {
+  showOrderModal, orderCreating, orderForm, openOrderModal, handleCreateOrder, showTemplateModal,
+  templateTagsInput, templateSaving, showShareModal, shareEnabled, shareExpireDays, shareSaving,
+  shareExpireOptions, shareLink, openShareModal, handleSaveShare, copyShareLink, formatShareExpire,
+  showApplyModal, projectOptions, projectsLoading, applyProjectId, applySchemeName, applying,
+  openTemplateModal, handleSetTemplate, handleUnsetTemplate, openApplyModal, handleApplyTemplate
+} = useSchemeActions({
+  scheme, schemeId, errorMessage, signal, loadDetail
+})
+
 const quoteResult = ref<QuoteResponse | null>(null)
 
 // ---------- 空间分区视图 + 拖拽排序（阶段 9 / 方案 A 步骤 3：跨区拖拽=空间覆盖） ----------
 /** 视图模式：zones=空间分区 / table=表格 */
 const viewMode = ref<'zones' | 'table'>('zones')
-/** 画布有序明细（与 scheme.items 同步，拖拽时先本地重排再落库） */
-const orderedItems = ref<SchemeItem[]>([])
-const draggingId = ref<number | null>(null)
-const reordering = ref(false)
 
-/** 分区视图模型：code=空间字典码（「未分区」为 null），name=显示名。 */
-interface ZoneView {
-  code: string | null
-  name: string
-  items: SchemeItem[]
-}
-
-/** 前端暂存的空分区（无明细不落库；拖入卡片后随 reorder 生效，刷新后无人分区自然消失） */
-const extraZones = ref<{ code: string; name: string }[]>([])
-
-watch(scheme, (value) => {
-  orderedItems.value = value ? [...value.items] : []
-}, { immediate: true })
-
-/** 分区键（显示维度）：无空间标签归入「未分区」。 */
-function zoneKey(item: SchemeItem): string {
-  return item.spaceTagName || '未分区'
-}
-
-/** 空间分区（按画布顺序分组 + 前端空分区，保持组内顺序与全局顺序一致）。 */
-const zones = computed<ZoneView[]>(() => {
-  const map = new Map<string, SchemeItem[]>()
-  for (const item of orderedItems.value) {
-    const key = zoneKey(item)
-    if (!map.has(key)) map.set(key, [])
-    map.get(key)!.push(item)
-  }
-  const grouped = [...map.entries()].map(([name, items]) => ({
-    name,
-    code: items[0].spaceTag ?? null,
-    items
-  }))
-  // 合并未有明细的空分区
-  const existingCodes = new Set(grouped.map(z => z.code))
-  const empties: ZoneView[] = extraZones.value
-    .filter(z => !existingCodes.has(z.code))
-    .map(z => ({ code: z.code, name: z.name, items: [] }))
-  return [...grouped, ...empties]
-})
-
-function markOverridden(item: SchemeItem, code: string | null) {
-  // 乐观更新覆盖标记（持久值以服务端 spaceTagOverridden 为准）
-  item.spaceTagOverridden = code != null
-}
-
-function onDragStart(itemId: number) {
-  draggingId.value = itemId
-}
-
-function onDragEnd() {
-  draggingId.value = null
-}
-
-/** 拖拽落点为分区卡片：同区=重排；跨区=移动并设置空间覆盖为目标分区码。 */
-function onDropOnItem(target: SchemeItem) {
-  const draggedId = draggingId.value
-  draggingId.value = null
-  if (draggedId == null || draggedId === target.schemeItemId) return
-  const list = [...orderedItems.value]
-  const from = list.findIndex(i => i.schemeItemId === draggedId)
-  const to = list.findIndex(i => i.schemeItemId === target.schemeItemId)
-  if (from < 0 || to < 0) return
-  const fromZone = zoneKey(list[from])
-  const toZone = zoneKey(list[to])
-  const [moved] = list.splice(from, 1)
-  list.splice(to, 0, moved)
-  let spaceTags: Record<number, string | null> | undefined
-  if (fromZone !== toZone) {
-    // 跨区移动：目标分区码作为覆盖码（目标「未分区」则提交 null 清除覆盖）
-    const targetCode = target.spaceTag ?? null
-    moved.spaceTag = targetCode
-    moved.spaceTagName = targetCode ? (target.spaceTagName ?? targetCode) : null
-    spaceTags = { [moved.schemeItemId]: targetCode }
-    markOverridden(moved, targetCode)
-  }
-  orderedItems.value = list
-  saveOrder(spaceTags)
-}
-
-/** 拖拽落点为空分区/分区空白区：移动到该分区末尾并设置空间覆盖（空分区同样生效）。 */
-function onDropOnZone(zone: ZoneView) {
-  const draggedId = draggingId.value
-  draggingId.value = null
-  if (draggedId == null) return
-  const list = [...orderedItems.value]
-  const from = list.findIndex(i => i.schemeItemId === draggedId)
-  if (from < 0) return
-  // 同分区空白处放下：保持原状不提交
-  if (zoneKey(list[from]) === zone.name) return
-  const [moved] = list.splice(from, 1)
-  moved.spaceTag = zone.code
-  moved.spaceTagName = zone.code ? zone.name : null
-  // 插入目标分区末尾；空分区追加到全局末尾
-  let insertAt = list.length
-  if (zone.items.length > 0) {
-    const lastId = zone.items[zone.items.length - 1].schemeItemId
-    const idx = list.findIndex(i => i.schemeItemId === lastId)
-    if (idx >= 0) insertAt = idx + 1
-  }
-  list.splice(insertAt, 0, moved)
-  orderedItems.value = list
-  markOverridden(moved, zone.code)
-  saveOrder({ [moved.schemeItemId]: zone.code })
-}
-
-async function saveOrder(spaceTags?: Record<number, string | null>) {
-  reordering.value = true
-  try {
-    scheme.value = await reorderSchemeItems(
-      schemeId.value,
-      orderedItems.value.map(i => i.schemeItemId),
-      spaceTags
-    )
-    message.success('排序已保存')
-  } catch (e) {
-    message.error(e instanceof Error ? e.message : '保存排序失败')
-    // 落库失败：重新加载详情回滚本地乐观状态
-    loadDetail()
-  } finally {
-    reordering.value = false
-  }
-}
-
-// ---------- 「+ 添加空间」（前端空分区） ----------
-const showAddZoneModal = ref(false)
-const sceneDicts = ref<DictItem[]>([])
-let sceneDictsLoaded = false
-const addZoneCode = ref<string | null>(null)
-
-/** 已存在的分区码（有明细的分区 + 前端空分区），弹窗中置灰禁选。 */
-const existingZoneCodes = computed(() => {
-  const codes = new Set<string>()
-  for (const zone of zones.value) {
-    if (zone.code) codes.add(zone.code)
-  }
-  return codes
-})
-
-const addZoneOptions = computed(() =>
-  sceneDicts.value.map(d => ({
-    label: `${d.dictName}（${d.dictCode}）`,
-    value: d.dictCode,
-    disabled: existingZoneCodes.value.has(d.dictCode)
-  }))
-)
-
-async function openAddZoneModal() {
-  addZoneCode.value = null
-  showAddZoneModal.value = true
-  if (sceneDictsLoaded) return
-  try {
-    sceneDicts.value = await listDicts('scene', { signal })
-    sceneDictsLoaded = true
-  } catch (e) {
-    message.error(e instanceof Error ? e.message : '加载场景字典失败')
-  }
-}
-
-function handleAddZone() {
-  const dict = sceneDicts.value.find(d => d.dictCode === addZoneCode.value)
-  if (!dict) {
-    message.warning('请选择要添加的空间')
-    return
-  }
-  extraZones.value.push({ code: dict.dictCode, name: dict.dictName })
-  showAddZoneModal.value = false
-  message.success(`已添加空间「${dict.dictName}」，拖拽产品卡片进入后生效`)
-}
+const {
+  orderedItems,
+  draggingId,
+  reordering,
+  extraZones,
+  zones,
+  onDragStart,
+  onDragEnd,
+  onDropOnItem,
+  onDropOnZone,
+  showAddZoneModal,
+  addZoneCode,
+  addZoneOptions,
+  openAddZoneModal,
+  handleAddZone
+} = useSchemeZones({ scheme, schemeId, message, loadDetail, signal })
 
 const duplicateRspuIds = computed(() => {
   if (!scheme.value) return []
@@ -448,11 +90,6 @@ const duplicateRspuIds = computed(() => {
   }
   return Array.from(duplicates)
 })
-
-function formatPrice(value: number | undefined): string {
-  if (value == null || Number.isNaN(value)) return '-'
-  return `¥${value.toFixed(2)}`
-}
 
 const itemColumns = computed<DataTableColumns<SchemeItem>>(() => {
   const columns: DataTableColumns<SchemeItem> = [
@@ -490,7 +127,7 @@ const itemColumns = computed<DataTableColumns<SchemeItem>>(() => {
       key: 'salePrice',
       width: 110,
       render(row: SchemeItem) {
-        return formatPrice(row.salePrice ?? undefined)
+        return formatQuotePrice(row.salePrice ?? undefined)
       }
     },
     { title: '数量', key: 'quantity', width: 80 },
@@ -499,7 +136,7 @@ const itemColumns = computed<DataTableColumns<SchemeItem>>(() => {
       key: 'saleSubtotal',
       width: 120,
       render(row: SchemeItem) {
-        return row.salePrice != null ? formatPrice(row.salePrice * (row.quantity || 1)) : '-'
+        return row.salePrice != null ? formatQuotePrice(row.salePrice * (row.quantity || 1)) : '-'
       }
     }
   ]
@@ -510,14 +147,14 @@ const itemColumns = computed<DataTableColumns<SchemeItem>>(() => {
       key: 'factoryPrice',
       width: 120,
       render(row: SchemeItem) {
-        return formatPrice(row.factoryPrice)
+        return formatQuotePrice(row.factoryPrice)
       }
     }, {
       title: '小计(成本)',
       key: 'subtotal',
       width: 120,
       render(row: SchemeItem) {
-        return formatPrice(row.subtotal)
+        return formatQuotePrice(row.subtotal)
       }
     })
   }
@@ -546,7 +183,7 @@ const quoteColumns = computed<DataTableColumns<QuoteItem>>(() => {
       key: 'salePrice',
       width: 120,
       render(row: QuoteItem) {
-        return formatPrice(row.salePrice)
+        return formatQuotePrice(row.salePrice)
       }
     },
     { title: '数量', key: 'quantity', width: 80 },
@@ -555,7 +192,7 @@ const quoteColumns = computed<DataTableColumns<QuoteItem>>(() => {
       key: 'saleSubtotal',
       width: 120,
       render(row: QuoteItem) {
-        return row.salePrice != null ? formatPrice(row.salePrice * (row.quantity || 1)) : '-'
+        return row.salePrice != null ? formatQuotePrice(row.salePrice * (row.quantity || 1)) : '-'
       }
     }
   ]
@@ -565,14 +202,14 @@ const quoteColumns = computed<DataTableColumns<QuoteItem>>(() => {
       key: 'factoryPrice',
       width: 120,
       render(row: QuoteItem) {
-        return formatPrice(row.factoryPrice)
+        return formatQuotePrice(row.factoryPrice)
       }
     }, {
       title: '小计(成本)',
       key: 'subtotal',
       width: 120,
       render(row: QuoteItem) {
-        return formatPrice(row.subtotal)
+        return formatQuotePrice(row.subtotal)
       }
     })
   }
@@ -605,7 +242,7 @@ const priceChangeColumns: DataTableColumns<PriceChange> = [
     key: 'oldPrice',
     width: 140,
     render(row: PriceChange) {
-      return formatPrice(row.oldPrice)
+      return formatQuotePrice(row.oldPrice)
     }
   },
   {
@@ -613,7 +250,7 @@ const priceChangeColumns: DataTableColumns<PriceChange> = [
     key: 'newPrice',
     width: 140,
     render(row: PriceChange) {
-      return formatPrice(row.newPrice)
+      return formatQuotePrice(row.newPrice)
     }
   },
   {
@@ -1094,105 +731,4 @@ onBeforeRouteUpdate((to) => {
   </n-space>
 </template>
 
-<style scoped>
-.zone {
-  margin-bottom: 16px;
-}
-
-.zone-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--rsdp-text);
-  padding-left: 8px;
-  border-left: 3px solid var(--rsdp-primary);
-  margin-bottom: 10px;
-}
-
-.zone-items {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.zone-items-empty {
-  min-height: 64px;
-  align-items: center;
-  border: 1px dashed var(--rsdp-border);
-  border-radius: 10px;
-  padding: 8px;
-}
-
-.zone-empty {
-  width: 100%;
-  text-align: center;
-  font-size: 12px;
-  color: var(--rsdp-text-secondary);
-}
-
-.zone-item {
-  display: flex;
-  gap: 10px;
-  width: 260px;
-  padding: 8px;
-  border: 1px solid var(--rsdp-border);
-  border-radius: 10px;
-  background: var(--rsdp-card-bg);
-  transition: box-shadow 0.15s, border-color 0.15s;
-}
-
-.zone-item.draggable {
-  cursor: grab;
-}
-
-.zone-item.dragging {
-  opacity: 0.5;
-  border-color: var(--rsdp-primary);
-  box-shadow: var(--rsdp-shadow-card);
-}
-
-.zone-item-body {
-  flex: 1;
-  min-width: 0;
-}
-
-.zone-item-name {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--rsdp-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.zone-item-meta {
-  margin-top: 2px;
-  font-size: 12px;
-  color: var(--rsdp-text-secondary);
-}
-
-.zone-item-price {
-  margin-top: 2px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--rsdp-primary);
-}
-
-.zone-hint {
-  margin-top: 4px;
-  font-size: 12px;
-  color: var(--rsdp-text-secondary);
-}
-
-.quote-space-group {
-  margin-bottom: 16px;
-}
-
-.quote-space-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--rsdp-text);
-  padding-left: 8px;
-  border-left: 3px solid var(--rsdp-primary);
-  margin-bottom: 8px;
-}
-</style>
+<style scoped src="../styles/views/SchemeDetailView.css"></style>

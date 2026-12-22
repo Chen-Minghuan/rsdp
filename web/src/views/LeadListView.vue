@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatTime } from '@/utils/format'
 import { computed, h, onMounted, ref } from 'vue'
 import {
   NAlert,
@@ -87,11 +88,6 @@ async function reload() {
 function handlePageChange(value: number) {
   page.value = value
   loadLeads()
-}
-
-function formatTime(value?: string): string {
-  if (!value) return '-'
-  return value.replace('T', ' ').slice(0, 16)
 }
 
 // ---------- 分配跟进人 ----------

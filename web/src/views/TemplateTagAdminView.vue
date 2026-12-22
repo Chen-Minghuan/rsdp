@@ -4,6 +4,7 @@
  *
  * 标签 CRUD：新增/编辑（名称+排序）/启停开关/删除（被模板使用时后端拒绝并提示数量）。
  */
+import { formatTime } from '@/utils/format'
 import { ref, onMounted, h } from 'vue'
 import {
   NCard, NButton, NSpace, NDataTable, NSwitch, NModal, NForm, NFormItem,
@@ -96,11 +97,6 @@ async function handleDelete(tag: TemplateTag) {
   } catch (e) {
     message.error(e instanceof Error ? e.message : '删除失败')
   }
-}
-
-function formatTime(value?: string): string {
-  if (!value) return '-'
-  return value.replace('T', ' ').slice(0, 16)
 }
 
 const columns: DataTableColumns<TemplateTag> = [

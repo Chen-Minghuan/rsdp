@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import {
+  NAlert, NButton, NDatePicker, NEmpty, NInput, NPagination, NSelect, NSkeleton, NSpace, NTabPane,
+  NTable, NTabs, NText, useMessage
+} from 'naive-ui'
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useMessage } from 'naive-ui'
 import PageContainer from '@/components/PageContainer.vue'
 import ProductAiReview from '@/components/product/ProductAiReview.vue'
 import { aiReport } from '@/api/productAi'

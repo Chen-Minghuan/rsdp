@@ -1,17 +1,19 @@
 <script setup lang="ts">
+import {
+  NButton, NInputNumber, NModal, NPopover, useMessage
+} from 'naive-ui'
+import { parseDimensionTextMm } from '@/utils/floorPlanDimensions'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { NButton, NInputNumber, NModal, NPopover, useMessage } from 'naive-ui'
 import { useFloorPlanCanvas } from '@/composables/useFloorPlanCanvas'
 import { meanMmPerPx } from '@/types/floorPlan'
 import type { CalibSegment, EditableRoom, FloorPlanDrawingBounds, RoomBBox } from '@/types/floorPlan'
 import type { EditableFurniture, SceneTargetCandidate } from '@/types/floorPlanScene'
+import { furnitureKey, normalizedPointToMm } from '@/utils/floorPlanScene'
 import {
-  furnitureAnchorMm,
-  furnitureKey,
-  isFurnitureOutOfScene,
-  mmPointToNormalized,
-  normalizedPointToMm
-} from '@/utils/floorPlanScene'
+  MIN_BOX_SIZE, type ResizeHandle, RESIZE_HANDLES, polygonAreaText, clamp, bboxStyle, applyResize,
+  SNAP_SCREEN_PX, type SnapContext, snapValue, snapMoveBox, snapResizeBox
+} from '@/components/floorplan/roomGeometry'
+import { useDrawingOverlays } from '@/composables/useDrawingOverlays'
 
 /**
  * 户型图可视化编辑器（步骤 2 左侧图纸区）：
@@ -85,9 +87,6 @@ const emit = defineEmits<{
 }>()
 
 const message = useMessage()
-
-/** 框最小边长（归一化），小于视为误触。 */
-const MIN_BOX_SIZE = 0.01
 /** 未标定拖框的引导提示只弹一次（避免拖动反复打扰）。 */
 let uncalibHintShown = false
 /** 标定线最小长度（归一化），小于视为误触。 */
@@ -122,10 +121,6 @@ interface CalibInput {
 const calibInput = ref<CalibInput | null>(null)
 const calibRealMm = ref<number | null>(null)
 
-// ---------- 拖拽状态机 ----------
-type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
-const RESIZE_HANDLES: ResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
-
 /**
  * 同一时刻只允许一个拖拽动作。pan 记录屏幕像素起点，其余记录归一化起点。
  * 非响应式（渲染只依赖其产物：bbox / draftBox / calibLine / pan）。
@@ -156,117 +151,15 @@ const isPolygonMode = computed(() =>
 )
 
 /** 带多边形的房间（叠加渲染与代号标签数据源）。 */
-const polygonRooms = computed(() =>
-  props.rooms.filter(r => r.polygon && (r.polygon as unknown[]).length > 0)
-)
-
-/** 解析 polygon 为点数组（三兼容：嵌套点对 [[x,y],...]（后端实际格式）/ 点对象 [{x,y}] / 平铺数组 [x1,y1,...]）。 */
-function parsePolygonPoints(polygon: EditableRoom['polygon']): Array<{ x: number; y: number }> {
-  if (!polygon || polygon.length === 0) return []
-  const first = polygon[0]
-  // 嵌套点对：[[x1,y1],[x2,y2],...]
-  if (Array.isArray(first)) {
-    return (polygon as Array<[number, number]>)
-      .filter(p => Array.isArray(p) && typeof p[0] === 'number' && typeof p[1] === 'number')
-      .map(p => ({ x: p[0], y: p[1] }))
-  }
-  // 平铺数组：[x1,y1,x2,y2,...]
-  if (typeof first === 'number') {
-    const nums = polygon as number[]
-    const pts: Array<{ x: number; y: number }> = []
-    for (let i = 0; i + 1 < nums.length; i += 2) {
-      pts.push({ x: nums[i], y: nums[i + 1] })
-    }
-    return pts
-  }
-  // 点对象数组：[{x,y},...]
-  return (polygon as Array<{ x: number; y: number }>).filter(p => typeof p?.x === 'number' && typeof p?.y === 'number')
-}
-
-/** 毫米坐标 → 归一化（drawingBounds 为基准）。CAD 坐标系 y 轴向上、图片像素 y 轴向下，必须翻转 y。 */
-function normalizePolygonPoint(p: { x: number; y: number }): { x: number; y: number } {
-  return mmPointToNormalized(p, props.drawingBounds as FloorPlanDrawingBounds)
-}
-
-/** SVG points 属性（viewBox 0 0 100 100 百分比坐标）。 */
-function polygonPointsAttr(room: EditableRoom): string {
-  return parsePolygonPoints(room.polygon)
-    .map(p => {
-      const n = normalizePolygonPoint(p)
-      return `${n.x * 100},${n.y * 100}`
-    })
-    .join(' ')
-}
-
-/** 多边形质心（归一化），代号/面积标签锚点。 */
-function polygonCentroid(room: EditableRoom): { x: number; y: number } {
-  if (room.labelPoint) return normalizePolygonPoint(room.labelPoint)
-  const pts = parsePolygonPoints(room.polygon)
-  if (pts.length === 0) return { x: 0.5, y: 0.5 }
-  let sx = 0
-  let sy = 0
-  pts.forEach(p => {
-    const n = normalizePolygonPoint(p)
-    sx += n.x
-    sy += n.y
-  })
-  return { x: sx / pts.length, y: sy / pts.length }
-}
-
-/** 标签面积文本：优先后端精确面积 areaM2，缺省按宽×深估算。 */
-function polygonAreaText(room: EditableRoom): string {
-  const a = room.areaM2 ?? (room.widthMm && room.depthMm ? (room.widthMm * room.depthMm) / 1_000_000 : null)
-  return a ? `${a.toFixed(2)}㎡` : ''
-}
-
-// ---------- 家具叠加层（CAD Scene 通道；与多边形共用 drawingBounds 换算与 y 翻转） ----------
-
-/** 可绘制家具（有占地轮廓或锚点且未超界）；list-only 项（无几何）与超界误检项不上画布。 */
-const drawableFurniture = computed(() =>
-  (props.furniture ?? []).filter(f =>
-    ((f.footprintPolygon && f.footprintPolygon.length >= 3) || f.position) &&
-    !isFurnitureOutOfScene(f, props.drawingBounds)
-  )
-)
-
-/** 家具占地轮廓 SVG points 属性（嵌套点对，毫米 → 归一化百分比）。 */
-function furniturePointsAttr(item: EditableFurniture): string {
-  return (item.footprintPolygon ?? [])
-    .filter(p => Array.isArray(p) && typeof p[0] === 'number' && typeof p[1] === 'number')
-    .map(p => {
-      const n = normalizePolygonPoint({ x: p[0], y: p[1] })
-      return `${n.x * 100},${n.y * 100}`
-    })
-    .join(' ')
-}
-
-/** 家具锚点（轮廓质心 ?? position）的归一化定位（标签/无轮廓标记用）。 */
-function furnitureAnchorStyle(item: EditableFurniture) {
-  const anchor = furnitureAnchorMm(item)
-  if (!anchor) return {}
-  const n = normalizePolygonPoint(anchor)
-  return { left: `${n.x * 100}%`, top: `${n.y * 100}%` }
-}
+const {
+  polygonRooms, polygonPointsAttr, polygonCentroid, drawableFurniture, furniturePointsAttr,
+  furnitureAnchorStyle, candidateBoundsStyle
+} = useDrawingOverlays(props)
 
 /** 家具点选：阻断视口平移，切换选中联动列表。 */
 function handleFurnitureMouseDown(e: MouseEvent, item: EditableFurniture) {
   e.stopPropagation()
   emit('update:selectedFurnitureKey', furnitureKey(item))
-}
-
-// ---------- 目标场景候选叠加框 ----------
-
-/** 候选范围框（毫米 bounds → 归一化百分比矩形；y 翻转）。 */
-function candidateBoundsStyle(candidate: SceneTargetCandidate) {
-  const b = props.drawingBounds as FloorPlanDrawingBounds
-  const spanX = b.maxX - b.minX || 1
-  const spanY = b.maxY - b.minY || 1
-  return {
-    left: `${((candidate.bounds.minX - b.minX) / spanX) * 100}%`,
-    top: `${(1 - (candidate.bounds.maxY - b.minY) / spanY) * 100}%`,
-    width: `${((candidate.bounds.maxX - candidate.bounds.minX) / spanX) * 100}%`,
-    height: `${((candidate.bounds.maxY - candidate.bounds.minY) / spanY) * 100}%`
-  }
 }
 
 /** 候选框点击：阻断平移，交宿主打开候选选择窗。 */
@@ -370,21 +263,6 @@ interface CalibCheckRow {
 
 const calibCheckVisible = ref(false)
 
-/**
- * 轻量解析图上尺寸标注原文（如 "4200×3800" / "4.2m*3.8m"）：两数 × 分隔，前两段数字，
- * 小于 100 视为米制换算 mm（沿用后端 Dimensions 简化语义）；解析失败返回 null（该行跳过对照）。
- */
-function parseDimensionTextMm(text: string | null): { w: number; d: number } | null {
-  if (!text) return null
-  const m = text.match(/(\d+(?:\.\d+)?)\s*(?:m(?![a-z])|mm|毫米)?\s*[×xX*]\s*(\d+(?:\.\d+)?)/)
-  if (!m) return null
-  let w = parseFloat(m[1])
-  let d = parseFloat(m[2])
-  if (w < 100) w *= 1000
-  if (d < 100) d *= 1000
-  return w > 0 && d > 0 ? { w, d } : null
-}
-
 /** 对照数据：逐房间（有 bbox 且标注可解析）按当前比例推算宽深并与标注比对；随比例/框编辑实时更新。 */
 const calibCheckRows = computed<CalibCheckRow[]>(() => {
   if (props.mmPerPx === null || !naturalWidth.value || !naturalHeight.value) return []
@@ -408,19 +286,6 @@ const calibCheckRows = computed<CalibCheckRow[]>(() => {
   })
   return rows
 })
-
-function clamp(v: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, v))
-}
-
-function bboxStyle(bbox: RoomBBox | null) {
-  return {
-    left: `${(bbox?.x ?? 0) * 100}%`,
-    top: `${(bbox?.y ?? 0) * 100}%`,
-    width: `${(bbox?.w ?? 0) * 100}%`,
-    height: `${(bbox?.h ?? 0) * 100}%`
-  }
-}
 
 /** 鼠标位置换算为相对户型图的归一化坐标（钳制 [0,1]；rect 已含缩放平移，天然精确）。 */
 function normalizedPoint(e: MouseEvent): { x: number; y: number } | null {
@@ -520,37 +385,6 @@ function handleResizeMouseDown(e: MouseEvent, row: EditableRoom, handle: ResizeH
   startDrag({ kind: 'resize', room: row, handle, startX: p.x, startY: p.y, orig: { ...row.bbox } })
 }
 
-/** resize 方向数学：e/s 扩右下、w/n 移动左上并补偿宽高，均钳制最小边长与图内范围。 */
-function applyResize(orig: RoomBBox, handle: ResizeHandle, dx: number, dy: number): RoomBBox {
-  let { x, y, w, h } = orig
-  if (handle.includes('e')) w = clamp(orig.w + dx, MIN_BOX_SIZE, 1 - x)
-  if (handle.includes('s')) h = clamp(orig.h + dy, MIN_BOX_SIZE, 1 - y)
-  if (handle.includes('w')) {
-    const newX = clamp(orig.x + dx, 0, orig.x + orig.w - MIN_BOX_SIZE)
-    w = orig.w + (orig.x - newX)
-    x = newX
-  }
-  if (handle.includes('n')) {
-    const newY = clamp(orig.y + dy, 0, orig.y + orig.h - MIN_BOX_SIZE)
-    h = orig.h + (orig.y - newY)
-    y = newY
-  }
-  return { x, y, w, h }
-}
-
-// ---------- 边缘吸附（move / resize / draw 共用） ----------
-
-/** 吸附阈值（屏幕像素）：换算归一化时除以 img 可视宽高（rect 含 zoom，放大后手感一致）。 */
-const SNAP_SCREEN_PX = 8
-
-/** 吸附上下文：目标边集合（其他框四边 + 图片四边 + 标定线）与归一化阈值。 */
-interface SnapContext {
-  xt: number[]
-  yt: number[]
-  thrX: number
-  thrY: number
-}
-
 /** 收集吸附目标与阈值（excludeLocalId 为被拖框自身，不参与）；img 未就绪返回 null。 */
 function makeSnapContext(excludeLocalId: string | null): SnapContext | null {
   const rect = imgRef.value?.getBoundingClientRect()
@@ -567,91 +401,6 @@ function makeSnapContext(excludeLocalId: string | null): SnapContext | null {
     yt.push(calibLine.value.y1, calibLine.value.y2)
   }
   return { xt, yt, thrX: SNAP_SCREEN_PX / rect.width, thrY: SNAP_SCREEN_PX / rect.height }
-}
-
-/** 单值吸附：取最近且未超阈值的目标；命中返回吸附值与参考线位置。 */
-function snapValue(v: number, targets: number[], thr: number): { value: number; guide: number | null } {
-  let best: number | null = null
-  let bestDist = thr
-  for (const t of targets) {
-    const d = Math.abs(v - t)
-    if (d <= bestDist) {
-      bestDist = d
-      best = t
-    }
-  }
-  return best === null ? { value: v, guide: null } : { value: best, guide: best }
-}
-
-/** move 吸附：左右边分别对 x 目标、上下边对 y 目标，取距离更近的一侧；吸附后重新钳制图内。 */
-function snapMoveBox(
-  x: number, y: number, w: number, h: number, ctx: SnapContext
-): { x: number; y: number; gv: number[]; gh: number[] } {
-  const gv: number[] = []
-  const gh: number[] = []
-  const left = snapValue(x, ctx.xt, ctx.thrX)
-  const right = snapValue(x + w, ctx.xt, ctx.thrX)
-  if (left.guide !== null && (right.guide === null || Math.abs(x - left.guide) <= Math.abs(x + w - right.guide))) {
-    x = left.guide
-    gv.push(left.guide)
-  } else if (right.guide !== null) {
-    x = right.guide - w
-    gv.push(right.guide)
-  }
-  const top = snapValue(y, ctx.yt, ctx.thrY)
-  const bottom = snapValue(y + h, ctx.yt, ctx.thrY)
-  if (top.guide !== null && (bottom.guide === null || Math.abs(y - top.guide) <= Math.abs(y + h - bottom.guide))) {
-    y = top.guide
-    gh.push(top.guide)
-  } else if (bottom.guide !== null) {
-    y = bottom.guide - h
-    gh.push(bottom.guide)
-  }
-  return { x: clamp(x, 0, 1 - w), y: clamp(y, 0, 1 - h), gv, gh }
-}
-
-/** resize 吸附：仅被拖的边对目标吸附（w/n 边吸附时以固定对边补偿宽高）。 */
-function snapResizeBox(
-  box: RoomBBox, handle: ResizeHandle, orig: RoomBBox, ctx: SnapContext
-): { box: RoomBBox; gv: number[]; gh: number[] } {
-  let { x, y, w, h } = box
-  const gv: number[] = []
-  const gh: number[] = []
-  if (handle.includes('e')) {
-    const s = snapValue(x + w, ctx.xt, ctx.thrX)
-    if (s.guide !== null) {
-      w = clamp(s.guide - x, MIN_BOX_SIZE, 1 - x)
-      gv.push(s.guide)
-    }
-  }
-  if (handle.includes('w')) {
-    const s = snapValue(x, ctx.xt, ctx.thrX)
-    if (s.guide !== null) {
-      const right = orig.x + orig.w
-      const nx = clamp(s.guide, 0, right - MIN_BOX_SIZE)
-      w = right - nx
-      x = nx
-      gv.push(s.guide)
-    }
-  }
-  if (handle.includes('s')) {
-    const s = snapValue(y + h, ctx.yt, ctx.thrY)
-    if (s.guide !== null) {
-      h = clamp(s.guide - y, MIN_BOX_SIZE, 1 - y)
-      gh.push(s.guide)
-    }
-  }
-  if (handle.includes('n')) {
-    const s = snapValue(y, ctx.yt, ctx.thrY)
-    if (s.guide !== null) {
-      const bottom = orig.y + orig.h
-      const ny = clamp(s.guide, 0, bottom - MIN_BOX_SIZE)
-      h = bottom - ny
-      y = ny
-      gh.push(s.guide)
-    }
-  }
-  return { box: { x, y, w, h }, gv, gh }
 }
 
 function handleDragMove(e: MouseEvent) {
@@ -1210,421 +959,4 @@ onUnmounted(() => {
   </div>
 </template>
 
-<style scoped>
-/* 编辑器根：flex 列布局（工具栏 + 画布），宿主的 min-height 由画布 flex:1 继承 */
-.fp-editor {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--rsdp-border);
-  border-radius: var(--rsdp-radius);
-  overflow: hidden;
-  background: var(--rsdp-card-bg);
-}
-
-/* 顶部工具栏（文档流，下边框分隔；控件多时可换行） */
-.fp-toolbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--rsdp-border);
-}
-
-/* 画布视口：overflow 裁剪缩放平移溢出的图纸 */
-.fp-canvas {
-  position: relative;
-  flex: 1;
-  overflow: hidden;
-}
-
-.fp-image-error {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 24px;
-  color: var(--rsdp-text-secondary);
-  text-align: center;
-}
-
-.fp-image-error strong {
-  color: var(--rsdp-text);
-  font-weight: 500;
-}
-
-/* 变换层在正常文档流中撑起画布高度（transform 不影响布局），缩放平移仅视觉变换；
-   position:relative 使叠加层 inset:0 以图片布局盒为基准（bbox 百分比定位随 transform 联动） */
-.fp-viewport {
-  position: relative;
-  width: 100%;
-}
-
-.fp-image {
-  display: block;
-  width: 100%;
-  height: auto;
-  user-select: none;
-}
-
-.fp-overlay {
-  position: absolute;
-  inset: 0;
-  cursor: grab;
-}
-
-.fp-overlay:active {
-  cursor: grabbing;
-}
-
-/* 手绘 / 画标定线态：十字光标，既有框暂不可点，避免与拖拽冲突 */
-.fp-overlay.drawing,
-.fp-overlay.calibrating {
-  cursor: crosshair;
-}
-
-.fp-overlay.drawing .fp-bbox,
-.fp-overlay.calibrating .fp-bbox {
-  pointer-events: none;
-}
-
-.fp-bbox {
-  position: absolute;
-  border: 1.5px solid var(--rsdp-warning);
-  cursor: move;
-}
-
-.fp-bbox.active {
-  border-color: var(--rsdp-primary);
-  border-width: 2px;
-  background: rgba(0, 0, 0, 0.08);
-}
-
-.fp-bbox-no {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  padding: 0 5px;
-  font-size: 11px;
-  line-height: 1.6;
-  background: var(--rsdp-warning-bg);
-  color: var(--rsdp-warning);
-  border-radius: 3px;
-  pointer-events: none;
-}
-
-.fp-bbox.active .fp-bbox-no {
-  background: var(--rsdp-primary);
-  color: var(--rsdp-card-bg);
-}
-
-/* 缩放手柄（4 角 4 边，仅选中框显示；反向缩放保持恒定视觉尺寸） */
-.fp-handle {
-  position: absolute;
-  width: 10px;
-  height: 10px;
-  background: var(--rsdp-card-bg);
-  border: 1.5px solid var(--rsdp-primary);
-  border-radius: 50%;
-  z-index: 2;
-}
-
-.fp-handle-nw { left: 0; top: 0; cursor: nwse-resize; }
-.fp-handle-n { left: 50%; top: 0; cursor: ns-resize; }
-.fp-handle-ne { left: 100%; top: 0; cursor: nesw-resize; }
-.fp-handle-e { left: 100%; top: 50%; cursor: ew-resize; }
-.fp-handle-se { left: 100%; top: 100%; cursor: nwse-resize; }
-.fp-handle-s { left: 50%; top: 100%; cursor: ns-resize; }
-.fp-handle-sw { left: 0; top: 100%; cursor: nesw-resize; }
-.fp-handle-w { left: 0; top: 50%; cursor: ew-resize; }
-
-/* 手绘拖拽中的虚线草稿框 */
-.fp-draft {
-  position: absolute;
-  border: 1.5px dashed var(--rsdp-primary);
-  background: rgba(0, 0, 0, 0.06);
-  pointer-events: none;
-}
-
-/* 边缘吸附参考线（贯穿图纸的细虚线） */
-.fp-snap-guide-v {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 0;
-  border-left: 1px dashed var(--rsdp-warning);
-  pointer-events: none;
-  z-index: 2;
-}
-
-.fp-snap-guide-h {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 0;
-  border-top: 1px dashed var(--rsdp-warning);
-  pointer-events: none;
-  z-index: 2;
-}
-
-/* 标定线（SVG 铺满叠加层，非等比坐标 + non-scaling-stroke 保持 2px 线宽） */
-.fp-calib-svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
-.fp-calib-line {
-  stroke: var(--rsdp-primary);
-  stroke-width: 2;
-  stroke-dasharray: 6 4;
-}
-
-/* CAD 多边形叠加层：与规范底图共用同一坐标范围。 */
-.fp-polygon-layer {
-  position: absolute;
-  inset: 0;
-}
-
-.fp-polygon-svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-.fp-polygon {
-  fill: rgba(194, 98, 43, 0.12);
-  stroke: var(--rsdp-warning);
-  stroke-width: 1.5;
-  cursor: pointer;
-}
-
-.fp-polygon.active {
-  fill: rgba(26, 26, 26, 0.14);
-  stroke: var(--rsdp-primary);
-  stroke-width: 2;
-}
-
-/* 多边形代号/面积标签（质心锚点，点击选中联动表格） */
-.fp-polygon-label {
-  position: absolute;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1px;
-  padding: 2px 8px;
-  background: var(--rsdp-card-bg);
-  border: 1px solid var(--rsdp-border);
-  border-radius: var(--rsdp-radius);
-  transform: translate(-50%, -50%);
-  cursor: pointer;
-  user-select: none;
-  white-space: nowrap;
-}
-
-.fp-polygon-label.active {
-  border-color: var(--rsdp-primary);
-}
-
-/* 家具占地轮廓（绿色系与空间多边形区分；UNKNOWN 用红色虚线醒目提示） */
-.fp-furniture {
-  fill: rgba(32, 128, 96, 0.14);
-  stroke: var(--rsdp-success);
-  stroke-width: 1.5;
-  cursor: pointer;
-}
-
-.fp-furniture.unknown {
-  fill: rgba(208, 48, 80, 0.10);
-  stroke: var(--rsdp-error);
-  stroke-dasharray: 4 3;
-}
-
-.fp-furniture.active {
-  fill: rgba(26, 26, 26, 0.16);
-  stroke: var(--rsdp-primary);
-  stroke-width: 2;
-}
-
-/* 家具名称标签（默认仅选中项与无轮廓标记项显示，避免满图标签遮挡图纸） */
-.fp-furniture-label {
-  position: absolute;
-  padding: 1px 6px;
-  background: var(--rsdp-card-bg);
-  border: 1px solid var(--rsdp-success);
-  border-radius: 3px;
-  transform: translate(-50%, -50%);
-  cursor: pointer;
-  user-select: none;
-  white-space: nowrap;
-}
-
-.fp-furniture-label.active {
-  border-color: var(--rsdp-primary);
-}
-
-/* 无轮廓家具（仅锚点）：圆点 + 名称标记 */
-.fp-furniture-label.marker {
-  border-style: dashed;
-  border-color: var(--rsdp-warning);
-}
-
-.fp-furniture-name {
-  font-size: 11px;
-  color: var(--rsdp-text);
-}
-
-/* 目标场景候选范围框（虚线；推荐项高亮） */
-.fp-candidate {
-  position: absolute;
-  border: 1.5px dashed var(--rsdp-text-secondary);
-  background: rgba(0, 0, 0, 0.03);
-  cursor: pointer;
-}
-
-.fp-candidate.recommended {
-  border-color: var(--rsdp-primary);
-  background: var(--rsdp-primary-suppl);
-}
-
-.fp-candidate-label {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  padding: 0 5px;
-  font-size: 11px;
-  line-height: 1.6;
-  background: var(--rsdp-card-bg);
-  border-radius: 3px;
-  color: var(--rsdp-text);
-  white-space: nowrap;
-}
-
-/* 画布点选新增家具模式：十字光标；手绘/标定/新增态下家具暂不可点，避免与拖拽冲突 */
-.fp-overlay.adding-furniture {
-  cursor: crosshair;
-}
-
-.fp-overlay.drawing .fp-furniture,
-.fp-overlay.calibrating .fp-furniture,
-.fp-overlay.adding-furniture .fp-furniture,
-.fp-overlay.drawing .fp-furniture-label,
-.fp-overlay.calibrating .fp-furniture-label,
-.fp-overlay.adding-furniture .fp-furniture-label {
-  pointer-events: none;
-}
-
-.fp-polygon-code {
-  font-size: 12px;
-  color: var(--rsdp-text);
-}
-
-.fp-polygon-area {
-  font-size: 11px;
-  color: var(--rsdp-text-secondary);
-}
-
-.fp-zoom-label {
-  min-width: 40px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--rsdp-text-secondary);
-}
-
-.fp-toolbar-divider {
-  width: 1px;
-  height: 16px;
-  background: var(--rsdp-border);
-}
-
-.fp-scale-label {
-  font-size: 12px;
-  color: var(--rsdp-text-secondary);
-  white-space: nowrap;
-}
-
-/* 提示小字：工具栏右端（margin-left:auto 顶到最右），不悬浮不遮挡图纸 */
-.fp-hint {
-  margin: 0 0 0 auto;
-  font-size: 12px;
-  color: var(--rsdp-text-secondary);
-}
-
-/* 标定对照表 */
-.fp-check-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-  color: var(--rsdp-text);
-}
-
-.fp-check-table th,
-.fp-check-table td {
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--rsdp-border);
-  text-align: left;
-}
-
-.fp-check-table th {
-  font-weight: 500;
-  color: var(--rsdp-text-secondary);
-}
-
-.fp-check-ok {
-  color: var(--rsdp-success);
-}
-
-.fp-check-bad {
-  color: var(--rsdp-error);
-}
-
-.fp-check-bad-text {
-  font-size: 11px;
-  color: var(--rsdp-error);
-}
-
-/* 多段标定段列表（工具栏弹层） */
-.fp-segments {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.fp-segment {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--rsdp-border);
-}
-
-.fp-segment-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.fp-segment-source {
-  font-size: 13px;
-  color: var(--rsdp-text);
-  white-space: nowrap;
-}
-
-.fp-segment-vals {
-  flex: 1;
-  font-size: 12px;
-  color: var(--rsdp-text-secondary);
-}
-
-.fp-segment-bad {
-  margin: 0;
-  font-size: 11px;
-  color: var(--rsdp-error);
-}
-</style>
+<style scoped src="./FloorPlanEditor.css"></style>

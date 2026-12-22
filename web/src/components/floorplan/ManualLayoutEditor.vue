@@ -1,29 +1,21 @@
 <script setup lang="ts">
+import { NButton, NInput, NInputNumber, NSelect } from 'naive-ui'
 import { computed, ref, toRaw, watch } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
-import { NButton, NInput, NInputNumber, NSelect } from 'naive-ui'
-import ManualFurnitureGlyph from './ManualFurnitureGlyph.vue'
-import { cameraSize, fitCamera, zoomCameraAt } from '@/utils/manualCanvasCamera'
+import { fitCamera, zoomCameraAt } from '@/utils/manualCanvasCamera'
 import {
-  arrangeFurnitureItems, FURNITURE_ARRANGEMENT_COUNTS,
-  furnitureCatalogTemplates, furnitureById, furnitureBounds, furnitureCategories,
-  furnitureInsideRoom, furnitureOverlap, newFurnitureItem
+  furnitureCatalogTemplates, furnitureById, furnitureBounds, furnitureCategories, furnitureInsideRoom,
+  furnitureOverlap, newFurnitureItem
 } from '@/utils/manualFurniture'
-import type { FurnitureArrangement, FurnitureTemplate } from '@/utils/manualFurniture'
 import {
-  manualRectContainedByUnion,
-  manualPlacementZones,
-  manualPolygonSegments,
-  manualRectsOverlap,
-  manualZoneWallClearances,
-  updateManualLayoutPart,
-  updateManualPlacementZone,
-  setManualPlacementZones,
-  polygonPath,
-  unionManualRects
+  manualRectContainedByUnion, manualPlacementZones, updateManualLayoutPart, updateManualPlacementZone,
+  setManualPlacementZones, polygonPath, unionManualRects
 } from '@/utils/manualLayoutGeometry'
-import type { ManualPolygonSegment } from '@/utils/manualLayoutGeometry'
 import type { ManualFloorPlanLayout, ManualFurnitureItem, ManualLayoutRect, ManualLayoutRoom } from '@/types/floorPlan'
+import { thumbnailItem, thumbnailViewBox } from '@/components/floorplan/layoutDimensions'
+import { useFurnitureEditing } from '@/components/floorplan/useFurnitureEditing'
+import { useLayoutGuides } from '@/composables/useLayoutGuides'
+import ManualFurnitureGlyph from './ManualFurnitureGlyph.vue'
 
 interface Props {
   layout: ManualFloorPlanLayout
@@ -122,153 +114,13 @@ const selectedPart = computed(() => {
 const selectedZones = computed(() => selectedRoom.value ? manualPlacementZones(selectedRoom.value) : [])
 const selectedZone = computed(() => selectedZones.value[selectedZoneIndex.value] ?? selectedZones.value[0] ?? null)
 
-const handleSize = computed(() => 180 / zoom.value)
-const resizeHandles = computed(() => {
-  const part = selectedPart.value
-  if (!part) return []
-  const centerX = part.x + part.w / 2
-  const centerY = part.y + part.h / 2
-  return [
-    { position: 'nw' as const, x: part.x, y: part.y },
-    { position: 'n' as const, x: centerX, y: part.y },
-    { position: 'ne' as const, x: part.x + part.w, y: part.y },
-    { position: 'e' as const, x: part.x + part.w, y: centerY },
-    { position: 'se' as const, x: part.x + part.w, y: part.y + part.h },
-    { position: 's' as const, x: centerX, y: part.y + part.h },
-    { position: 'sw' as const, x: part.x, y: part.y + part.h },
-    { position: 'w' as const, x: part.x, y: centerY }
-  ]
-})
-
-const zoneResizeHandles = computed(() => {
-  const zone = selectedZone.value
-  if (!zone) return []
-  const centerX = zone.x + zone.w / 2
-  const centerY = zone.y + zone.h / 2
-  return [
-    { position: 'nw' as const, x: zone.x, y: zone.y },
-    { position: 'n' as const, x: centerX, y: zone.y },
-    { position: 'ne' as const, x: zone.x + zone.w, y: zone.y },
-    { position: 'e' as const, x: zone.x + zone.w, y: centerY },
-    { position: 'se' as const, x: zone.x + zone.w, y: zone.y + zone.h },
-    { position: 's' as const, x: centerX, y: zone.y + zone.h },
-    { position: 'sw' as const, x: zone.x, y: zone.y + zone.h },
-    { position: 'w' as const, x: zone.x, y: centerY }
-  ]
-})
-
-const dimensionGuide = computed(() => {
-  const part = selectedPart.value
-  if (!part) return null
-  const offset = 300 / zoom.value
-  const labelOffset = 150 / zoom.value
-  const tick = 70 / zoom.value
-  const above = part.y - panY.value >= offset * 2
-  const left = part.x - panX.value >= offset * 2
-  const horizontalY = above ? part.y - offset : part.y + part.h + offset
-  const verticalX = left ? part.x - offset : part.x + part.w + offset
-  return {
-    horizontalY,
-    horizontalTextY: horizontalY + (above ? -labelOffset : labelOffset),
-    verticalX,
-    verticalTextX: verticalX + (left ? -labelOffset : labelOffset),
-    tick
-  }
-})
-
-const dimensionFontSize = computed(() => 160 / zoom.value)
-
-interface DimensionVisual {
-  key: string
-  x1: number
-  y1: number
-  x2: number
-  y2: number
-  sourceX1: number
-  sourceY1: number
-  sourceX2: number
-  sourceY2: number
-  tick1X1: number
-  tick1Y1: number
-  tick1X2: number
-  tick1Y2: number
-  tick2X1: number
-  tick2Y1: number
-  tick2X2: number
-  tick2Y2: number
-  textX: number
-  textY: number
-  rotation: number
-  label: string
-  fontSize: number
-}
-
-const cameraViewport = computed(() => ({
-  widthPx: canvasPixelSize.value.width,
-  heightPx: canvasPixelSize.value.height,
-  initialWidthMm: props.layout.canvas.widthMm,
-  initialHeightMm: props.layout.canvas.heightMm
-}))
-const zoomLabel = computed(() => {
-  const percent = zoom.value * 100
-  return `${percent >= 10 ? Math.round(percent) : Number(percent.toPrecision(3))}%`
-})
-const visibleSize = computed(() => cameraSize(cameraViewport.value, zoom.value))
-const viewBox = computed(() => `${panX.value} ${panY.value} ${visibleSize.value.width} ${visibleSize.value.height}`)
-const gridPixels = computed(() => props.layout.canvas.gridMm * Math.min(
-  canvasPixelSize.value.width / visibleSize.value.width,
-  canvasPixelSize.value.height / visibleSize.value.height
-))
-const showMinorGrid = computed(() => gridPixels.value >= 7)
-const showMajorGrid = computed(() => gridPixels.value * 5 >= 9)
-
-const roomResults = computed(() => new Map(
-  props.layout.rooms.map(room => [room.clientId, unionManualRects(room.parts)])
-))
-
-const roomDimensionGuides = computed(() => {
-  const room = selectedRoom.value
-  if (!room || tool.value === 'edit-parts') return []
-  const polygon = roomResults.value.get(room.clientId)?.polygon ?? []
-  return manualPolygonSegments(polygon).map(buildDimensionVisual)
-})
-
-const wallClearances = computed(() => {
-  const room = selectedRoom.value
-  if (!room || !selectedZone.value || !roomResults.value.get(room.clientId)?.valid ||
-      !manualRectContainedByUnion(selectedZone.value, room.parts)) return []
-  return manualZoneWallClearances(selectedZone.value, roomResults.value.get(room.clientId)?.polygon ?? [])
-})
-
-const wallClearanceLabels = { top: '上方', right: '右侧', bottom: '下方', left: '左侧' }
-
-const overlapRoomIds = computed(() => {
-  const ids = new Set<string>()
-  props.layout.rooms.forEach((room, index) => {
-    props.layout.rooms.slice(index + 1).forEach(other => {
-      if (manualRectsOverlap(room.parts, other.parts)) {
-        ids.add(room.clientId)
-        ids.add(other.clientId)
-      }
-    })
-  })
-  return ids
-})
-
-const layoutProblems = computed(() => {
-  const problems: string[] = []
-  props.layout.rooms.forEach(room => {
-    const result = roomResults.value.get(room.clientId)
-    if (!result?.valid) problems.push(`${room.label || '未命名空间'}：${result?.reason ?? '轮廓无效'}`)
-    manualPlacementZones(room).forEach((zone, index) => {
-      if (!manualRectContainedByUnion(zone, room.parts)) {
-        problems.push(`${room.label || '未命名空间'}：布置区 ${index + 1} 必须完全位于空间轮廓内`)
-      }
-    })
-  })
-  if (overlapRoomIds.value.size > 0) problems.push('不同空间之间存在面积重叠，请调整或执行合并')
-  if (furnitureOutsideIds.value.size > 0) problems.push(`${furnitureOutsideIds.value.size} 件规划家具超出所属空间，请调整位置或尺寸`)
-  return problems
+const {
+  handleSize, resizeHandles, zoneResizeHandles, dimensionGuide, dimensionFontSize, cameraViewport,
+  zoomLabel, visibleSize, viewBox, showMinorGrid, showMajorGrid, roomResults, roomDimensionGuides,
+  wallClearances, wallClearanceLabels, overlapRoomIds, layoutProblems
+} = useLayoutGuides({
+  props, selectedRoom, selectedPart, selectedZone, canvasPixelSize, zoom, panX, panY, tool,
+  furnitureOutsideIds
 })
 
 const selectedRoomNumber = computed(() => {
@@ -444,52 +296,6 @@ function applyZoneEdit(roomId: string, zoneIndex: number, rect: ManualLayoutRect
   }
   commit(next)
   showFeedback('success', `布置区 ${zoneIndex + 1} 已更新`)
-}
-
-function buildDimensionVisual(segment: ManualPolygonSegment): DimensionVisual {
-  const offset = 220 / zoom.value
-  const labelOffset = 100 / zoom.value
-  const tick = 55 / zoom.value
-  const margin = 80 / zoom.value
-  let normalX = segment.outwardX
-  let normalY = segment.outwardY
-  const midpointX = (segment.from.x + segment.to.x) / 2
-  const midpointY = (segment.from.y + segment.to.y) / 2
-  const candidateX = midpointX + normalX * (offset + labelOffset)
-  const candidateY = midpointY + normalY * (offset + labelOffset)
-  if (candidateX < panX.value + margin || candidateX > panX.value + visibleSize.value.width - margin ||
-      candidateY < panY.value + margin || candidateY > panY.value + visibleSize.value.height - margin) {
-    normalX *= -1
-    normalY *= -1
-  }
-  const x1 = segment.from.x + normalX * offset
-  const y1 = segment.from.y + normalY * offset
-  const x2 = segment.to.x + normalX * offset
-  const y2 = segment.to.y + normalY * offset
-  return {
-    key: `${segment.from.x}-${segment.from.y}-${segment.to.x}-${segment.to.y}`,
-    x1,
-    y1,
-    x2,
-    y2,
-    sourceX1: segment.from.x,
-    sourceY1: segment.from.y,
-    sourceX2: segment.to.x,
-    sourceY2: segment.to.y,
-    tick1X1: x1 - normalX * tick,
-    tick1Y1: y1 - normalY * tick,
-    tick1X2: x1 + normalX * tick,
-    tick1Y2: y1 + normalY * tick,
-    tick2X1: x2 - normalX * tick,
-    tick2Y1: y2 - normalY * tick,
-    tick2X2: x2 + normalX * tick,
-    tick2Y2: y2 + normalY * tick,
-    textX: midpointX + normalX * (offset + labelOffset),
-    textY: midpointY + normalY * (offset + labelOffset),
-    rotation: segment.orientation === 'vertical' ? -90 : 0,
-    label: `${Math.round(segment.lengthMm).toLocaleString()} mm`,
-    fontSize: (segment.lengthMm < 700 ? 105 : 160) / zoom.value
-  }
 }
 
 function roomTransform(roomId: string): string | undefined {
@@ -981,26 +787,6 @@ function renderedFurniture(item: ManualFurnitureItem): ManualFurnitureItem {
   return furniturePreview.value?.id === item.id ? { ...item, ...furniturePreview.value } : item
 }
 
-function thumbnailItem(template: FurnitureTemplate): ManualFurnitureItem {
-  return {
-    id: `thumbnail-${template.id}`,
-    templateId: template.id,
-    roomClientId: '',
-    xMm: template.widthMm / 2,
-    yMm: template.depthMm / 2,
-    widthMm: template.widthMm,
-    depthMm: template.depthMm,
-    rotationDeg: 0,
-    ...(template.kind === 'l-desk' || template.kind === 'rounded-l-desk' || template.kind === 'u-desk' ? { wingWidthMm: 550 } : {}),
-    ...(template.heightMm ? { heightMm: template.heightMm } : {})
-  }
-}
-
-function thumbnailViewBox(template: FurnitureTemplate): string {
-  const padding = Math.max(template.widthMm, template.depthMm) * 0.09
-  return `${-padding} ${-padding} ${template.widthMm + padding * 2} ${template.depthMm + padding * 2}`
-}
-
 function chooseFurnitureTemplate(templateId: string) {
   selectFurniture([])
   activateTool('furniture')
@@ -1054,124 +840,26 @@ function beginFurnitureMove(event: PointerEvent, item: ManualFurnitureItem) {
   capturePointer(event)
 }
 
-function applyFurnitureEdit(itemId: string, changes: Partial<ManualFurnitureItem>) {
-  const next = cloneLayout()
-  const item = next.furniture?.find(candidate => candidate.id === itemId)
-  if (!item) return
-  Object.assign(item, changes)
-  const template = furnitureById.get(item.templateId)
-  if (template && (template.kind === 'l-desk' || template.kind === 'rounded-l-desk' || template.kind === 'u-desk') &&
-    (item.wingWidthMm == null || item.wingWidthMm >= Math.min(item.widthMm, item.depthMm) / 2)) {
-    showFeedback('error', '调整后的短边需大于侧翼桌面宽的两倍')
-    return
-  }
-  if (item.heightMm != null && (!template?.heightMm || item.heightMm < (template.heightMinMm ?? 100) ||
-    item.heightMm > (template.heightMaxMm ?? 3000))) {
-    showFeedback('error', '高度不符合所选柜体图例的范围')
-    return
-  }
-  const room = next.rooms.find(candidate => candidate.clientId === item.roomClientId)
-  if (!room || !furnitureInsideRoom(item, room)) {
-    showFeedback('error', '调整后家具会超出所属空间，本次修改已撤销')
-    return
-  }
-  next.version = Math.max(2, next.version) as ManualFloorPlanLayout['version']
-  commit(next)
-}
-
-function updateFurnitureDimension(field: 'widthMm' | 'depthMm' | 'wingWidthMm' | 'heightMm', value: number | null) {
-  const item = selectedFurniture.value
-  if (!item || value === null || !Number.isFinite(value)) return
-  const rounded = Math.round(value)
-  if (field === 'heightMm') {
-    applyFurnitureEdit(item.id, { heightMm: rounded })
-    return
-  }
-  if (rounded < 100 || rounded > 10000) {
-    showFeedback('error', '家具尺寸需在 100～10000 mm 之间')
-    return
-  }
-  const template = furnitureById.get(item.templateId)
-  const isRound = template?.kind === 'round-table' || template?.kind === 'plant'
-  if (template && (template.kind === 'l-desk' || template.kind === 'rounded-l-desk' || template.kind === 'u-desk') && field !== 'wingWidthMm' &&
-    (item.wingWidthMm ?? 550) >= Math.min(field === 'widthMm' ? rounded : item.widthMm, field === 'depthMm' ? rounded : item.depthMm) / 2) {
-    showFeedback('error', '调整后的短边需大于侧翼桌面宽的两倍')
-    return
-  }
-  if (isRound && field !== 'wingWidthMm') {
-    applyFurnitureEdit(item.id, { widthMm: rounded, depthMm: rounded })
-  } else if (field === 'wingWidthMm') {
-    if (rounded >= Math.min(item.widthMm, item.depthMm) / 2) {
-      showFeedback('error', '侧翼桌面宽必须小于家具短边的一半')
-      return
-    }
-    applyFurnitureEdit(item.id, { wingWidthMm: rounded })
-  } else applyFurnitureEdit(item.id, { [field]: rounded })
-}
-
-function applyFurnitureSize(widthMm: number, depthMm: number) {
-  const item = selectedFurniture.value
-  if (!item) return
-  applyFurnitureEdit(item.id, { widthMm, depthMm })
-}
-
-function rotateSelectedFurniture() {
-  const item = selectedFurniture.value
-  if (!item) return
-  applyFurnitureEdit(item.id, { rotationDeg: ((item.rotationDeg + 90) % 360) as ManualFurnitureItem['rotationDeg'] })
-}
-
-function duplicateSelectedFurniture() {
-  const item = selectedFurniture.value
-  if (!item) return
-  const room = props.layout.rooms.find(candidate => candidate.clientId === item.roomClientId)
-  if (!room) return
-  const copy = { ...item, id: `furniture-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    xMm: item.xMm + props.layout.canvas.gridMm * 2, yMm: item.yMm + props.layout.canvas.gridMm * 2 }
-  if (!furnitureInsideRoom(copy, room)) {
-    showFeedback('error', '附近空间不足，无法复制；可先移动原家具')
-    return
-  }
-  const next = cloneLayout()
-  next.furniture = [...(next.furniture ?? []), copy]
-  commit(next)
-  selectFurniture([copy.id])
-}
-
-function deleteSelectedFurniture() {
-  if (!selectedFurnitureId.value) return
-  const next = cloneLayout()
-  next.furniture = (next.furniture ?? []).filter(item => item.id !== selectedFurnitureId.value)
-  commit(next)
-  selectFurniture([])
-}
-
-function arrangeSelectedFurniture(arrangement: FurnitureArrangement) {
-  const count = FURNITURE_ARRANGEMENT_COUNTS[arrangement]
-  const chosen = selectedFurnitureItems.value
-  if (chosen.length !== count) {
-    showFeedback('error', `请先在画布上多选 ${count} 件已摆放的家具`)
-    return
-  }
-  const room = props.layout.rooms.find(candidate => candidate.clientId === chosen[0]?.roomClientId)
-  if (!room || chosen.some(item => item.roomClientId !== room.clientId)) {
-    showFeedback('error', '快捷排布只能选择同一空间内的家具')
-    return
-  }
-  const arranged = arrangeFurnitureItems(chosen, arrangement, props.layout.canvas.gridMm)
-  if (arranged.some(item => !furnitureInsideRoom(item, room))) {
-    showFeedback('error', '当前排布会使选中家具超出所属空间；请先将家具移到更宽敞的位置')
-    return
-  }
-  const positions = new Map(arranged.map(item => [item.id, { xMm: item.xMm, yMm: item.yMm }]))
-  const next = cloneLayout()
-  next.furniture = (next.furniture ?? []).map(item => positions.has(item.id)
-    ? { ...item, ...positions.get(item.id)! } : item)
-  commit(next)
-  selectedTemplateId.value = null
-  activateTool('furniture')
-  showFeedback('success', `已排布选中的 ${count} 件家具；款式、尺寸和朝向保持不变`)
-}
+const {
+  applyFurnitureEdit,
+  updateFurnitureDimension,
+  applyFurnitureSize,
+  rotateSelectedFurniture,
+  duplicateSelectedFurniture,
+  deleteSelectedFurniture,
+  arrangeSelectedFurniture
+} = useFurnitureEditing({
+  cloneLayout,
+  showFeedback,
+  commit,
+  selectedFurniture,
+  props,
+  selectFurniture,
+  selectedFurnitureId,
+  selectedFurnitureItems,
+  selectedTemplateId,
+  activateTool
+})
 
 function areaText(room: ManualLayoutRoom): string {
   return `${((roomResults.value.get(room.clientId)?.areaMm2 ?? 0) / 1_000_000).toFixed(2)}㎡`
@@ -1672,180 +1360,4 @@ function areaText(room: ManualLayoutRoom): string {
   </div>
 </template>
 
-<style scoped>
-.manual-layout-editor { --editor-workspace-height: clamp(720px, calc(100vh - 180px), 920px); min-width: 0; border: 1px solid var(--rsdp-border); background: var(--rsdp-card-bg); }
-.editor-topbar { display: flex; min-height: 56px; align-items: center; justify-content: space-between; gap: 20px; padding: 0 16px; border-bottom: 1px solid var(--rsdp-border); }
-.editor-topbar > div:first-child { display: flex; align-items: baseline; gap: 10px; }
-.editor-topbar strong { color: var(--rsdp-text); font-size: 14px; font-weight: 600; }
-.editor-eyebrow { color: var(--rsdp-text-secondary); font-family: var(--rsdp-font-mono); font-size: 10px; letter-spacing: .14em; }
-.view-controls { display: flex; align-items: center; gap: 2px; }
-.manual-scale { min-width: 44px; color: var(--rsdp-text-secondary); font-family: var(--rsdp-font-mono); font-size: 11px; text-align: center; white-space: nowrap; }
-.manual-workspace { display: grid; grid-template-columns: 88px minmax(0, 1fr) 320px; min-height: var(--editor-workspace-height); align-items: start; }
-.is-readonly .manual-workspace { grid-template-columns: minmax(0, 1fr) 320px; }
-.manual-toolrail { display: flex; position: sticky; top: 12px; flex-direction: column; gap: 3px; padding: 14px 8px; border-right: 1px solid var(--rsdp-border); background: color-mix(in srgb, var(--rsdp-bg) 78%, var(--rsdp-card-bg)); }
-.tool-group-label { margin: 8px 6px 4px; color: var(--rsdp-text-tertiary, var(--rsdp-text-secondary)); font-family: var(--rsdp-font-mono); font-size: 9px; letter-spacing: .12em; }
-.tool-group-label:first-child { margin-top: 0; }
-.tool-button { display: flex; min-height: 54px; align-items: center; justify-content: center; flex-direction: column; gap: 4px; border: 1px solid transparent; color: var(--rsdp-text-secondary); background: transparent; cursor: pointer; font: inherit; font-size: 11px; }
-.tool-button:hover:not(:disabled) { border-color: var(--rsdp-border); color: var(--rsdp-text); background: var(--rsdp-card-bg); }
-.tool-button.active { border-color: var(--rsdp-primary); color: var(--rsdp-primary); background: color-mix(in srgb, var(--rsdp-primary) 7%, var(--rsdp-card-bg)); }
-.tool-button.danger:hover:not(:disabled) { color: var(--rsdp-error); }
-.tool-button:disabled { opacity: .32; cursor: not-allowed; }
-.tool-symbol { font-family: var(--rsdp-font-mono); font-size: 17px; line-height: 1; }
-.canvas-column { display: flex; position: sticky; top: 12px; height: var(--editor-workspace-height); min-width: 0; flex-direction: column; background: var(--rsdp-bg); }
-.canvas-guide, .canvas-statusbar { display: flex; min-height: 34px; align-items: center; gap: 8px; padding: 0 14px; color: var(--rsdp-text-secondary); font-size: 11px; }
-.canvas-guide { border-bottom: 1px solid var(--rsdp-border); background: var(--rsdp-card-bg); }
-.guide-description { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.canvas-history-controls { display: flex; flex: none; gap: 4px; margin-left: auto; }
-.editor-feedback { padding: 8px 14px; border-bottom: 1px solid; font-size: 11px; line-height: 1.5; }
-.editor-feedback.error { border-color: color-mix(in srgb, var(--rsdp-error) 45%, var(--rsdp-border)); color: var(--rsdp-error); background: color-mix(in srgb, var(--rsdp-error) 7%, var(--rsdp-card-bg)); }
-.editor-feedback.success { border-color: color-mix(in srgb, var(--rsdp-success) 45%, var(--rsdp-border)); color: var(--rsdp-success); background: color-mix(in srgb, var(--rsdp-success) 7%, var(--rsdp-card-bg)); }
-.guide-indicator { width: 6px; height: 6px; flex: none; background: var(--rsdp-success); }
-.guide-shortcut { flex: none; white-space: nowrap; }
-.canvas-statusbar { justify-content: space-between; border-top: 1px solid var(--rsdp-border); font-family: var(--rsdp-font-mono); }
-.manual-canvas-shell { flex: 1; min-height: 550px; overflow: hidden; background: var(--rsdp-bg); }
-.manual-canvas { width: 100%; height: 100%; min-height: 550px; touch-action: none; user-select: none; }
-.manual-canvas.is-panning { cursor: grab; }
-.manual-canvas.is-drawing { cursor: crosshair; }
-.grid-minor { stroke: var(--rsdp-border); stroke-width: 1; opacity: .18; vector-effect: non-scaling-stroke; }
-.grid-major { stroke: var(--rsdp-border); stroke-width: 1; opacity: .45; vector-effect: non-scaling-stroke; }
-.room-outline { fill: color-mix(in srgb, var(--rsdp-primary) 9%, transparent); stroke: var(--rsdp-primary); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.room-outline.movable { cursor: move; }
-.room-outline.selected { fill: color-mix(in srgb, var(--rsdp-primary) 16%, transparent); stroke-width: 3; }
-.room-outline.overlap { stroke: var(--rsdp-error); stroke-width: 2.5; }
-.room-part { fill: transparent; stroke: transparent; stroke-width: 1.5; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; pointer-events: none; }
-.room-part.visible { stroke: color-mix(in srgb, var(--rsdp-primary) 48%, transparent); }
-.room-part.interactive { pointer-events: all; cursor: move; }
-.room-part.selected { stroke: var(--rsdp-warning); stroke-width: 2; stroke-dasharray: 7 4; }
-.room-part.invalid { fill: color-mix(in srgb, var(--rsdp-error) 5%, transparent); stroke: var(--rsdp-error); }
-.placement-zone { fill: transparent; stroke: var(--rsdp-success); stroke-width: 1.5; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
-.placement-zone.editing { fill: color-mix(in srgb, var(--rsdp-success) 7%, transparent); stroke-width: 2; }
-.placement-zone.active { stroke-width: 2.5; }
-.placement-zone.interactive { fill: color-mix(in srgb, var(--rsdp-success) 9%, transparent); cursor: move; }
-.placement-zone.previewing { opacity: 0; }
-.zone-resize-handles .resize-handle { stroke: var(--rsdp-success); }
-.draft-rect.zone-draft { fill: color-mix(in srgb, var(--rsdp-success) 10%, transparent); stroke: var(--rsdp-success); }
-.clearance-line { stroke: var(--rsdp-success); stroke-width: 1; marker-start: none; vector-effect: non-scaling-stroke; }
-.clearance-text { fill: var(--rsdp-success); stroke: var(--rsdp-card-bg); stroke-width: 3px; paint-order: stroke; font-family: var(--rsdp-font-mono); font-weight: 600; }
-.dimension-line { stroke: color-mix(in srgb, var(--rsdp-text-secondary) 76%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.dimension-extension { stroke: color-mix(in srgb, var(--rsdp-text-secondary) 42%, transparent); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
-.dimension-text { fill: var(--rsdp-text-secondary); font-family: var(--rsdp-font-mono); font-weight: 600; letter-spacing: .02em; }
-.furniture-dimensions { fill: var(--rsdp-primary); stroke: var(--rsdp-primary); stroke-width: 1; vector-effect: non-scaling-stroke; font-family: var(--rsdp-font-mono); }
-.furniture-dimensions line { vector-effect: non-scaling-stroke; }
-.furniture-dimensions text { stroke: var(--rsdp-card-bg); stroke-width: 3px; paint-order: stroke; }
-.resize-handle { fill: var(--rsdp-card-bg); stroke: var(--rsdp-primary); stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: all; }
-.resize-handle.n, .resize-handle.s { cursor: ns-resize; }
-.resize-handle.e, .resize-handle.w { cursor: ew-resize; }
-.resize-handle.ne, .resize-handle.sw { cursor: nesw-resize; }
-.resize-handle.nw, .resize-handle.se { cursor: nwse-resize; }
-.draft-rect { fill: color-mix(in srgb, var(--rsdp-primary) 12%, transparent); stroke: var(--rsdp-primary); stroke-width: 2; stroke-dasharray: 8 5; vector-effect: non-scaling-stroke; }
-.manual-properties { display: flex; position: sticky; top: 12px; height: var(--editor-workspace-height); min-width: 0; flex-direction: column; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; border-left: 1px solid var(--rsdp-border); background: var(--rsdp-card-bg); }
-.property-section { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-bottom: 1px solid var(--rsdp-border); }
-.section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.section-heading > div { display: flex; flex-direction: column; gap: 2px; }
-.section-heading span { color: var(--rsdp-text-secondary); font-family: var(--rsdp-font-mono); font-size: 9px; letter-spacing: .14em; }
-.section-heading strong { color: var(--rsdp-text); font-size: 14px; font-weight: 600; }
-.section-heading > b { color: var(--rsdp-text-secondary); font-family: var(--rsdp-font-mono); font-size: 11px; font-weight: 400; }
-.multi-selection-state { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 2px 8px; padding: 9px 10px; border-left: 3px solid var(--rsdp-primary); background: color-mix(in srgb, var(--rsdp-primary) 7%, transparent); }
-.multi-selection-state span, .multi-selection-state small { color: var(--rsdp-text-secondary); font-size: 10px; }
-.multi-selection-state b { color: var(--rsdp-primary); font-size: 13px; }
-.multi-selection-state small { grid-column: 1 / -1; }
-.space-list { display: flex; flex-direction: column; gap: 5px; }
-.space-list-item { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 38px; padding: 0 10px; border: 1px solid var(--rsdp-border); color: var(--rsdp-text); background: transparent; cursor: pointer; text-align: left; }
-.space-list-item:hover { border-color: var(--rsdp-text-secondary); }
-.space-list-item.active { border-color: var(--rsdp-primary); background: color-mix(in srgb, var(--rsdp-primary) 6%, transparent); }
-.space-index, .space-area { color: var(--rsdp-text-secondary); font-family: var(--rsdp-font-mono); font-size: 10px; }
-.space-list-item.active .space-index { color: var(--rsdp-primary); }
-.space-name { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.space-empty { padding: 12px; border: 1px dashed var(--rsdp-border); color: var(--rsdp-text-secondary); font-size: 12px; line-height: 1.6; }
-.property-field, .part-grid label { display: flex; flex-direction: column; gap: 5px; color: var(--rsdp-text-secondary); font-size: 11px; }
-.metric-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid var(--rsdp-border); }
-.metric-grid > div { display: flex; min-height: 58px; flex-direction: column; justify-content: center; gap: 5px; padding: 8px 10px; border-right: 1px solid var(--rsdp-border); border-bottom: 1px solid var(--rsdp-border); }
-.metric-grid > div:nth-child(2) { border-right: 0; }
-.metric-grid > div:last-child { grid-column: 1 / -1; border-right: 0; border-bottom: 0; }
-.metric-grid span { color: var(--rsdp-text-secondary); font-size: 10px; }
-.metric-grid b { overflow: hidden; color: var(--rsdp-text); font-family: var(--rsdp-font-mono); font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.subsection-title { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--rsdp-border); color: var(--rsdp-text); font-size: 12px; }
-.subsection-title b { color: var(--rsdp-text-secondary); font-family: var(--rsdp-font-mono); font-size: 9px; font-weight: 400; }
-.part-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.part-grid :deep(.n-input-number) { width: 100%; }
-.placement-display { display: flex; flex-direction: column; gap: 10px; }
-.placement-display .subsection-title { margin-top: 0; }
-.zone-list { display: flex; flex-direction: column; gap: 5px; }
-.zone-list-item { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--rsdp-border); }
-.zone-list-item.active { border-color: var(--rsdp-success); background: color-mix(in srgb, var(--rsdp-success) 6%, transparent); }
-.zone-list-item button { border: 0; background: transparent; color: var(--rsdp-text-secondary); cursor: pointer; font-size: 10px; }
-.zone-list-item .zone-select { flex: 1; text-align: left; color: var(--rsdp-text); }
-.display-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
-.display-options button { min-height: 32px; padding: 5px 7px; border: 1px solid var(--rsdp-border); color: var(--rsdp-text-secondary); background: transparent; cursor: pointer; font: inherit; font-size: 11px; }
-.display-options button[aria-pressed="true"] { border-color: var(--rsdp-success); color: var(--rsdp-success); background: color-mix(in srgb, var(--rsdp-success) 6%, transparent); }
-.display-options button:disabled { opacity: .45; cursor: not-allowed; }
-.clearance-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 10px; padding: 10px; border: 1px solid var(--rsdp-border); color: var(--rsdp-text-secondary); font-size: 10px; }
-.clearance-summary span { display: flex; flex-direction: column; gap: 3px; }
-.clearance-summary b { color: var(--rsdp-text); font-family: var(--rsdp-font-mono); font-size: 12px; }
-.clearance-summary small { grid-column: 1 / -1; color: var(--rsdp-text-secondary); line-height: 1.5; }
-.part-edit-hint { padding: 10px 11px; border-left: 3px solid var(--rsdp-primary); color: var(--rsdp-text-secondary); background: color-mix(in srgb, var(--rsdp-primary) 6%, transparent); font-size: 11px; line-height: 1.65; }
-.manual-empty { min-height: 180px; justify-content: center; align-items: flex-start; color: var(--rsdp-text-secondary); }
-.manual-empty .empty-number { color: color-mix(in srgb, var(--rsdp-primary) 28%, transparent); font-family: var(--rsdp-font-display); font-size: 46px; line-height: 1; }
-.manual-empty b { color: var(--rsdp-text); font-size: 14px; }
-.manual-empty p { margin: 0; font-size: 12px; line-height: 1.7; }
-.manual-problems { display: flex; flex-direction: column; gap: 7px; margin-top: auto; padding: 14px 16px; border-top: 1px solid var(--rsdp-error); color: var(--rsdp-error); font-size: 11px; line-height: 1.5; }
-.manual-problems b { color: var(--rsdp-error); }
-.furniture-catalog > small, .furniture-detail > small { color: var(--rsdp-text-secondary); font-size: 10px; line-height: 1.5; }
-.furniture-arrangement-hint { display: block; margin: 8px 0; }
-.furniture-selection { display: flex; flex-direction: column; gap: 9px; background: color-mix(in srgb, var(--rsdp-primary) 4%, var(--rsdp-card-bg)); }
-.furniture-selection small { color: var(--rsdp-text-secondary); font-size: 10px; line-height: 1.5; }
-.furniture-selection button { align-self: flex-start; padding: 5px 8px; border: 1px solid var(--rsdp-border); color: var(--rsdp-text); background: transparent; cursor: pointer; }
-.furniture-detail { background: color-mix(in srgb, var(--rsdp-primary) 4%, var(--rsdp-card-bg)); }
-.furniture-catalog details { border-top: 1px solid var(--rsdp-border); }
-.furniture-catalog summary { display: flex; align-items: center; gap: 7px; min-height: 36px; padding: 8px 0; color: var(--rsdp-text); cursor: pointer; font-size: 11px; font-weight: 600; list-style: none; }
-.furniture-catalog summary::-webkit-details-marker { display: none; }
-.furniture-catalog summary::before { content: '›'; display: inline-block; color: var(--rsdp-text-secondary); font-size: 18px; font-weight: 400; line-height: .7; transition: transform .15s ease; }
-.furniture-catalog details[open] summary::before { transform: rotate(90deg); }
-.furniture-catalog summary span { margin-left: auto; font-size: 10px; letter-spacing: 0; }
-.furniture-catalog summary:hover, .furniture-catalog summary:focus-visible { color: var(--rsdp-primary); }
-.furniture-template-grid, .furniture-preset-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.furniture-template-grid button, .furniture-preset-grid button, .furniture-actions button { min-width: 0; padding: 8px; border: 1px solid var(--rsdp-border); color: var(--rsdp-text); background: transparent; cursor: pointer; text-align: left; }
-.furniture-template-grid button { display: flex; min-height: 66px; align-items: center; gap: 7px; padding: 5px; }
-.furniture-template-preview { width: 56px; height: 48px; flex: none; border: 1px solid var(--rsdp-border); background: color-mix(in srgb, var(--rsdp-bg) 55%, var(--rsdp-card-bg)); pointer-events: none; }
-.furniture-template-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 4px; }
-.furniture-template-grid button b { overflow-wrap: anywhere; font-size: 10px; font-weight: 500; line-height: 1.35; }
-.furniture-template-grid button small { color: var(--rsdp-text-secondary); font-family: var(--rsdp-font-mono); font-size: 9px; white-space: nowrap; }
-.furniture-template-grid button:hover:not(:disabled), .furniture-preset-grid button:hover:not(:disabled) { border-color: var(--rsdp-primary); background: color-mix(in srgb, var(--rsdp-primary) 4%, var(--rsdp-card-bg)); }
-.furniture-template-grid button:focus-visible, .furniture-preset-grid button:focus-visible { outline: 2px solid var(--rsdp-primary); outline-offset: 2px; }
-.furniture-template-grid button.active { border-color: var(--rsdp-primary); color: var(--rsdp-primary); background: color-mix(in srgb, var(--rsdp-primary) 7%, transparent); }
-.furniture-template-grid button:disabled, .furniture-preset-grid button:disabled { opacity: .4; cursor: not-allowed; }
-.furniture-preset-grid button { min-height: 38px; font-size: 11px; text-align: center; }
-.furniture-position { color: var(--rsdp-text-secondary); font-family: var(--rsdp-font-mono); font-size: 10px; }
-.furniture-size-options { display: flex; flex-direction: column; gap: 7px; }
-.furniture-size-options > span { color: var(--rsdp-text-secondary); font-size: 10px; }
-.furniture-size-options > div { display: flex; flex-wrap: wrap; gap: 5px; }
-.furniture-size-options button { padding: 5px 7px; border: 1px solid var(--rsdp-border); color: var(--rsdp-text-secondary); background: var(--rsdp-card-bg); cursor: pointer; font-family: var(--rsdp-font-mono); font-size: 9px; }
-.furniture-size-options button[aria-pressed="true"] { border-color: var(--rsdp-primary); color: var(--rsdp-primary); background: color-mix(in srgb, var(--rsdp-primary) 7%, var(--rsdp-card-bg)); }
-.furniture-size-options button:hover:not(:disabled), .furniture-size-options button:focus-visible { border-color: var(--rsdp-primary); color: var(--rsdp-primary); }
-.furniture-size-options button:disabled { opacity: .5; cursor: not-allowed; }
-.furniture-actions { display: flex; gap: 6px; }
-.furniture-actions button { flex: 1; font-size: 10px; text-align: center; }
-.furniture-detail .furniture-warning { color: var(--rsdp-warning); }
-@media (max-width: 1280px) {
-  .manual-workspace { grid-template-columns: 76px minmax(0, 1fr) 280px; }
-  .is-readonly .manual-workspace { grid-template-columns: minmax(0, 1fr) 280px; }
-  .guide-shortcut { display: none; }
-}
-@media (max-width: 980px) {
-  .manual-workspace, .is-readonly .manual-workspace { grid-template-columns: 76px minmax(0, 1fr); }
-  .manual-properties { position: static; grid-column: 1 / -1; height: auto; overflow-y: visible; border-top: 1px solid var(--rsdp-border); border-left: 0; }
-  .is-readonly .manual-properties { grid-column: 1 / -1; }
-  .canvas-column, .manual-toolrail { position: static; }
-  .canvas-column { height: 680px; }
-  .manual-canvas-shell, .manual-canvas { min-height: 460px; }
-}
-@media (max-width: 680px) {
-  .editor-topbar { align-items: flex-start; flex-direction: column; padding: 10px 12px; }
-  .manual-workspace, .is-readonly .manual-workspace { grid-template-columns: 1fr; }
-  .manual-toolrail { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--rsdp-border); }
-  .tool-group-label { display: none; }
-  .tool-button { min-width: 64px; min-height: 48px; }
-  .manual-properties { grid-column: 1; }
-  .guide-shortcut { display: none; }
-}
-</style>
+<style scoped src="./ManualLayoutEditor.css"></style>

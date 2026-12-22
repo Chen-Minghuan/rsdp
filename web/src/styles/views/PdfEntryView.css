@@ -1,0 +1,261 @@
+.book {
+  padding: var(--rsdp-page-padding);
+  color: var(--rsdp-text);
+  max-width: 2100px;
+  margin: auto;
+}
+header,
+.row,
+nav,
+.record {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+h2 {
+  font-size: 21px;
+  margin: 0 18px 0 0;
+}
+h3 {
+  margin: 20px 0 14px;
+}
+button {
+  cursor: pointer;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+}
+button:disabled {
+  cursor: default;
+}
+nav button {
+  border-bottom: 2px solid transparent;
+  padding: 9px 10px;
+  color: var(--rsdp-text-secondary);
+}
+nav .on {
+  color: var(--rsdp-text);
+  border-color: currentColor;
+  font-weight: 600;
+}
+.spacer,
+.fill {
+  flex: 1;
+  min-width: 0;
+}
+.sub {
+  margin: 10px 0;
+}
+.filename {
+  max-width: 30vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+small,
+.drop span {
+  color: var(--rsdp-text-secondary);
+  font-size: 13px;
+}
+.warn,
+.issue {
+  color: var(--rsdp-warning);
+  font-size: 13px;
+}
+.issue {
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--rsdp-warning-bg);
+}
+.start,
+.results {
+  max-width: 1100px;
+  margin: 28px auto;
+}
+.drop,
+.empty {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-items: center;
+  justify-content: center;
+}
+.empty {
+  flex: 1;
+}
+.drop {
+  width: 100%;
+  background: var(--rsdp-card-bg);
+  padding: 64px 24px;
+  border: 1px dashed var(--rsdp-text-secondary);
+  border-radius: 12px;
+}
+.drop strong {
+  font-size: 19px;
+}
+.record,
+.result {
+  border-bottom: 1px solid var(--rsdp-border);
+  padding: 15px 12px;
+  width: 100%;
+  background: var(--rsdp-card-bg);
+}
+.record b {
+  flex: 1;
+  text-align: left;
+}
+.record:hover,
+.list button:hover,
+.thumb:hover,
+.drop:hover {
+  background: var(--rsdp-primary-suppl);
+}
+.desk {
+  display: grid;
+  grid-template-columns: 146px minmax(0, 1fr) minmax(335px, 29%);
+  height: calc(100dvh - 210px);
+  min-height: 540px;
+  background: var(--rsdp-card-bg);
+  border: 1px solid var(--rsdp-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.desk.clean {
+  grid-template-columns: 146px minmax(0, 1fr) minmax(410px, 46%);
+}
+.desk.collapsed {
+  grid-template-columns: 38px minmax(0, 1fr) minmax(350px, 32%);
+}
+.desk.clean.collapsed {
+  grid-template-columns: 38px minmax(0, 1fr) minmax(410px, 48%);
+}
+aside,
+.preview,
+.review {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: 10px;
+  padding: 14px;
+  overflow: auto;
+}
+aside {
+  padding: 12px 7px;
+  border-right: 1px solid var(--rsdp-border);
+  align-items: center;
+}
+.review {
+  border-left: 1px solid var(--rsdp-border);
+}
+.rail,
+.list,
+.scroll {
+  width: 100%;
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+  overscroll-behavior: contain;
+}
+.rail {
+  display: block;
+}
+.thumb {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid transparent;
+  padding: 5px;
+  border-radius: 6px;
+}
+.thumb button {
+  flex: 1;
+  font-size: 12px;
+  padding: 4px 0;
+}
+.thumb img {
+  display: block;
+  max-height: 100px;
+  width: 100%;
+  object-fit: contain;
+  margin-bottom: 4px;
+}
+.here,
+.list .here {
+  background: var(--rsdp-success-bg);
+  border-color: var(--rsdp-success);
+}
+.list button {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  padding: 12px;
+  width: 100%;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--rsdp-border);
+}
+.stage {
+  flex: 1;
+}
+.strip {
+  max-height: 78px;
+  overflow: auto;
+}
+details {
+  margin: 4px 0 8px;
+}
+summary {
+  cursor: pointer;
+  color: var(--rsdp-text-secondary);
+  padding: 4px 0;
+}
+.evidence {
+  max-height: 155px;
+  overflow: auto;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+@media (max-width: 1100px) {
+  .desk,
+  .desk.clean {
+    grid-template-columns: 118px minmax(0, 1fr) minmax(345px, 45%);
+  }
+}
+@media (max-width: 900px) {
+  .desk,
+  .desk.clean,
+  .desk.collapsed,
+  .desk.clean.collapsed {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+  }
+  aside {
+    align-items: flex-start;
+  }
+  .rail {
+    display: flex;
+    max-height: 110px;
+  }
+  .thumb {
+    min-width: 90px;
+  }
+  .thumb img {
+    height: 48px;
+  }
+  .preview {
+    height: 75vh;
+    min-height: 500px;
+  }
+  .review {
+    border-top: 1px solid var(--rsdp-border);
+  }
+  .list {
+    max-height: 280px;
+  }
+}

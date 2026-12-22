@@ -1,9 +1,22 @@
 <script setup lang="ts">
+import {
+  NAlert, NCard, NCheckbox, NDataTable, NEmpty, NForm, NFormItem, NInput, NModal, NRadio, NRadioGroup,
+  NSelect, NSpace, NSpin, NButton, NTag, NImage, useMessage
+} from 'naive-ui'
 import { computed, h, onMounted, ref } from 'vue'
-import { NButton, NCheckbox, NSpace, NTag, NImage, NRadioGroup, NRadio, NInput, useMessage } from 'naive-ui'
-import { listAllPendingSuspects, listSuspectClusters, listMergeHistory, dismissSuspect, batchMergeProducts, updateProduct, previewMerge, rollbackMerge } from '@/api/product'
+import {
+  listAllPendingSuspects,
+  listSuspectClusters,
+  listMergeHistory,
+  dismissSuspect,
+  batchMergeProducts,
+  updateProduct,
+  previewMerge,
+  rollbackMerge
+} from '@/api/product'
 import type { SuspectPairItem, SuspectSideInfo, SuspectCluster, MergeHistoryItem } from '@/types/product'
 import MergeProductDialog from '@/components/MergeProductDialog.vue'
+import { similarityTagType, formatCategoryPath } from '@/utils/mergeDisplay'
 
 /**
  * 归类工作台 V2：疑似同款配对的卡片式双栏对比。
@@ -47,7 +60,6 @@ const mergeConflicts = ref<{ memberId: string; rskuId: string; factoryCode: stri
 const mergeConfirmLoading = ref(false)
 
 const similarityOptions = [
-  { label: '全部相似度', value: null },
   { label: '≥ 99%（几乎同款）', value: 0.99 },
   { label: '≥ 98%', value: 0.98 },
   { label: '≥ 95%', value: 0.95 }
@@ -273,22 +285,6 @@ async function batchMerge() {
   }
 }
 
-/** 相似度档位着色：≥99% 几乎同款（红），≥95% 高相似（橙），其余灰 */
-function similarityTagType(similarity: number): 'error' | 'warning' | 'default' {
-  if (similarity >= 0.99) return 'error'
-  if (similarity >= 0.95) return 'warning'
-  return 'default'
-}
-
-function formatCategoryPath(raw: string | null): string {
-  if (!raw) return '-'
-  try {
-    const arr = JSON.parse(raw)
-    if (Array.isArray(arr)) return arr.join(' / ')
-  } catch { /* 非 JSON 原样展示 */ }
-  return raw
-}
-
 function openDetail(rspuId: string) {
   window.open(`/products/${rspuId}`, '_blank')
 }
@@ -460,6 +456,8 @@ onMounted(load)
         <n-select
           v-model:value="minSimilarity"
           :options="similarityOptions"
+          clearable
+          placeholder="全部相似度"
           size="small"
           style="width: 180px;"
         />
@@ -642,166 +640,4 @@ onMounted(load)
   </div>
 </template>
 
-<style scoped>
-.classification-page {
-  padding: 16px;
-}
-.pair-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.pair-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  border: 1px solid var(--rsdp-border-color, #e5e0d8);
-  border-radius: 8px;
-  padding: 12px;
-}
-.pair-check {
-  margin-top: 40px;
-  flex-shrink: 0;
-}
-.pair-body {
-  flex: 1;
-  display: grid;
-  grid-template-columns: 1fr 90px 1fr 90px;
-  gap: 12px;
-  align-items: center;
-}
-.pair-center {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-.pair-arrow {
-  color: #999;
-  font-size: 12px;
-}
-.pair-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.side-card {
-  border: 1px solid var(--rsdp-border-color, #ece7de);
-  border-radius: 6px;
-  padding: 8px;
-}
-.side-role {
-  font-size: 11px;
-  color: #999;
-  margin-bottom: 6px;
-}
-.side-main {
-  display: flex;
-  gap: 10px;
-}
-.side-image {
-  width: 96px;
-  height: 96px;
-  border-radius: 6px;
-  flex-shrink: 0;
-  background: #faf8f4;
-}
-.side-image-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px dashed #ccc;
-  color: #999;
-  font-size: 12px;
-}
-.side-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.side-name {
-  font-size: 14px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.side-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: #666;
-  flex-wrap: wrap;
-}
-.side-attrs span {
-  color: #666;
-}
-.side-link {
-  font-size: 12px;
-  color: #2080f0;
-  cursor: pointer;
-}
-.cluster-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.cluster-card {
-  border: 1px solid var(--rsdp-border-color, #e5e0d8);
-  border-radius: 8px;
-  padding: 12px;
-}
-.cluster-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 10px;
-}
-.cluster-pairs {
-  color: #999;
-  font-size: 12px;
-}
-.cluster-members {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.cluster-member {
-  position: relative;
-  width: 300px;
-}
-.member-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 2px 6px;
-}
-.member-target-hint {
-  font-size: 11px;
-  color: #666;
-}
-
-.member-sim {
-  margin-left: auto;
-  font-size: 11px;
-  color: #b58105;
-  background: rgba(255, 250, 235, 0.9);
-  border-radius: 4px;
-  padding: 0 4px;
-}
-.member-refs {
-  font-size: 11px;
-  color: #999;
-  margin-left: 8px;
-  line-height: 1.6;
-}
-.merge-member-summary {
-  margin-top: 8px;
-  font-size: 12px;
-  color: #666;
-  line-height: 1.8;
-}
-</style>
+<style scoped src="../styles/views/ProductClassificationView.css"></style>

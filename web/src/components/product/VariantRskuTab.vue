@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import {
+  NAlert, NImage, NSpace, NButton, NEmpty, NSpin, NTag
+} from 'naive-ui'
 import { computed, ref, watch } from 'vue'
-import { NButton, NEmpty, NSpin, NTag } from 'naive-ui'
 import { dictLabel, priceText } from '@/utils/productDetail'
 import type { DictItem } from '@/types/dict'
 import type { ProductDetail } from '@/types/product'

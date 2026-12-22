@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import {
+  NAlert, NButton, NCheckbox, NModal, NRadio, NRadioGroup, NSpace, NSpin, NTable, useMessage
+} from 'naive-ui'
 import '@/styles/productDialogs.css'
 import { computed, ref, watch } from 'vue'
-import { useMessage } from 'naive-ui'
 import { getDuplicateSuspects, mergeProducts, previewMerge } from '@/api/product'
 import type { DuplicateSuspectItem, MergeConflictItem, MergePreviewResult } from '@/types/product'
 

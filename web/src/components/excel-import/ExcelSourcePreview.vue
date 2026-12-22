@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { NSpin } from 'naive-ui'
 import { computed, onMounted, ref } from 'vue'
 import { getExcelAiPreviewRowImages } from '@/api/product'
 import type { PreviewRowImage } from '@/types/product'

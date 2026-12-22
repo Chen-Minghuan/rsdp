@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import {
+  NAlert, NButton, NCheckbox, NEmpty, NImage, NInput,
+  NInputNumber, NSelect, NSpace, NTag, NText
+} from 'naive-ui'
 import { computed, ref } from 'vue'
 import { getExcelAiPreviewRowImages } from '@/api/product'
 import { useExcelImportStore } from '@/stores/excelImport'

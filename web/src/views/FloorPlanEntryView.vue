@@ -1,85 +1,48 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, toRaw, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import axios from 'axios'
 import {
-  NAlert,
-  NButton,
-  NCard,
-  NEmpty,
-  NInput,
-  NInputNumber,
-  NModal,
-  NRadioButton,
-  NRadioGroup,
-  NSelect,
-  NSpace,
-  NSpin,
-  NStep,
-  NSteps,
-  NTag,
-  NUpload,
-  useDialog,
-  useMessage,
-  type UploadFileInfo
+  NAlert, NButton, NCard, NEmpty, NInput, NInputNumber, NModal, NSelect, NSpace, NStep, NSteps, NTag,
+  type UploadFileInfo, useDialog, useMessage
 } from 'naive-ui'
+import {
+  computed, onMounted, onUnmounted, ref, toRaw, watch
+} from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  analyzeFloorPlan, confirmManualFloorPlanLayout, confirmFloorPlanRooms, createManualFloorPlan,
+  getFloorPlanAnalysis, saveManualFloorPlanFurniture, saveManualFloorPlanLayout
+} from '@/api/floorPlan'
+import { listDicts } from '@/api/dict'
+import { listProjects } from '@/api/project'
+import { useRequestAbort } from '@/composables/useRequestAbort'
+import { useFloorPlanScene } from '@/composables/useFloorPlanScene'
+import { meanMmPerPx } from '@/types/floorPlan'
+import type {
+  CalibSegment, DimensionConfidence, EditableRoom, FloorPlanAnalysisResponse, FloorPlanAnalysisStatus,
+  FloorPlanDrawingBounds, FloorPlanQualityIssue, FloorPlanRoom, FloorPlanInputMode,
+  FloorPlanScaleCandidate, FloorPlanScaleSuggestion, ManualFloorPlanLayout, RoomBBox,
+  SofaWallDirection
+} from '@/types/floorPlan'
+import { SCENE_CAPABILITY_STATUS_TEXT } from '@/types/floorPlanScene'
+import { furnitureAnchorMm, furnitureKey, isFurnitureOutOfScene, mmPointToNormalized, sceneCandidateReasonText } from '@/utils/floorPlanScene'
+import type { DictItem } from '@/types/dict'
+import { useFloorPlanPlacement } from '@/composables/useFloorPlanPlacement'
+import { useFloorPlanScheme } from '@/composables/useFloorPlanScheme'
+import FloorPlanResultStep from '@/components/floorplan/FloorPlanResultStep.vue'
+import FloorPlanSchemeStep from '@/components/floorplan/FloorPlanSchemeStep.vue'
+import FloorPlanSourceStep from '@/components/floorplan/FloorPlanSourceStep.vue'
+import axios from 'axios'
 import PageContainer from '@/components/PageContainer.vue'
 import StatusPill from '@/components/StatusPill.vue'
 import FloorPlanEditor from '@/components/floorplan/FloorPlanEditor.vue'
 import SceneRevisionBar from '@/components/floorplan/SceneRevisionBar.vue'
 import FurniturePanel from '@/components/floorplan/FurniturePanel.vue'
 import ManualLayoutEditor from '@/components/floorplan/ManualLayoutEditor.vue'
-import {
-  analyzeFloorPlan,
-  confirmManualFloorPlanLayout,
-  confirmFloorPlanRooms,
-  createManualFloorPlan,
-  generateFloorPlanScheme,
-  getFloorPlanAnalysis,
-  saveManualFloorPlanFurniture,
-  saveManualFloorPlanLayout
-} from '@/api/floorPlan'
-import { listDicts } from '@/api/dict'
-import { listProjects } from '@/api/project'
-import { getSchemeDetail } from '@/api/scheme'
-import { getProductDetail } from '@/api/product'
-import { listVariantsByRspu } from '@/api/variant'
-import { useRequestAbort } from '@/composables/useRequestAbort'
-import { useFloorPlanScene } from '@/composables/useFloorPlanScene'
-import { useSelectionStore, describeAddManyResult } from '@/stores/selection'
-import { meanMmPerPx } from '@/types/floorPlan'
-import type {
-  CalibSegment,
-  DimensionConfidence,
-  EditableRoom,
-  FloorPlanAnalysisResponse,
-  FloorPlanAnalysisStatus,
-  FloorPlanDrawingBounds,
-  FloorPlanQualityIssue,
-  FloorPlanRoom,
-  FloorPlanInputMode,
-  FloorPlanScaleCandidate,
-  FloorPlanScaleSuggestion,
-  ManualFloorPlanLayout,
-  RoomBBox,
-  SofaWallDirection
-} from '@/types/floorPlan'
-import { SCENE_CAPABILITY_STATUS_TEXT } from '@/types/floorPlanScene'
-import {
-  furnitureAnchorMm,
-  furnitureKey,
-  isFurnitureOutOfScene,
-  mmPointToNormalized,
-  sceneCandidateReasonText
-} from '@/utils/floorPlanScene'
-import type { DictItem } from '@/types/dict'
 
 const router = useRouter()
 const route = useRoute()
 const signal = useRequestAbort()
 const message = useMessage()
 const dialog = useDialog()
-const selectionStore = useSelectionStore()
 
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024
 /** CAD 文件（DWG/DXF）大小上限：图纸矢量数据较大，放宽到 20MB。 */
@@ -491,32 +454,9 @@ const targetRoomIds = ref<string[]>([])
 const stylePreference = ref<string | null>(null)
 const budgetLimit = ref<number | null>(null)
 const sofaWall = ref<SofaWallDirection>('width')
-const generating = ref(false)
 
 // ---------- 步骤 4：完成 ----------
 const schemeId = ref('')
-
-/** 步骤 4 摆放示意中的单个产品占位矩形（mm 坐标系，原点在目标空间框左上角）。 */
-interface PlacementItem {
-  key: string
-  name: string
-  x: number
-  y: number
-  w: number
-  d: number
-}
-
-/** 步骤 4 摆放示意的空间分组（多空间方案时每空间一块；单空间恒为单组，行为不变）。 */
-interface PlacementGroup {
-  roomId: string
-  roomName: string
-  room: EditableRoom
-  items: PlacementItem[]
-}
-
-// ---------- 步骤 4：产品摆放示意（纯前端） ----------
-const placementGroups = ref<PlacementGroup[]>([])
-const placementLoading = ref(false)
 
 // ---------- 字典 ----------
 const roomTypeDicts = ref<DictItem[]>([])
@@ -553,13 +493,13 @@ const targetRooms = computed(() =>
   rooms.value.filter(r => r.roomId !== null && targetRoomIds.value.includes(r.roomId))
 )
 
-/** 可绘制摆放示意的目标空间（需带 bbox 与尺寸，不满足的空间跳过）。 */
-const placementRooms = computed(() =>
-  targetRooms.value.filter(r => r.bbox && r.widthMm && r.depthMm)
-)
-
-/** 步骤 4 摆放示意展示条件：需有本地原图 + 至少一个可绘制空间（PDF/历史页跳入无原图时整块隐藏）。 */
-const canShowPlacement = computed(() => !!editorImageUrl.value && placementRooms.value.length > 0)
+const { placementGroups, placementLoading, canShowPlacement, loadPlacement } = useFloorPlanPlacement({ targetRooms, editorImageUrl, signal, schemeId, roomTypeName, sofaWall })
+const {
+  generating, handleGenerateScheme, goSchemeDetail, addingToBasket, handleAddSchemeToBasket
+} = useFloorPlanScheme({
+  analysisId, currentStep, errorMessage, schemeId, targetRoomIds, stylePreference, budgetLimit,
+  sofaWall, loadPlacement, signal
+})
 
 function roomTypeName(code: string): string {
   return roomTypeDicts.value.find(d => d.dictCode === code)?.dictName ?? code
@@ -964,242 +904,6 @@ async function handleConfirmRooms() {
   }
 }
 
-async function handleGenerateScheme() {
-  if (targetRoomIds.value.length === 0) {
-    errorMessage.value = '请选择目标空间'
-    return
-  }
-  generating.value = true
-  errorMessage.value = ''
-  try {
-    // 单空间提交 roomId（行为不变）；多空间提交 roomIds（后端逐空间搭配合并落一个 scheme）
-    const target = targetRoomIds.value.length === 1
-      ? { roomId: targetRoomIds.value[0] }
-      : { roomIds: [...targetRoomIds.value] }
-    const result = await generateFloorPlanScheme(analysisId.value, {
-      ...target,
-      stylePreference: stylePreference.value || undefined,
-      budgetLimit: budgetLimit.value ?? undefined,
-      sofaWall: sofaWall.value
-    }, { signal })
-    schemeId.value = result.schemeId
-    currentStep.value = 4
-    loadPlacement()
-  } catch (e) {
-    if (axios.isCancel(e)) return
-    errorMessage.value = e instanceof Error ? e.message : '生成搭配方案失败，请重试'
-  } finally {
-    generating.value = false
-  }
-}
-
-// ---------- 步骤 4：产品摆放示意 ----------
-
-/**
- * 解析变体 dimensions 为宽×深（mm）。
- * 优先按结构化 JSON（{"w":560,"d":580,"unit":"mm"}）解析；
- * 存量非结构化原文（如 "2200×900×450" / "4.2m*3.8m"）取前两段数字，小于 100 视为米制换算。
- * 解析失败返回 null（该产品跳过不画）。
- */
-function parseDimsMm(dimensions?: string | null): { w: number; d: number } | null {
-  if (!dimensions) return null
-  try {
-    const dim = JSON.parse(dimensions) as { w?: number; d?: number }
-    if (dim && typeof dim.w === 'number' && typeof dim.d === 'number' && dim.w > 0 && dim.d > 0) {
-      return { w: dim.w, d: dim.d }
-    }
-  } catch {
-    // 非 JSON 原文走正则兜底
-  }
-  const m = dimensions.match(/(\d+(?:\.\d+)?)\s*(?:m(?![a-z])|mm|毫米)?\s*[×xX*]\s*(\d+(?:\.\d+)?)/)
-  if (!m) return null
-  let w = parseFloat(m[1])
-  let d = parseFloat(m[2])
-  if (w < 100) w *= 1000
-  if (d < 100) d *= 1000
-  return w > 0 && d > 0 ? { w, d } : null
-}
-
-/** 拉取单个方案产品的品类与宽深尺寸（详情或尺寸拉取失败返回 null，跳过不画）。 */
-async function fetchPlacementSource(
-  item: { rspuId: string; rspuName: string; spaceTag?: string | null }
-): Promise<{ key: string; name: string; categoryCode: string; spaceTag: string | null; dims: { w: number; d: number } } | null> {
-  try {
-    const [detail, variants] = await Promise.all([
-      getProductDetail(item.rspuId, { signal }),
-      listVariantsByRspu(item.rspuId, { signal })
-    ])
-    const dims = variants.map(v => parseDimsMm(v.dimensions)).find(d => d !== null)
-    if (!dims) return null
-    return {
-      key: item.rspuId,
-      name: item.rspuName,
-      categoryCode: detail.rspu.categoryCode,
-      spaceTag: item.spaceTag ?? null,
-      dims
-    }
-  } catch (e) {
-    if (axios.isCancel(e)) throw e
-    return null
-  }
-}
-
-/** 将 mm 坐标矩形钳制到空间范围内（产品大于空间时按空间上限绘制）。 */
-function clampRect(rect: { x: number; y: number; w: number; d: number }, roomW: number, roomD: number) {
-  const w = Math.min(rect.w, roomW)
-  const d = Math.min(rect.d, roomD)
-  return {
-    ...rect,
-    w,
-    d,
-    x: Math.min(Math.max(rect.x, 0), roomW - w),
-    y: Math.min(Math.max(rect.y, 0), roomD - d)
-  }
-}
-
-/**
- * 简化布局（KISS）：沙发贴所选墙居中，茶几居中于沙发前（400mm 通道），
- * 电视柜贴沙发对面墙，休闲椅排在沙发旁；其余品类不参与绘制。
- */
-function layoutPlacements(
-  products: Array<{ key: string; name: string; categoryCode: string; dims: { w: number; d: number } }>,
-  roomW: number,
-  roomD: number,
-  wall: SofaWallDirection
-): PlacementItem[] {
-  const alongWidth = wall !== 'depth'
-  const placed: PlacementItem[] = []
-  const sofa = products.find(p => p.categoryCode === 'SF')
-  let sofaRect: { x: number; y: number; w: number; d: number } | null = null
-  if (sofa) {
-    // 沙发长度沿墙方向：开间墙沿 x 轴，进深墙沿 y 轴（旋转 90°）
-    sofaRect = alongWidth
-      ? { x: (roomW - sofa.dims.w) / 2, y: 0, w: sofa.dims.w, d: sofa.dims.d }
-      : { x: 0, y: (roomD - sofa.dims.w) / 2, w: sofa.dims.d, d: sofa.dims.w }
-    placed.push({ key: sofa.key, name: sofa.name, ...clampRect(sofaRect, roomW, roomD) })
-  }
-  const teaTable = products.find(p => p.categoryCode === 'TB')
-  if (teaTable && sofaRect) {
-    const rect = alongWidth
-      ? { x: sofaRect.x + (sofaRect.w - teaTable.dims.w) / 2, y: sofaRect.y + sofaRect.d + 400, w: teaTable.dims.w, d: teaTable.dims.d }
-      : { x: sofaRect.x + sofaRect.w + 400, y: sofaRect.y + (sofaRect.d - teaTable.dims.d) / 2, w: teaTable.dims.d, d: teaTable.dims.w }
-    placed.push({ key: teaTable.key, name: teaTable.name, ...clampRect(rect, roomW, roomD) })
-  }
-  const tvCabinet = products.find(p => p.categoryCode === 'FC')
-  if (tvCabinet) {
-    const rect = alongWidth
-      ? { x: (roomW - tvCabinet.dims.w) / 2, y: roomD - tvCabinet.dims.d, w: tvCabinet.dims.w, d: tvCabinet.dims.d }
-      : { x: roomW - tvCabinet.dims.d, y: (roomD - tvCabinet.dims.w) / 2, w: tvCabinet.dims.d, d: tvCabinet.dims.w }
-    placed.push({ key: tvCabinet.key, name: tvCabinet.name, ...clampRect(rect, roomW, roomD) })
-  }
-  products
-    .filter(p => p.categoryCode === 'FS')
-    .forEach((chair, i) => {
-      const base = sofaRect ?? { x: 0, y: 0, w: 0, d: 0 }
-      const rect = alongWidth
-        ? { x: base.x + base.w + 300, y: base.y + i * (chair.dims.d + 200), w: chair.dims.w, d: chair.dims.d }
-        : { x: base.x + i * (chair.dims.d + 200), y: base.y + base.d + 300, w: chair.dims.d, d: chair.dims.w }
-      placed.push({ key: `${chair.key}-${i}`, name: chair.name, ...clampRect(rect, roomW, roomD) })
-    })
-  return placed
-}
-
-/**
- * 方案生成成功后拉取方案明细与产品尺寸，按目标空间分组计算摆放示意：
- * 产品按空间分区标签（spaceTag）匹配空间类型名归组，匹配不到的归入第一个空间；
- * 无本地原图（PDF/历史页跳入）或空间无 bbox/尺寸时对应空间跳过。
- */
-async function loadPlacement() {
-  placementGroups.value = []
-  const roomsToDraw = placementRooms.value
-  if (!editorImageUrl.value || roomsToDraw.length === 0) return
-  placementLoading.value = true
-  try {
-    const scheme = await getSchemeDetail(schemeId.value, { signal })
-    const sources = (await Promise.all(
-      (scheme.items ?? []).map(item => fetchPlacementSource(item))
-    )).filter((s): s is NonNullable<typeof s> => s !== null)
-    const buckets = roomsToDraw.map(room => ({
-      roomId: room.roomId as string,
-      roomName: roomTypeName(room.roomType),
-      room,
-      sources: [] as typeof sources
-    }))
-    for (const source of sources) {
-      const bucket = buckets.find(b => b.roomName === source.spaceTag) ?? buckets[0]
-      bucket.sources.push(source)
-    }
-    placementGroups.value = buckets.map(b => ({
-      roomId: b.roomId,
-      roomName: b.roomName,
-      room: b.room,
-      items: layoutPlacements(
-        b.sources,
-        b.room.widthMm as number,
-        b.room.depthMm as number,
-        sofaWall.value
-      )
-    }))
-  } catch (e) {
-    if (axios.isCancel(e)) return
-    // 摆放示意是辅助展示，失败不阻断主流程
-    placementGroups.value = []
-  } finally {
-    placementLoading.value = false
-  }
-}
-
-/** 摆放示意矩形定位（mm → 相对户型图百分比）。 */
-function placementStyle(item: PlacementItem, room: EditableRoom) {
-  const bbox = room.bbox
-  if (!bbox || !room.widthMm || !room.depthMm) return {}
-  return {
-    left: `${(bbox.x + (item.x / room.widthMm) * bbox.w) * 100}%`,
-    top: `${(bbox.y + (item.y / room.depthMm) * bbox.h) * 100}%`,
-    width: `${(item.w / room.widthMm) * bbox.w * 100}%`,
-    height: `${(item.d / room.depthMm) * bbox.h * 100}%`
-  }
-}
-
-function goSchemeDetail() {
-  if (schemeId.value) {
-    router.push(`/schemes/${schemeId.value}`)
-  }
-}
-
-// ---------- 选品篮 ----------
-const addingToBasket = ref(false)
-
-/** 步骤 4：把已生成方案的全部产品加入选品篮（沿用方案的数量与空间分区标签）。 */
-async function handleAddSchemeToBasket() {
-  if (!schemeId.value || addingToBasket.value) return
-  addingToBasket.value = true
-  try {
-    const scheme = await getSchemeDetail(schemeId.value, { signal })
-    const result = selectionStore.addMany(
-      (scheme.items ?? []).map(item => ({
-        rspuId: item.rspuId,
-        productName: item.rspuName,
-        primaryImageUrl: item.primaryImageUrl,
-        retailPrice: item.salePrice ?? undefined,
-        minFactoryPrice: item.factoryPrice ?? undefined,
-        quantity: item.quantity ?? 1,
-        spaceTag: item.spaceTag ?? null
-      }))
-    )
-    if (result.added > 0) {
-      message.success(describeAddManyResult(result))
-    } else {
-      message.warning(describeAddManyResult(result))
-    }
-  } catch (e) {
-    if (axios.isCancel(e)) return
-    message.error(e instanceof Error ? e.message : '加入选品篮失败')
-  } finally {
-    addingToBasket.value = false
-  }
-}
-
 function resetAll() {
   if (pollTimer) {
     clearTimeout(pollTimer)
@@ -1376,120 +1080,26 @@ onUnmounted(() => {
       </n-alert>
 
       <!-- 步骤 1：上传 -->
-      <n-card v-if="currentStep === 1" :title="entryMode === 'manual' ? '设置空白画布' : '创建空间布局'" :class="{ 'manual-create-card': entryMode === 'manual' }">
-        <n-spin :show="uploading || analyzing">
-          <n-space vertical :size="16">
-            <n-radio-group v-model:value="entryMode" :disabled="uploading || analyzing">
-              <n-radio-button value="upload">上传图纸识别</n-radio-button>
-              <n-radio-button value="manual">无图纸手画</n-radio-button>
-            </n-radio-group>
-
-            <template v-if="entryMode === 'upload'">
-              <p class="hint-text">
-                单独上传户型图片走 AI 识别；图片 + CAD 一起上传走 CAD 精确解析（图片做底图叠加精确空间轮廓）；也可仅传 CAD（无底图）。识别结果均可在下一步人工修正。
-              </p>
-              <n-space vertical :size="8" align="start">
-                <span class="hint-text">户型图片（展示用，JPG / PNG / PDF ≤10MB）</span>
-                <n-upload
-                  v-model:file-list="fileList"
-                  :default-upload="false"
-                  accept=".jpg,.jpeg,.png,.pdf"
-                  :max="1"
-                  :disabled="uploading || analyzing"
-                  @change="handleFileChange"
-                >
-                  <n-button>选择户型图片</n-button>
-                </n-upload>
-                <span class="hint-text">CAD 文件（精确数据，DWG / DXF ≤20MB，可选）</span>
-                <n-upload
-                  v-model:file-list="cadFileList"
-                  :default-upload="false"
-                  accept=".dwg,.dxf"
-                  :max="1"
-                  :disabled="uploading || analyzing"
-                  @change="handleCadFileChange"
-                >
-                  <n-button secondary>选择 CAD 文件</n-button>
-                </n-upload>
-              </n-space>
-            </template>
-            <template v-else>
-              <div class="manual-create-intro">
-                <span class="manual-create-index">01</span>
-                <div>
-                  <strong>进入无限画布</strong>
-                  <p>首次进入默认显示约 18 × 12 米的视野，仅用于方便开始绘制，不是画布边界。之后可向任意方向平移、缩放、绘制；重新打开时会适应已有内容。</p>
-                </div>
-              </div>
-              <div class="manual-create-grid">
-                <div class="manual-create-field">
-                  <span>第一次打开</span>
-                  <strong>约 18 × 12 米</strong>
-                  <small>仅是默认可见范围</small>
-                </div>
-                <div class="manual-create-field">
-                  <span>绘图范围</span>
-                  <strong>无限延伸</strong>
-                  <small>不限制空间实际尺寸与位置</small>
-                </div>
-                <label class="manual-create-field">
-                  <span>网格精度</span>
-                  <n-input-number v-model:value="manualGridMm" :min="10" :max="1000" :step="10" />
-                  <small>默认 50mm；数值输入可精确到 1mm</small>
-                </label>
-              </div>
-            </template>
-
-            <n-space align="center" :size="12" :class="{ 'manual-create-meta': entryMode === 'manual' }">
-              <n-select
-                v-model:value="uploadProjectId"
-                :options="projectOptions"
-                clearable
-                filterable
-                placeholder="归属项目（可选）"
-                :disabled="uploading || analyzing"
-                style="width: 240px;"
-              />
-              <n-input
-                v-model:value="sourceName"
-                placeholder="户型名称（可选），如：滨江华府 3-2-1 东边套"
-                :disabled="uploading || analyzing"
-                style="width: 300px;"
-              />
-            </n-space>
-            <n-input
-              v-if="entryMode === 'upload'"
-              v-model:value="hint"
-              type="textarea"
-              placeholder="补充说明（可选），如：这是三室两厅，客厅朝南"
-              :autosize="{ minRows: 2, maxRows: 4 }"
-              :disabled="uploading || analyzing"
-              style="max-width: 480px;"
-            />
-            <n-space align="center">
-              <n-button
-                v-if="entryMode === 'upload'"
-                type="primary"
-                :disabled="(!selectedFile && !selectedCadFile) || uploading || analyzing"
-                :loading="uploading"
-                @click="handleAnalyze"
-              >
-                开始识别
-              </n-button>
-              <n-button
-                v-else
-                type="primary"
-                :loading="uploading"
-                :disabled="uploading || analyzing"
-                @click="handleCreateManualLayout"
-              >
-                开始绘制
-              </n-button>
-              <span v-if="analyzing" class="hint-text">{{ cadOnlyUpload ? 'CAD 解析中，正在识别空间与家具…' : 'AI 正在识别空间与尺寸，请稍候…' }}</span>
-            </n-space>
-          </n-space>
-        </n-spin>
-      </n-card>
+      <FloorPlanSourceStep
+        v-if="currentStep === 1"
+        v-model:entry-mode="entryMode"
+        v-model:file-list="fileList"
+        v-model:cad-file-list="cadFileList"
+        v-model:manual-grid-mm="manualGridMm"
+        v-model:upload-project-id="uploadProjectId"
+        v-model:source-name="sourceName"
+        v-model:hint="hint"
+        :uploading="uploading"
+        :analyzing="analyzing"
+        :project-options="projectOptions"
+        :selected-file="selectedFile"
+        :selected-cad-file="selectedCadFile"
+        :cad-only-upload="cadOnlyUpload"
+        :handle-analyze="handleAnalyze"
+        :handle-create-manual-layout="handleCreateManualLayout"
+        :handle-file-change="handleFileChange"
+        :handle-cad-file-change="handleCadFileChange"
+      />
 
       <!-- 无图纸步骤 2：独立绘图工作台（不复用上传识别流程） -->
       <section v-if="currentStep === 2 && isManualGeometry" class="manual-stage">
@@ -1909,115 +1519,37 @@ onUnmounted(() => {
       </n-card>
 
       <!-- 步骤 3：搭配生成 -->
-      <n-card v-if="currentStep === 3" :title="isManualFlow ? '设置搭配条件' : '生成搭配方案'">
-        <n-spin :show="generating">
-          <n-space vertical :size="16">
-            <n-button v-if="isManualGeometry && !readonlyMode" secondary @click="currentStep = 2">返回画布摆放家具</n-button>
-            <p class="hint-text">
-              系统将按空间尺寸硬规则从产品库筛选候选，再由 AI 按风格协调性终审，生成一套搭配方案（落入方案列表，可转报价单）；选择多个空间时将逐空间搭配并合并为一套方案。
-            </p>
-            <n-space align="center" :size="12">
-              <n-select
-                v-model:value="targetRoomIds"
-                :options="targetRoomOptions"
-                placeholder="目标空间（可多选）"
-                multiple
-                clearable
-                max-tag-count="responsive"
-                style="width: 320px;"
-              />
-              <n-select
-                v-model:value="stylePreference"
-                :options="styleOptions"
-                placeholder="风格偏好"
-                clearable
-                style="width: 180px;"
-              />
-              <n-input-number
-                v-model:value="budgetLimit"
-                :min="0"
-                :max="99999999"
-                placeholder="预算上限（可选）"
-                clearable
-                style="width: 200px;"
-              >
-                <template #prefix>
-                  ¥
-                </template>
-              </n-input-number>
-            </n-space>
-            <n-space align="center" :size="12">
-              <span class="hint-text">沙发靠墙方向</span>
-              <n-radio-group v-model:value="sofaWall" size="small">
-                <n-radio-button value="width">开间方向墙</n-radio-button>
-                <n-radio-button value="depth">进深方向墙</n-radio-button>
-              </n-radio-group>
-              <n-button
-                type="primary"
-                :loading="generating"
-                :disabled="!canGenerate"
-                @click="handleGenerateScheme"
-              >
-                生成搭配
-              </n-button>
-            </n-space>
-            <span v-if="generating" class="hint-text">正在筛选产品并生成搭配，请稍候…</span>
-          </n-space>
-        </n-spin>
-      </n-card>
+      <FloorPlanSchemeStep
+        v-if="currentStep === 3"
+        v-model:current-step="currentStep"
+        v-model:target-room-ids="targetRoomIds"
+        v-model:style-preference="stylePreference"
+        v-model:budget-limit="budgetLimit"
+        v-model:sofa-wall="sofaWall"
+        :is-manual-flow="isManualFlow"
+        :is-manual-geometry="isManualGeometry"
+        :readonly-mode="readonlyMode"
+        :generating="generating"
+        :can-generate="canGenerate"
+        :target-room-options="targetRoomOptions"
+        :style-options="styleOptions"
+        :handle-generate-scheme="handleGenerateScheme"
+      />
 
       <!-- 步骤 4：完成 -->
-      <n-card v-if="currentStep === 4" :title="isManualFlow ? '手绘空间搭配已生成' : '方案已生成'">
-        <n-space vertical :size="16">
-          <n-alert type="success" :show-icon="false">
-            搭配方案已生成并落入方案列表，方案编号：<span class="rsdp-mono">{{ schemeId }}</span>
-          </n-alert>
-          <!-- 产品摆放示意（纯前端；无本地原图时整块隐藏；多空间按空间分组各画一块） -->
-          <div v-if="canShowPlacement" class="placement-pane">
-            <p class="hint-text">
-              产品摆放示意：按产品宽深等比绘制占位矩形（沙发贴所选墙、茶几居中于沙发前），仅作布局参考；无尺寸数据的产品未绘制。
-            </p>
-            <n-spin :show="placementLoading">
-              <div class="placement-groups">
-                <div v-for="group in placementGroups" :key="group.roomId" class="placement-group">
-                  <p v-if="placementGroups.length > 1" class="hint-text">
-                    {{ group.roomName }}（<span class="rsdp-mono">{{ group.room.widthMm ?? '?' }}×{{ group.room.depthMm ?? '?' }}</span>mm）
-                  </p>
-                  <div class="room-image-wrap placement-wrap">
-                    <img :src="editorImageUrl" alt="户型图" class="room-image">
-                    <div
-                      v-if="group.room.bbox"
-                      class="placement-room"
-                      :style="{
-                        left: `${(group.room.bbox?.x ?? 0) * 100}%`,
-                        top: `${(group.room.bbox?.y ?? 0) * 100}%`,
-                        width: `${(group.room.bbox?.w ?? 0) * 100}%`,
-                        height: `${(group.room.bbox?.h ?? 0) * 100}%`
-                      }"
-                    />
-                    <div
-                      v-for="item in group.items"
-                      :key="item.key"
-                      class="placement-item"
-                      :style="placementStyle(item, group.room)"
-                    >
-                      <span class="placement-name">{{ item.name }}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <p v-if="!placementLoading && placementGroups.every(g => g.items.length === 0)" class="hint-text">
-                方案产品均无可用尺寸数据，未生成摆放示意。
-              </p>
-            </n-spin>
-          </div>
-          <n-space>
-            <n-button type="primary" @click="goSchemeDetail">查看方案详情</n-button>
-            <n-button :loading="addingToBasket" @click="handleAddSchemeToBasket">全部加入选品篮</n-button>
-            <n-button quaternary @click="resetAll">{{ isManualFlow ? '再画一个空间布局' : '再上传一张户型图' }}</n-button>
-          </n-space>
-        </n-space>
-      </n-card>
+      <FloorPlanResultStep
+        v-if="currentStep === 4"
+        :is-manual-flow="isManualFlow"
+        :scheme-id="schemeId"
+        :can-show-placement="canShowPlacement"
+        :placement-loading="placementLoading"
+        :placement-groups="placementGroups"
+        :editor-image-url="editorImageUrl"
+        :go-scheme-detail="goSchemeDetail"
+        :adding-to-basket="addingToBasket"
+        :handle-add-scheme-to-basket="handleAddSchemeToBasket"
+        :reset-all="resetAll"
+      />
     </n-space>
 
     <!-- 步骤 2 全屏精细编辑：内嵌同一编辑器组件，rooms/选中/标定比例均为宿主状态，关闭回到原布局不丢状态 -->
@@ -2139,663 +1671,4 @@ onUnmounted(() => {
   </PageContainer>
 </template>
 
-<style scoped>
-.hint-text {
-  margin: 0;
-  font-size: 13px;
-  color: var(--rsdp-text-secondary);
-}
-
-.manual-process {
-  display: grid;
-  grid-template-columns: 190px minmax(0, 1fr);
-  min-height: 86px;
-  border: 1px solid var(--rsdp-border);
-  background: var(--rsdp-card-bg);
-}
-
-.manual-process-intro {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 4px;
-  padding: 16px 20px;
-  color: #fff;
-  background: var(--rsdp-primary);
-}
-
-.manual-process-intro span {
-  font-family: var(--rsdp-font-mono);
-  font-size: 9px;
-  letter-spacing: .16em;
-  opacity: .66;
-}
-
-.manual-process-intro strong {
-  font-size: 15px;
-  font-weight: 500;
-  letter-spacing: .08em;
-}
-
-.manual-process ol {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.manual-process li {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 16px 18px;
-  color: var(--rsdp-text-secondary);
-}
-
-.manual-process li:not(:last-child)::after {
-  position: absolute;
-  right: 0;
-  width: 1px;
-  height: 34px;
-  background: var(--rsdp-border);
-  content: '';
-}
-
-.manual-step-number {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 30px;
-  place-items: center;
-  border: 1px solid var(--rsdp-border);
-  color: var(--rsdp-text-secondary);
-  font-family: var(--rsdp-font-mono);
-  font-size: 10px;
-}
-
-.manual-step-copy {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.manual-step-copy strong {
-  color: var(--rsdp-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.manual-step-copy small {
-  overflow: hidden;
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.manual-process li.active {
-  background: color-mix(in srgb, var(--rsdp-primary) 5%, transparent);
-}
-
-.manual-process li.active .manual-step-number {
-  border-color: var(--rsdp-primary);
-  color: #fff;
-  background: var(--rsdp-primary);
-}
-
-.manual-process li.active .manual-step-copy strong,
-.manual-process li.complete .manual-step-copy strong {
-  color: var(--rsdp-text);
-}
-
-.manual-process li.complete .manual-step-number {
-  border-color: var(--rsdp-success);
-  color: var(--rsdp-success);
-}
-
-.manual-stage {
-  border: 1px solid var(--rsdp-border);
-  background: var(--rsdp-card-bg);
-}
-
-.manual-stage-header {
-  display: flex;
-  align-items: stretch;
-  justify-content: space-between;
-  gap: 28px;
-  padding: 22px 24px;
-  border-bottom: 1px solid var(--rsdp-border);
-}
-
-.manual-stage-copy {
-  display: flex;
-  max-width: 680px;
-  flex-direction: column;
-  justify-content: center;
-  gap: 6px;
-}
-
-.manual-stage-eyebrow {
-  color: var(--rsdp-primary);
-  font-family: var(--rsdp-font-mono);
-  font-size: 9px;
-  letter-spacing: .16em;
-}
-
-.manual-stage-copy h2 {
-  margin: 0;
-  color: var(--rsdp-text);
-  font-family: var(--rsdp-font-display);
-  font-size: 22px;
-  font-weight: 400;
-}
-
-.manual-stage-copy p {
-  margin: 0;
-  color: var(--rsdp-text-secondary);
-  font-size: 12px;
-  line-height: 1.7;
-}
-
-.manual-stage-meta {
-  display: grid;
-  min-width: 420px;
-  grid-template-columns: repeat(3, minmax(110px, 1fr));
-  border-left: 1px solid var(--rsdp-border);
-}
-
-.manual-stage-meta > div {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  justify-content: center;
-  gap: 6px;
-  padding: 0 18px;
-  border-right: 1px solid var(--rsdp-border);
-}
-
-.manual-stage-meta > div:last-child { border-right: 0; }
-.manual-stage-meta span { color: var(--rsdp-text-secondary); font-size: 10px; }
-.manual-stage-meta strong { overflow: hidden; color: var(--rsdp-text); font-family: var(--rsdp-font-mono); font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.manual-stage-meta strong.pending { color: var(--rsdp-warning); }
-
-.manual-contextbar {
-  display: flex;
-  min-height: 48px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 7px 16px;
-  border-bottom: 1px solid var(--rsdp-border);
-  color: var(--rsdp-text-secondary);
-  background: color-mix(in srgb, var(--rsdp-bg) 72%, var(--rsdp-card-bg));
-  font-size: 11px;
-}
-
-.manual-contextbar > div { display: flex; align-items: center; gap: 10px; }
-.context-label { font-size: 10px; letter-spacing: .08em; }
-.context-value { color: var(--rsdp-text); }
-.context-value.muted { color: var(--rsdp-text-secondary); }
-.manual-readonly-note { padding: 9px 16px; border-bottom: 1px solid var(--rsdp-border); color: var(--rsdp-text-secondary); background: var(--rsdp-info-bg); font-size: 12px; }
-
-.manual-stage-footer {
-  display: flex;
-  min-height: 74px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 12px 16px;
-  border-top: 1px solid var(--rsdp-border);
-}
-
-.manual-save-state { display: flex; align-items: center; gap: 10px; }
-.manual-save-state > span { width: 7px; height: 7px; background: var(--rsdp-success); }
-.manual-save-state > span.dirty { background: var(--rsdp-warning); }
-.manual-save-state > div { display: flex; flex-direction: column; gap: 2px; }
-.manual-save-state strong { color: var(--rsdp-text); font-size: 12px; font-weight: 500; }
-.manual-save-state small { color: var(--rsdp-text-secondary); font-size: 10px; }
-.manual-stage-actions { display: flex; align-items: center; gap: 8px; }
-
-.manual-create-intro {
-  display: flex;
-  max-width: 760px;
-  align-items: center;
-  gap: 18px;
-  padding: 16px 18px;
-  border-left: 2px solid var(--rsdp-primary);
-  background: color-mix(in srgb, var(--rsdp-primary) 4%, transparent);
-}
-
-.manual-create-index {
-  color: color-mix(in srgb, var(--rsdp-primary) 40%, transparent);
-  font-family: var(--rsdp-font-display);
-  font-size: 38px;
-  line-height: 1;
-}
-
-.manual-create-intro > div { display: flex; flex-direction: column; gap: 5px; }
-.manual-create-intro strong { color: var(--rsdp-text); font-size: 14px; font-weight: 500; }
-.manual-create-intro p { margin: 0; color: var(--rsdp-text-secondary); font-size: 12px; line-height: 1.6; }
-
-.manual-create-grid {
-  display: grid;
-  max-width: 760px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border: 1px solid var(--rsdp-border);
-}
-
-.manual-create-field {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 7px;
-  padding: 14px;
-  border-right: 1px solid var(--rsdp-border);
-  color: var(--rsdp-text-secondary);
-  font-size: 11px;
-}
-
-.manual-create-field:last-child { border-right: 0; }
-.manual-create-field strong { color: var(--rsdp-text); font-size: 14px; font-weight: 500; }
-.manual-create-field small { color: var(--rsdp-text-secondary); font-family: var(--rsdp-font-mono); font-size: 9px; }
-.manual-create-meta { padding-top: 4px; }
-
-@media (max-width: 1200px) {
-  .manual-stage-header { flex-direction: column; }
-  .manual-stage-meta { width: 100%; min-width: 0; min-height: 64px; border-top: 1px solid var(--rsdp-border); border-left: 0; }
-  .manual-stage-meta > div { padding-top: 10px; padding-bottom: 10px; }
-}
-
-@media (max-width: 900px) {
-  .manual-process { grid-template-columns: 1fr; }
-  .manual-process-intro { min-height: 54px; }
-  .manual-process li { padding: 12px 10px; }
-  .manual-step-copy small { display: none; }
-  .manual-stage-footer { align-items: flex-start; flex-direction: column; }
-  .manual-stage-actions { width: 100%; justify-content: flex-end; }
-}
-
-@media (max-width: 680px) {
-  .manual-process ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .manual-process li:nth-child(2)::after { display: none; }
-  .manual-create-grid { grid-template-columns: 1fr; }
-  .manual-create-field { border-right: 0; border-bottom: 1px solid var(--rsdp-border); }
-  .manual-create-field:last-child { border-bottom: 0; }
-  .manual-stage-meta { grid-template-columns: 1fr; }
-  .manual-stage-meta > div { border-right: 0; border-bottom: 1px solid var(--rsdp-border); }
-  .manual-stage-meta > div:last-child { border-bottom: 0; }
-  .manual-contextbar { align-items: flex-start; flex-direction: column; }
-  .manual-stage-actions { align-items: stretch; flex-direction: column; }
-}
-
-.room-layout {
-  display: flex;
-  gap: 16px;
-  align-items: flex-start;
-}
-
-/* 编辑器占主区，高度适中（默认 46vh，精细操作用"放大编辑"全屏模式） */
-.room-image-pane {
-  flex: 1;
-  min-width: 0;
-}
-
-.room-editor-inline {
-  min-height: 42vh;
-}
-
-.room-editor-modal {
-  min-height: 80vh;
-}
-
-.cad-view-switch {
-  margin-bottom: 8px;
-}
-
-.reference-image-wrap {
-  position: relative;
-  overflow: hidden;
-  border: 1px solid var(--rsdp-border);
-  border-radius: var(--rsdp-radius);
-  background: var(--rsdp-card-bg);
-}
-
-.reference-badge {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  padding: 3px 8px;
-  font-size: 12px;
-  color: var(--rsdp-text-secondary);
-  background: color-mix(in srgb, var(--rsdp-card-bg) 88%, transparent);
-  border: 1px solid var(--rsdp-border);
-  border-radius: 4px;
-}
-
-.room-image-wrap {
-  position: relative;
-  border: 1px solid var(--rsdp-border);
-  border-radius: var(--rsdp-radius);
-  overflow: hidden;
-  background: var(--rsdp-card-bg);
-}
-
-.room-image {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
-/* 空间校对侧栏：卡片分层展示，避免窄表格把名称、类型和来源截断。 */
-.room-table-pane {
-  flex: 0 1 700px;
-  min-width: 620px;
-  max-width: 760px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  align-items: stretch;
-}
-
-.room-list-heading {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 0 2px;
-  color: var(--rsdp-text-secondary);
-  font-size: 12px;
-}
-
-.room-list-heading > div {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.room-list-heading strong {
-  color: var(--rsdp-text);
-  font-size: 15px;
-  font-weight: 500;
-}
-
-.room-card-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-height: 64vh;
-  padding-right: 4px;
-  overflow-y: auto;
-}
-
-.room-card {
-  padding: 12px;
-  border: 1px solid var(--rsdp-border);
-  border-radius: var(--rsdp-radius);
-  background: var(--rsdp-card-bg);
-  cursor: pointer;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.room-card:hover {
-  border-color: var(--rsdp-text-secondary);
-}
-
-.room-card.selected {
-  border-color: var(--rsdp-primary);
-  box-shadow: 0 0 0 1px var(--rsdp-primary);
-}
-
-.room-card-head {
-  display: grid;
-  grid-template-columns: 34px minmax(150px, 1fr) minmax(160px, 0.85fr) auto;
-  gap: 10px;
-  align-items: end;
-}
-
-.room-index {
-  align-self: center;
-  color: var(--rsdp-text-secondary);
-  font-size: 13px;
-}
-
-.room-card.selected .room-index {
-  color: var(--rsdp-primary);
-}
-
-.room-card-control,
-.room-detail-field {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.room-card-control > span,
-.room-detail-field > span,
-.room-detail-metric > span {
-  color: var(--rsdp-text-secondary);
-  font-size: 11px;
-  line-height: 1;
-}
-
-.room-delete {
-  align-self: center;
-  margin-bottom: 3px;
-}
-
-.room-card-details {
-  display: grid;
-  grid-template-columns: minmax(105px, 1fr) minmax(105px, 1fr) minmax(76px, 0.65fr) minmax(92px, 0.8fr) minmax(72px, 0.6fr);
-  gap: 10px;
-  align-items: end;
-  margin-top: 12px;
-  padding: 10px 0 0 44px;
-  border-top: 1px dashed var(--rsdp-border);
-}
-
-.room-detail-field :deep(.n-input-number) {
-  width: 100%;
-}
-
-.room-detail-metric {
-  display: flex;
-  min-width: 0;
-  min-height: 34px;
-  flex-direction: column;
-  justify-content: center;
-  gap: 6px;
-}
-
-.room-detail-metric strong {
-  overflow: hidden;
-  color: var(--rsdp-text);
-  font-size: 12px;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.room-detail-metric.confidence {
-  align-items: flex-start;
-}
-
-/* CAD 解析质量提示列表 */
-.issue-list {
-  margin: 0;
-  padding-left: 18px;
-}
-
-@media (max-width: 1280px) {
-  .room-layout {
-    flex-direction: column;
-  }
-
-  .room-image-pane,
-  .room-table-pane {
-    width: 100%;
-    max-width: none;
-  }
-
-  .room-table-pane {
-    min-width: 0;
-  }
-
-  .room-card-list {
-    max-height: none;
-  }
-}
-
-@media (max-width: 720px) {
-  .room-card-head {
-    grid-template-columns: 30px minmax(0, 1fr) auto;
-  }
-
-  .room-type-control {
-    grid-column: 2 / 3;
-  }
-
-  .room-card-details {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding-left: 40px;
-  }
-
-  .room-list-heading > span {
-    display: none;
-  }
-}
-
-/* 选择标定基准弹窗的候选条目 */
-.scale-candidate {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 12px;
-  border: 1px solid var(--rsdp-border);
-  border-radius: var(--rsdp-radius);
-  cursor: pointer;
-}
-
-/* 切换目标场景弹窗的候选条目 */
-.scene-candidate {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
-  border: 1px solid var(--rsdp-border);
-  border-radius: var(--rsdp-radius);
-  cursor: pointer;
-}
-
-.scene-candidate:hover {
-  border-color: var(--rsdp-primary);
-}
-
-.scene-candidate.active {
-  border-color: var(--rsdp-primary);
-  background: var(--rsdp-primary-suppl);
-}
-
-.scene-candidate-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.scale-candidate:hover {
-  border-color: var(--rsdp-primary);
-  background: var(--rsdp-primary-suppl);
-}
-
-.scale-candidate-label {
-  font-size: 13px;
-  color: var(--rsdp-text);
-}
-
-/* 候选基准的"与其他标注一致"可信标记（后端 candidates[].agreed） */
-.scale-candidate-agreed {
-  padding: 1px 6px;
-  font-size: 11px;
-  line-height: 1.6;
-  white-space: nowrap;
-  background: var(--rsdp-success-bg);
-  color: var(--rsdp-success);
-  border-radius: 3px;
-}
-
-/* 步骤 4 产品摆放示意 */
-.placement-pane {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.placement-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.placement-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-/* PDF 来源步骤 2 左侧占位（无本地图像可预览） */
-.pdf-placeholder {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  justify-content: center;
-  padding: 24px 16px;
-  border: 1px solid var(--rsdp-border);
-  border-radius: var(--rsdp-radius);
-  background: var(--rsdp-card-bg);
-}
-
-.pdf-placeholder-title {
-  margin: 0;
-  font-size: 14px;
-  color: var(--rsdp-text);
-}
-
-.placement-wrap {
-  width: 60%;
-}
-
-.placement-room {
-  position: absolute;
-  border: 1.5px solid var(--rsdp-warning);
-  pointer-events: none;
-}
-
-.placement-item {
-  position: absolute;
-  border: 1.5px solid var(--rsdp-success);
-  background: var(--rsdp-success-bg);
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.placement-name {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  padding: 0 5px;
-  font-size: 11px;
-  line-height: 1.6;
-  color: var(--rsdp-success);
-  background: var(--rsdp-card-bg);
-  border-radius: 3px;
-  white-space: nowrap;
-}
-
-:deep(.room-row-selected td) {
-  background: var(--rsdp-primary-suppl) !important;
-}
-</style>
+<style scoped src="../styles/views/FloorPlanEntryView.css"></style>

@@ -1,43 +1,13 @@
 <script setup lang="ts">
-import { ref, h, onMounted, watch, computed } from 'vue'
+import {
+  NAlert, NButton, NCard, NCheckbox, NDataTable, NDatePicker, NForm, NFormItemGi, NGrid, NInput,
+  NInputGroup, NInputNumber, NModal, NPagination, NRadioButton, NRadioGroup, NSelect, NSpace, NSwitch,
+  NTag, NText, useMessage
+} from 'naive-ui'
+import { ref, onMounted, watch, computed } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  NAlert,
-  NButton,
-  NCard,
-  NDataTable,
-  NDatePicker,
-  NForm,
-  NFormItemGi,
-  NGrid,
-  NInput,
-  NInputGroup,
-  NInputNumber,
-  NModal,
-  NPagination,
-  NRadioGroup,
-  NRadioButton,
-  NSelect,
-  NSpace,
-  NSwitch,
-  NTag,
-  NText,
-  useDialog,
-  useMessage,
-  type DataTableColumns
-} from 'naive-ui'
-import {
-  listProducts,
-  startProductImageSearch,
-  getProductStatusCounts,
-  updateProductStatus,
-  deleteProduct,
-  restoreProduct,
-  permanentDeleteProduct,
-  batchDeleteProducts
-} from '@/api/product'
-import { addFavorite, checkFavorites, listFavoriteFolders } from '@/api/favorite'
+import { listProducts, startProductImageSearch, getProductStatusCounts } from '@/api/product'
 import { updateMyPreferences } from '@/api/auth'
 import { listDicts } from '@/api/dict'
 import { getSixDimSchema } from '@/utils/sixDimLabels'
@@ -47,20 +17,21 @@ import { useUserStore } from '@/stores/user'
 import { useSelectionStore, describeAddManyResult, MAX_SELECTION_ITEMS } from '@/stores/selection'
 import { useProductListQueryStore } from '@/stores/productListQuery'
 import { PERMISSIONS, ROLES } from '@/utils/constants'
-import HoverZoomImage from '@/components/HoverZoomImage.vue'
-import BatchSalePriceModal from '@/components/product/BatchSalePriceModal.vue'
 import { useRequestAbort } from '@/composables/useRequestAbort'
 import type { ProductSort, ProductSummary, SpuStatusCounts, SpuStatusTab } from '@/types/product'
-import { entryActorLabel, hasVerifiedFactoryOwner, sourceLabel, sourceOptions } from '@/utils/catalogSource'
-import dayjs from 'dayjs'
-
-import ProductAiReview from '@/components/product/ProductAiReview.vue'
+import { sourceOptions } from '@/utils/catalogSource'
 import { aiFilters } from '@/utils/productAi'
+import { useListFavorites } from '@/composables/useListFavorites'
+import { toTriBool, toSelectionItem } from '@/utils/productList'
+import { useProductColumns } from '@/composables/useProductColumns'
+import { useProductListActions } from '@/composables/useProductListActions'
+import BatchSalePriceModal from '@/components/product/BatchSalePriceModal.vue'
+import dayjs from 'dayjs'
+import ProductAiReview from '@/components/product/ProductAiReview.vue'
 
 const aiIds = ref<string[]>([])
 const router = useRouter()
 const route = useRoute()
-const dialog = useDialog()
 const message = useMessage()
 const userStore = useUserStore()
 const selectionStore = useSelectionStore()
@@ -102,11 +73,6 @@ const imageAssetOptions = [
   { label: '有', value: 'true' },
   { label: '无', value: 'false' }
 ]
-
-/** 三态字符串转布尔（null 不过滤）。 */
-function toTriBool(value: string | null): boolean | undefined {
-  return value === 'true' ? true : value === 'false' ? false : undefined
-}
 
 // ---------- 六维形态特征筛选（A/B/C/D/F，E 维不枚举不参与筛选） ----------
 const sixDimFilterKeys = SIX_DIM_KEYS
@@ -187,12 +153,6 @@ const factoryOptions = computed(() => [
 /** 全库视图对工厂管理员只读；平台运营人员（ADMIN/EDITOR）在全库视图下仍可编辑 */
 const isReadOnlyFullCatalog = computed(() => viewMode.value === 'full' && !isPlatformStaff.value && isFactoryAdmin.value)
 
-const batchDeleting = ref(false)
-const batchRestoring = ref(false)
-const batchPurging = ref(false)
-const batchPriceVisible = ref(false)
-const batchPriceIds = ref<string[]>([])
-
 async function toggleFullCatalog(value: boolean) {
   if (savingPreference.value) return
   savingPreference.value = true
@@ -210,89 +170,20 @@ async function toggleFullCatalog(value: boolean) {
   }
 }
 
-// ---------- 收藏 ----------
-const favoritedIds = ref<Set<string>>(new Set())
-const favoriteToggling = ref<string | null>(null)
-const favoriteFolders = ref<{ folderId: string; folderName: string }[]>([])
-const showFavoriteFolderModal = ref(false)
-const selectedFavoriteFolderId = ref<string | null>(null)
-const pendingFavoriteRow = ref<ProductSummary | null>(null)
-
-async function refreshFavoritedStatus() {
-  if (products.value.length === 0 || isRecycledTab.value) {
-    favoritedIds.value = new Set()
-    return
-  }
-  try {
-    const ids = await checkFavorites(products.value.map(p => p.rspuId))
-    favoritedIds.value = new Set(ids)
-  } catch (e) {
-    console.error('加载收藏状态失败', e)
-  }
-}
-
-async function loadFavoriteFolders() {
-  try {
-    favoriteFolders.value = await listFavoriteFolders()
-  } catch (e) {
-    console.error('加载收藏文件夹失败', e)
-  }
-}
-
-async function toggleFavorite(row: ProductSummary) {
-  if (favoriteToggling.value) return
-
-  if (favoritedIds.value.has(row.rspuId)) {
-    message.warning('该产品已在收藏中')
-    return
-  }
-
-  favoriteToggling.value = row.rspuId
-  try {
-    await loadFavoriteFolders()
-    if (favoriteFolders.value.length > 0) {
-      pendingFavoriteRow.value = row
-      selectedFavoriteFolderId.value = null
-      showFavoriteFolderModal.value = true
-      return
-    }
-
-    const result = await addFavorite({ rspuId: row.rspuId })
-    favoritedIds.value.add(row.rspuId)
-    favoritedIds.value = new Set(favoritedIds.value)
-    message.success(`已收藏（${result.favoriteId}）`)
-  } catch (e) {
-    message.error(e instanceof Error ? e.message : '收藏操作失败')
-  } finally {
-    favoriteToggling.value = null
-  }
-}
-
-async function confirmAddFavorite() {
-  const row = pendingFavoriteRow.value
-  if (!row) return
-  favoriteToggling.value = row.rspuId
-  try {
-    const result = await addFavorite({
-      rspuId: row.rspuId,
-      folderId: selectedFavoriteFolderId.value || undefined
-    })
-    favoritedIds.value.add(row.rspuId)
-    favoritedIds.value = new Set(favoritedIds.value)
-    showFavoriteFolderModal.value = false
-    pendingFavoriteRow.value = null
-    message.success(`已收藏（${result.favoriteId}）`)
-  } catch (e) {
-    message.error(e instanceof Error ? e.message : '收藏操作失败')
-  } finally {
-    favoriteToggling.value = null
-  }
-}
+const {
+  favoritedIds,
+  favoriteToggling,
+  favoriteFolders,
+  showFavoriteFolderModal,
+  selectedFavoriteFolderId,
+  pendingFavoriteRow,
+  refreshFavoritedStatus,
+  loadFavoriteFolders,
+  toggleFavorite,
+  confirmAddFavorite
+} = useListFavorites({ products, isRecycledTab, message })
 
 // ---------- 批量修改状态 ----------
-const batchStatusVisible = ref(false)
-const batchStatusValue = ref<'active' | 'inactive'>('active')
-const batchStatusSaving = ref(false)
 
 // ---------- 数据加载 ----------
 function buildParams(includeTab: boolean): import('@/types/product').ProductListParams {
@@ -439,493 +330,40 @@ function handleTabChange(tab: SpuStatusTab) {
 }
 
 // ---------- 表格渲染 ----------
+const {
+  batchDeleting, batchRestoring, batchPurging, batchPriceVisible, batchPriceIds, batchStatusVisible,
+  batchStatusValue, batchStatusSaving, canDeleteRow, canManageRow, deletableSelectedKeys,
+  restorableSelectedKeys, purgeableSelectedKeys, handleToggleStatus, handleRecycle, handleRestore,
+  handlePermanentDelete, handleBatchStatus, confirmBatchStatus, handleBatchPrice,
+  handleBatchPriceSaved, handleBatchDelete, handleBatchRestore, handleBatchPurge
+} = useProductListActions({
+  products, selectedRowKeys, page, errorMessage, refreshAll, canDeleteProduct, canUpdateProduct,
+  isReadOnlyFullCatalog, isRecycledTab, isPlatformStaff, isFactoryAdmin, hasSelection, factoryCodes
+})
+
 const rowKey = (row: ProductSummary) => row.rspuId
 
-/** categoryPath 为 JSON 数组字符串，展示为「一级 / 二级」。 */
-function formatCategoryPath(raw: string): string {
-  if (!raw) return '-'
-  try {
-    const arr = JSON.parse(raw)
-    if (Array.isArray(arr)) return arr.join(' / ')
-  } catch {
-    /* 非 JSON 时原样展示 */
-  }
-  return raw
-}
-
-function formatPrice(price?: number): string {
-  return price != null ? `¥ ${Number(price).toFixed(2)}` : '-'
-}
-
-function resolveDictName(options: { label: string; value: string }[], code?: string): string {
-  if (!code) return '-'
-  return options.find(o => o.value === code)?.label || code
-}
-
-function levelTagType(code?: string): 'success' | 'info' | 'warning' | 'error' | 'default' {
-  switch ((code || '').toUpperCase()) {
-    case 'A': return 'success'
-    case 'B': return 'info'
-    case 'C': return 'warning'
-    case 'S': return 'error'
-    default: return 'default'
-  }
-}
-
-function renderExpand(row: ProductSummary) {
-  const item = (label: string, value: string, tagType: 'default' | 'success' | 'info' = 'default') =>
-    h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px' } }, [
-      h('span', { style: { fontWeight: 600, color: '#303133' } }, `${label}:`),
-      h(NTag, { size: 'small', type: tagType, bordered: false }, { default: () => value })
-    ])
-  return h(
-    'div',
-    {
-      style: {
-        background: '#fafafa',
-        padding: '12px 32px',
-        display: 'flex',
-        gap: '48px',
-        flexWrap: 'wrap',
-        fontSize: '13px'
-      }
-    },
-    [
-      item('风格', resolveDictName(styleOptions.value, row.positioningLabel), 'info'),
-      item('产品等级', resolveDictName(levelOptions.value, row.productLevel)),
-      h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px' } }, [
-        h('span', { style: { fontWeight: 600, color: '#303133' } }, '更新时间:'),
-        h('span', { style: { color: '#606266' } }, row.updatedAt || '-')
-      ])
-    ]
-  )
-}
-
-function canDeleteRow(row: ProductSummary): boolean {
-  if (!canDeleteProduct.value || isReadOnlyFullCatalog.value) return false
-  if (isPlatformStaff.value) return true
-  const codes = row.factoryCodes || []
-  return factoryCodes.value.some(c => codes.includes(c))
-}
-
-function canManageRow(row: ProductSummary): boolean {
-  return canUpdateProduct.value
-    && (isPlatformStaff.value || (isFactoryAdmin.value && hasVerifiedFactoryOwner(row, factoryCodes.value)))
-}
-
-/** 已勾选且当前用户有权删除的行（无权限的行由后端逐条返回失败明细，前端只提交可删行） */
-const deletableSelectedKeys = computed(() => {
-  if (!hasSelection.value) return [] as string[]
-  const selected = new Set(selectedRowKeys.value)
-  return products.value
-    .filter((row) => selected.has(row.rspuId) && canDeleteRow(row))
-    .map((row) => row.rspuId)
+const { columns } = useProductColumns({
+  styleOptions,
+  levelOptions,
+  isRecycledTab,
+  canManageRow,
+  handleToggleStatus,
+  favoritedIds,
+  favoriteToggling,
+  toggleFavorite,
+  handleAddToBasket,
+  canDeleteRow,
+  handleRecycle,
+  canDeleteProduct,
+  handleRestore,
+  handlePermanentDelete,
+  isPlatformStaff
 })
-
-/** 回收站中已勾选且有权恢复的行（恢复权限与回收一致：product:delete + 数据归属） */
-const restorableSelectedKeys = computed(() => {
-  if (!isRecycledTab.value) return [] as string[]
-  return deletableSelectedKeys.value
-})
-
-/** 回收站中已勾选且可彻底删除的行（仅 ADMIN，物理删除不做行级归属过滤） */
-const purgeableSelectedKeys = computed(() => {
-  if (!isRecycledTab.value || !userStore.isAdmin) return [] as string[]
-  return selectedRowKeys.value
-})
-
-const baseColumns: DataTableColumns<ProductSummary> = [
-  {
-    type: 'selection'
-  },
-  {
-    type: 'expand',
-    renderExpand
-  },
-  {
-    title: '商品信息',
-    key: 'productInfo',
-    width: 220,
-    render(row) {
-      // objectFit=contain：完整展示产品图（沙发等宽幅图 cover 会切掉两侧）
-      const image = h(HoverZoomImage, { src: row.primaryImageUrl, width: 50, height: 50, objectFit: 'contain' })
-      return h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px' } }, [
-        image,
-        h(
-          'span',
-          {
-            style: {
-              color: '#303133',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap'
-            }
-          },
-          row.productName || formatCategoryPath(row.categoryPath)
-        )
-      ])
-    }
-  },
-  {
-    title: '录入人 / 来源',
-    key: 'sourceChannel',
-    width: 175,
-    ellipsis: { tooltip: true },
-    render(row) {
-      const actor = entryActorLabel(row.entryActorName, row.entryActorUsername, row.entryActorKind)
-      const source = sourceLabel(row.sourceChannel, row.sourceFactoryName || row.ownerFactoryName || row.ownerFactoryCode,
-        Boolean(row.sourceFactoryName) || row.ownerVerified)
-      if (!actor) return source
-      return h('div', [
-        h('div', actor),
-        h('div', { style: { fontSize: '12px', color: '#626975' } }, source),
-      ])
-    }
-  },
-  {
-    title: '商品分类',
-    key: 'categoryPath',
-    width: 140,
-    ellipsis: { tooltip: true },
-    render(row) {
-      return formatCategoryPath(row.categoryPath)
-    }
-  },
-  {
-    title: '出厂价',
-    key: 'minFactoryPrice',
-    width: 110,
-    align: 'center',
-    render(row) {
-      return h(
-        'span',
-        {
-          style: {
-            fontWeight: 700,
-            color: 'var(--rsdp-price)',
-            fontFamily: 'var(--rsdp-font-mono)'
-          }
-        },
-        formatPrice(row.minFactoryPrice)
-      )
-    }
-  },
-  {
-    title: '销售价',
-    key: 'retailPrice',
-    width: 110,
-    align: 'center',
-    render(row) {
-      return h(
-        'span',
-        {
-          style: {
-            fontWeight: 700,
-            color: 'var(--rsdp-text)',
-            fontFamily: 'var(--rsdp-font-mono)'
-          }
-        },
-        formatPrice(row.retailPrice)
-      )
-    }
-  },
-  {
-    title: 'SPU编码',
-    key: 'rspuCode',
-    width: 140,
-    render(row) {
-      return h(
-        NButton,
-        {
-          text: true,
-          type: 'primary',
-          size: 'small',
-          style: { fontFamily: 'var(--rsdp-font-mono)' },
-          onClick: () => router.push(`/products/${row.rspuId}`)
-        },
-        { default: () => row.rspuCode || '-' }
-      )
-    }
-  },
-  {
-    title: '供应商编码',
-    key: 'factoryCodes',
-    width: 120,
-    render(row) {
-      const codes = row.factoryCodes || []
-      return codes.length === 0 ? h('span', { style: { color: '#999' } }, '-') : codes.join(', ')
-    }
-  },
-  {
-    title: '产品等级',
-    key: 'productLevel',
-    width: 90,
-    align: 'center',
-    render(row) {
-      if (!row.productLevel) return h('span', { style: { color: '#999' } }, '-')
-      return h(
-        NTag,
-        { size: 'small', type: levelTagType(row.productLevel), bordered: false },
-        { default: () => resolveDictName(levelOptions.value, row.productLevel) }
-      )
-    }
-  },
-  {
-    title: '销售状态',
-    key: 'status',
-    width: 90,
-    align: 'center',
-    render(row) {
-      if (isRecycledTab.value) {
-        return h(NTag, { size: 'small', type: 'default' }, { default: () => '已回收' })
-      }
-      return h(NSwitch, {
-        value: row.status === 'active',
-        size: 'small',
-        disabled: !canManageRow(row),
-        onUpdateValue: (value: boolean) => handleToggleStatus(row, value)
-      })
-    }
-  },
-  { title: '创建时间', key: 'createdAt', width: 160 },
-  {
-    title: '收藏',
-    key: 'favorite',
-    width: 70,
-    render(row) {
-      if (isRecycledTab.value) return h('span', { style: { color: '#999' } }, '-')
-      const favorited = favoritedIds.value.has(row.rspuId)
-      return h(
-        NButton,
-        {
-          size: 'small',
-          quaternary: true,
-          type: favorited ? 'error' : 'default',
-          loading: favoriteToggling.value === row.rspuId,
-          onClick: () => toggleFavorite(row)
-        },
-        { default: () => (favorited ? '♥' : '♡') }
-      )
-    }
-  },
-  {
-    title: '操作',
-    key: 'actions',
-    width: 150,
-    fixed: 'right',
-    render(row) {
-      const buttons = [
-        h(
-          NButton,
-          { text: true, type: 'primary', size: 'small', onClick: () => router.push(`/products/${row.rspuId}`) },
-          { default: () => '详情' }
-        )
-      ]
-      if (!isRecycledTab.value) {
-        // 选品篮：已入篮的项按钮置灰为「已入篮」
-        const inBasket = selectionStore.has(row.rspuId)
-        buttons.push(
-          h(
-            NButton,
-            {
-              text: true,
-              type: inBasket ? 'default' : 'primary',
-              size: 'small',
-              disabled: inBasket,
-              onClick: () => handleAddToBasket(row)
-            },
-            { default: () => (inBasket ? '已入篮' : '入篮') }
-          )
-        )
-        if (canManageRow(row)) {
-          buttons.push(
-            h(
-              NButton,
-              { text: true, type: 'primary', size: 'small', onClick: () => router.push(`/products/${row.rspuId}`) },
-              { default: () => '修改' }
-            )
-          )
-        }
-        if (canDeleteRow(row)) {
-          buttons.push(
-            h(
-              NButton,
-              { text: true, type: 'error', size: 'small', onClick: () => handleRecycle(row) },
-              { default: () => '回收' }
-            )
-          )
-        }
-      } else {
-        // 回收站：恢复（product:delete 权限）+ 彻底删除（仅 ADMIN）
-        if (canDeleteProduct.value) {
-          buttons.push(
-            h(
-              NButton,
-              { text: true, type: 'primary', size: 'small', onClick: () => handleRestore(row) },
-              { default: () => '恢复' }
-            )
-          )
-        }
-        if (userStore.isAdmin) {
-          buttons.push(
-            h(
-              NButton,
-              { text: true, type: 'error', size: 'small', onClick: () => handlePermanentDelete(row) },
-              { default: () => '彻底删除' }
-            )
-          )
-        }
-      }
-      return h(NSpace, { size: 4 }, { default: () => buttons })
-    }
-  }
-]
-
-// 「出厂价」列仅平台运营（ADMIN/EDITOR）可见：后端已将 minFactoryPrice 掩码为 null（兜底层），
-// 前端隐藏列为体验层，两层并存。
-const columns = computed<DataTableColumns<ProductSummary>>(() =>
-  isPlatformStaff.value
-    ? baseColumns
-    : baseColumns.filter((c) => (c as { key?: string }).key !== 'minFactoryPrice')
-)
-
-// ---------- 交互动作 ----------
-function handleToggleStatus(row: ProductSummary, target: boolean) {
-  const action = target ? '上架' : '下架'
-  dialog.warning({
-    title: `确认${action}`,
-    content: `确定要${action}商品「${formatCategoryPath(row.categoryPath)}」吗？`,
-    positiveText: `确认${action}`,
-    negativeText: '取消',
-    onPositiveClick: async () => {
-      try {
-        await updateProductStatus(row.rspuId, target ? 'active' : 'inactive')
-        message.success(`已${action}`)
-        refreshAll()
-      } catch (e) {
-        message.error(e instanceof Error ? e.message : `${action}失败`)
-      }
-    }
-  })
-}
-
-function handleRecycle(row: ProductSummary) {
-  dialog.warning({
-    title: '确认回收',
-    content: `确定要回收商品「${formatCategoryPath(row.categoryPath)}」吗？回收后可在「回收站」页签查看，删除后可在数据库中恢复。`,
-    positiveText: '确认回收',
-    negativeText: '取消',
-    onPositiveClick: async () => {
-      try {
-        await deleteProduct(row.rspuId)
-        message.success('已回收')
-        refreshAll()
-      } catch (e) {
-        message.error(e instanceof Error ? e.message : '回收失败')
-      }
-    }
-  })
-}
-
-function handleRestore(row: ProductSummary) {
-  dialog.info({
-    title: '确认恢复',
-    content: `确定要恢复商品「${row.productName || formatCategoryPath(row.categoryPath)}」吗？变体/报价/图片/搭配关系将一并恢复（风格、场景关联删除时已清除，需重新识别或补充）。`,
-    positiveText: '确认恢复',
-    negativeText: '取消',
-    onPositiveClick: async () => {
-      try {
-        await restoreProduct(row.rspuId)
-        message.success('已恢复')
-        refreshAll()
-      } catch (e) {
-        message.error(e instanceof Error ? e.message : '恢复失败')
-      }
-    }
-  })
-}
-
-function handlePermanentDelete(row: ProductSummary) {
-  dialog.error({
-    title: '确认彻底删除',
-    content: `彻底删除商品「${row.productName || formatCategoryPath(row.categoryPath)}」将物理删除全部数据与图片文件，不可恢复！确定继续吗？`,
-    positiveText: '彻底删除',
-    negativeText: '取消',
-    onPositiveClick: async () => {
-      try {
-        await permanentDeleteProduct(row.rspuId)
-        message.success('已彻底删除')
-        refreshAll()
-      } catch (e) {
-        message.error(e instanceof Error ? e.message : '彻底删除失败')
-      }
-    }
-  })
-}
-
-function handleBatchStatus() {
-  if (selectedRowKeys.value.length === 0) {
-    message.warning('请先选择商品')
-    return
-  }
-  batchStatusValue.value = 'active'
-  batchStatusVisible.value = true
-}
-
-async function confirmBatchStatus() {
-  batchStatusSaving.value = true
-  try {
-    const results = await Promise.allSettled(
-      selectedRowKeys.value.map(id => updateProductStatus(id, batchStatusValue.value))
-    )
-    const failed = results.filter(r => r.status === 'rejected').length
-    const succeeded = results.length - failed
-    if (failed === 0) {
-      message.success(`已批量${batchStatusValue.value === 'active' ? '上架' : '下架'} ${succeeded} 个商品`)
-    } else {
-      message.warning(`成功 ${succeeded} 个，失败 ${failed} 个`)
-    }
-    batchStatusVisible.value = false
-    selectedRowKeys.value = []
-    refreshAll()
-  } finally {
-    batchStatusSaving.value = false
-  }
-}
-
-function handleBatchPrice() {
-  if (selectedRowKeys.value.length === 0) {
-    message.warning('请先选择商品')
-    return
-  }
-  if (selectedRowKeys.value.length > 500) {
-    message.warning('单次最多为 500 个商品设置售价')
-    return
-  }
-  batchPriceIds.value = [...selectedRowKeys.value]
-  batchPriceVisible.value = true
-}
-
-function handleBatchPriceSaved() {
-  selectedRowKeys.value = []
-  refreshAll()
-}
 
 function handleBuildQuote() {
   if (selectedRowKeys.value.length === 0) return
   router.push(`/quotes/build?rspuIds=${selectedRowKeys.value.join(',')}`)
-}
-
-// ---------- 选品篮 ----------
-function toSelectionItem(row: ProductSummary) {
-  return {
-    rspuId: row.rspuId,
-    productName: row.productName || formatCategoryPath(row.categoryPath),
-    rspuCode: row.rspuCode,
-    primaryImageUrl: row.primaryImageUrl,
-    retailPrice: row.retailPrice,
-    minFactoryPrice: row.minFactoryPrice
-  }
 }
 
 function handleAddToBasket(row: ProductSummary) {
@@ -971,107 +409,6 @@ async function loadDicts() {
   } catch (e) {
     console.error('加载字典失败', e)
   }
-}
-
-function handleBatchDelete() {
-  const ids = deletableSelectedKeys.value
-  if (ids.length === 0 || batchDeleting.value) return
-  const skippedCount = selectedRowKeys.value.length - ids.length
-  dialog.warning({
-    title: '批量删除确认',
-    content: skippedCount > 0
-      ? `确定要删除选中的 ${ids.length} 个产品吗？（另有 ${skippedCount} 个无权限删除，将被跳过）删除后可在数据库中恢复，前端列表将不再展示。`
-      : `确定要删除选中的 ${ids.length} 个产品吗？删除后可在数据库中恢复，前端列表将不再展示。`,
-    positiveText: '确认删除',
-    negativeText: '取消',
-    onPositiveClick: async () => {
-      batchDeleting.value = true
-      try {
-        const result = await batchDeleteProducts(ids)
-        if (result.failedCount === 0) {
-          message.success(`已删除 ${result.deletedCount} 个产品`)
-          selectedRowKeys.value = []
-        } else {
-          // 部分失败：保留失败项勾选，便于用户核对后重试
-          const failedIds = result.failures.map((f) => f.rspuId)
-          selectedRowKeys.value = failedIds
-          dialog.warning({
-            title: `删除完成：成功 ${result.deletedCount} 个，失败 ${result.failedCount} 个`,
-            content: result.failures.map((f) => `${f.rspuId}：${f.reason}`).join('\n'),
-            positiveText: '确定'
-          })
-        }
-        // 与恢复/彻底删除同口径：回第一页并同时刷新列表与页签计数——
-        // 大批量删除后当前页可能超出范围（空页看似"没刷新"），计数也需同步更新
-        page.value = 1
-        refreshAll()
-      } catch (e: unknown) {
-        errorMessage.value = e instanceof Error ? e.message : '批量删除产品失败'
-      } finally {
-        batchDeleting.value = false
-      }
-    }
-  })
-}
-
-function handleBatchRestore() {
-  const ids = restorableSelectedKeys.value
-  if (ids.length === 0 || batchRestoring.value) return
-  const skippedCount = selectedRowKeys.value.length - ids.length
-  dialog.info({
-    title: '批量恢复确认',
-    content: skippedCount > 0
-      ? `确定要恢复选中的 ${ids.length} 个产品吗？（另有 ${skippedCount} 个无权限恢复，将被跳过）变体/报价/图片/搭配关系将一并恢复。`
-      : `确定要恢复选中的 ${ids.length} 个产品吗？变体/报价/图片/搭配关系将一并恢复（风格、场景关联删除时已清除，需重新识别或补充）。`,
-    positiveText: '确认恢复',
-    negativeText: '取消',
-    onPositiveClick: async () => {
-      batchRestoring.value = true
-      try {
-        const results = await Promise.allSettled(ids.map(id => restoreProduct(id)))
-        const failedIds = ids.filter((_, i) => results[i].status === 'rejected')
-        if (failedIds.length === 0) {
-          message.success(`已恢复 ${ids.length} 个产品`)
-          selectedRowKeys.value = []
-        } else {
-          // 部分失败：保留失败项勾选，便于核对后重试
-          selectedRowKeys.value = failedIds
-          message.warning(`恢复完成：成功 ${ids.length - failedIds.length} 个，失败 ${failedIds.length} 个`)
-        }
-        refreshAll()
-      } finally {
-        batchRestoring.value = false
-      }
-    }
-  })
-}
-
-function handleBatchPurge() {
-  const ids = purgeableSelectedKeys.value
-  if (ids.length === 0 || batchPurging.value) return
-  dialog.error({
-    title: '批量彻底删除确认',
-    content: `彻底删除选中的 ${ids.length} 个产品将物理删除全部数据与图片文件，不可恢复！确定继续吗？`,
-    positiveText: '彻底删除',
-    negativeText: '取消',
-    onPositiveClick: async () => {
-      batchPurging.value = true
-      try {
-        const results = await Promise.allSettled(ids.map(id => permanentDeleteProduct(id)))
-        const failedIds = ids.filter((_, i) => results[i].status === 'rejected')
-        if (failedIds.length === 0) {
-          message.success(`已彻底删除 ${ids.length} 个产品`)
-          selectedRowKeys.value = []
-        } else {
-          selectedRowKeys.value = failedIds
-          message.warning(`彻底删除完成：成功 ${ids.length - failedIds.length} 个，失败 ${failedIds.length} 个`)
-        }
-        refreshAll()
-      } finally {
-        batchPurging.value = false
-      }
-    }
-  })
 }
 
 onMounted(async () => {
@@ -1396,45 +733,4 @@ watch([aiStatus, entryBatch, sourceChannel, categoryCode, productTypeCode, produ
   </div>
 </template>
 
-<style scoped>
-.product-list-page {
-  padding: 15px;
-  background: #f0f2f5;
-  min-height: calc(100vh - 60px);
-}
-
-.expand-toggle {
-  font-size: 13px;
-}
-
-.expand-arrow {
-  margin-left: 2px;
-  font-size: 10px;
-}
-
-.status-tabs {
-  display: flex;
-  gap: 24px;
-  border-bottom: 1px solid var(--rsdp-border, #efeff5);
-  margin-bottom: 12px;
-}
-
-.status-tab {
-  padding: 8px 2px;
-  font-size: 14px;
-  color: #606266;
-  cursor: pointer;
-  border-bottom: 2px solid transparent;
-  transition: color 0.15s;
-}
-
-.status-tab:hover {
-  color: var(--rsdp-primary, #1a1a1a);
-}
-
-.status-tab.active {
-  color: var(--rsdp-primary, #1a1a1a);
-  font-weight: 600;
-  border-bottom-color: var(--rsdp-primary, #1a1a1a);
-}
-</style>
+<style scoped src="../styles/views/ProductListView.css"></style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatTime, formatOrderPrice } from '@/utils/format'
 import { computed, h, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -89,16 +90,6 @@ async function loadDetail() {
   } finally {
     loading.value = false
   }
-}
-
-function formatTime(value?: string): string {
-  if (!value) return '-'
-  return value.replace('T', ' ').slice(0, 16)
-}
-
-function formatPrice(value?: number): string {
-  if (value == null) return '-'
-  return `¥${Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
 function openEditModal() {
@@ -287,7 +278,7 @@ const itemColumns: DataTableColumns<OrderItem> = [
     title: '出厂单价',
     key: 'originalPrice',
     width: 120,
-    render: row => formatPrice(row.originalPrice)
+    render: row => formatOrderPrice(row.originalPrice)
   },
   {
     title: '到手单价',
@@ -330,18 +321,18 @@ const itemColumns: DataTableColumns<OrderItem> = [
       }
       // 只读展示：生效单价 + 改价标记（划线显示快照价）
       return h('span', [
-        formatPrice(row.effectivePrice ?? row.finalPrice),
+        formatOrderPrice(row.effectivePrice ?? row.finalPrice),
         row.adjustPrice != null
           ? h(
               'span',
               { style: 'color: #999; font-size: 12px; margin-left: 6px; text-decoration: line-through;' },
-              formatPrice(row.finalPrice)
+              formatOrderPrice(row.finalPrice)
             )
           : null
       ])
     }
   },
-  { title: '小计', key: 'subtotal', width: 130, render: row => formatPrice(row.subtotal) }
+  { title: '小计', key: 'subtotal', width: 130, render: row => formatOrderPrice(row.subtotal) }
 ]
 
 onMounted(loadDetail)
@@ -406,10 +397,10 @@ onMounted(loadDetail)
               <StatusPill :value="order.status" :label="statusText" />
             </n-descriptions-item>
             <n-descriptions-item label="明细数">{{ order.itemCount ?? '-' }}</n-descriptions-item>
-            <n-descriptions-item label="原价总额">{{ formatPrice(order.originalTotalPrice) }}</n-descriptions-item>
+            <n-descriptions-item label="原价总额">{{ formatOrderPrice(order.originalTotalPrice) }}</n-descriptions-item>
             <n-descriptions-item label="折扣率">{{ order.priceRate ?? '-' }}</n-descriptions-item>
             <n-descriptions-item label="到手价总额">
-              <strong>{{ formatPrice(order.finalTotalPrice) }}</strong>
+              <strong>{{ formatOrderPrice(order.finalTotalPrice) }}</strong>
             </n-descriptions-item>
             <n-descriptions-item label="预计交期">
               {{ order.expectedLeadTime != null ? `${order.expectedLeadTime} 天` : '-' }}

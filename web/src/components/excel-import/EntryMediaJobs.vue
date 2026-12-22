@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import {
+  NAlert, NButton, NCard, NCheckbox, NEmpty, NImage, NModal, NPagination, NProgress, NSelect, NSpace,
+  NTag, NText, useMessage
+} from 'naive-ui'
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { useMessage } from 'naive-ui'
 import { adoptEntryMedia, entryMediaJobs, fillEntryMedia, retryEntryMedia } from '@/api/entryTask'
 import { getTaskStatus } from '@/api/task'
 import { useUserStore } from '@/stores/user'

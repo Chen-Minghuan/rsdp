@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatProjectAmount } from '@/utils/format'
 import { ref, computed, onMounted } from 'vue'
 import { NCard, NGrid, NGridItem, NSpin, NAlert, NEmpty } from 'naive-ui'
 import type { EChartsOption } from 'echarts'
@@ -107,14 +108,9 @@ const factoryOption = computed(
 useEcharts(trendChartEl, trendOption)
 useEcharts(factoryChartEl, factoryOption)
 
-function formatPrice(value?: number): string {
-  if (value == null) return '¥0'
-  return `¥${Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
-}
-
 const statCards = computed(() => [
   { title: '方案总数', value: overview.value?.schemeCount ?? 0, unit: '个' },
-  { title: '方案总金额', value: formatPrice(overview.value?.totalAmount), highlight: true },
+  { title: '方案总金额', value: formatProjectAmount(overview.value?.totalAmount), highlight: true },
   { title: '项目总数', value: overview.value?.projectCount ?? 0, unit: '个' },
   { title: '本月新增方案', value: overview.value?.monthNewSchemes ?? 0, unit: '个' }
 ])
@@ -155,7 +151,7 @@ onMounted(async () => {
               {{ card.value }}<span v-if="card.unit" class="stat-unit">{{ card.unit }}</span>
             </div>
             <div v-if="card.title === '方案总金额' && overview" class="stat-sub">
-              平均方案金额 {{ formatPrice(overview.avgSchemeAmount) }}
+              平均方案金额 {{ formatProjectAmount(overview.avgSchemeAmount) }}
             </div>
           </n-card>
         </n-grid-item>
