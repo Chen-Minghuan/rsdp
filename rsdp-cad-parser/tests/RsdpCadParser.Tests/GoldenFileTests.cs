@@ -10,7 +10,7 @@ namespace RsdpCadParser.Tests;
 /// - `户型图.dwg`：无标签/无面积标注的精简版（380 实体）——验证几何产出与 drawingBounds 对齐；
 /// - `家具平面布局图.dwg`：同户型带 13 类房间标签版本（805 实体）——验证标签关联与 drawingBounds 对齐。
 /// drawingBounds 语义：产出空间（rooms + unnamedRegions）多边形并集外包络 + OutputBoundsMarginMm（200mm），
-/// 前端以此为图片叠加归一化基准；本测试强制其紧贴多边形并集，防叠加错位回归。
+/// 底图叠加以 preview.bounds 为基准，房间外包络仍须紧贴多边形并集。
 /// </summary>
 public class GoldenFileTests
 {
@@ -120,16 +120,20 @@ public class GoldenFileTests
             $"drawingBounds 未紧贴多边形并集（边距配置 {opt.OutputBoundsMarginMm}mm）");
     }
 
-    /// <summary>规范预览必须是合法 PNG，并与 drawingBounds 使用完全相同的坐标范围。</summary>
+    /// <summary>预览完整覆盖房间，保留线稿外的 100mm 边距，像素宽高比匹配预览坐标范围。</summary>
     private static void AssertPreview(CadParseResult result)
     {
         var preview = Assert.IsType<PreviewDto>(result.Preview);
         Assert.True(preview.Width > 0 && preview.Height > 0);
-        Assert.NotNull(preview.Bounds);
-        Assert.Equal(result.DrawingBounds!.MinX, preview.Bounds!.MinX);
-        Assert.Equal(result.DrawingBounds.MinY, preview.Bounds.MinY);
-        Assert.Equal(result.DrawingBounds.MaxX, preview.Bounds.MaxX);
-        Assert.Equal(result.DrawingBounds.MaxY, preview.Bounds.MaxY);
+        var bounds = Assert.IsType<BoundsDto>(preview.Bounds);
+        var drawing = Assert.IsType<BoundsDto>(result.DrawingBounds);
+        Assert.True(bounds.MinX <= drawing.MinX - 100 && bounds.MaxX >= drawing.MaxX + 100);
+        Assert.True(bounds.MinY <= drawing.MinY - 100 && bounds.MaxY >= drawing.MaxY + 100);
+        var width = bounds.MaxX - bounds.MinX;
+        var height = bounds.MaxY - bounds.MinY;
+        var scale = Math.Max(preview.Width, preview.Height) / Math.Max(width, height);
+        Assert.Equal(preview.Width, (int)Math.Round(width * scale));
+        Assert.Equal(preview.Height, (int)Math.Round(height * scale));
         var png = Convert.FromBase64String(preview.PngBase64!);
         Assert.True(png.Length > 100);
         Assert.Equal(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }, png.Take(8).ToArray());

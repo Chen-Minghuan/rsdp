@@ -9,6 +9,23 @@ namespace RsdpCadParser.Tests;
 
 public class CadPreviewRendererTests
 {
+    [Fact]
+    public void PreviewBoundsIncludeNearbyWindowWithoutGrowingIntoAnotherDrawing()
+    {
+        var drawing = new BoundsDto { MinX = 0, MaxX = 5000, MinY = 0, MaxY = 3000 };
+        var bounds = CadParsePipeline.ExpandPreviewBounds(drawing, new[]
+        {
+            new Envelope(1000, 2000, 3500, 4200), // 附近窗台
+            new Envelope(1000, 2000, 4250, 5000), // 超出初始搜索窗口
+            new Envelope(-5000, 9000, -200, 0)    // 跨图框的长线
+        });
+        Assert.Equal(-100, bounds.MinX);
+        Assert.Equal(5100, bounds.MaxX);
+        Assert.Equal(-100, bounds.MinY);
+        Assert.Equal(4300, bounds.MaxY);
+        Assert.Equal(3000, drawing.MaxY);
+    }
+
     [Theory]
     [InlineData("43271928bf1bb84d1c55a5c297ba942f10a901303b3632bcdae0d7e68aab4452", 60)]
     [InlineData("840f723047a6f468e22d65dca09dea23948ca0f733b98ee81fbdef7fc7ae421f", 60)]
