@@ -43,7 +43,8 @@ public class VectorBackfillService {
         int successes = 0;
         int failures = 0;
         for (ImageAssets image : images) {
-            try (InputStream stream = storageService.get(image.getStoragePath())) {
+            try (InputStream stream = storageService.get(image.getStoragePath());
+                 var scope=AiCallScope.source(null,image.getRspuId(),null,"vector_backfill",null)) {
                 var embedding = embeddingService.embedImageWithHash(stream);
                 productVectorStore.upsert(image.getImageId(), image.getContentRevision(),
                     embedding.inputHash(), embedding.vector());

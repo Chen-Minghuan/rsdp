@@ -131,7 +131,10 @@ public class PdfEntrySources {
             if (vision.pdfDetector().equals(result.model())) return result;
         }
         var input=PdfBookParser.resize(decode(id,source),2048);
-        var result=new Detection(vision.pdfDetector(),input.getWidth(),input.getHeight(),vision.pdfSubjects(PdfBookParser.png(input)));
+        Detection result;
+        try (var scope=AiCallScope.source(id,null,id,"pdf_entry",null)) {
+            result=new Detection(vision.pdfDetector(),input.getWidth(),input.getHeight(),vision.pdfSubjects(PdfBookParser.png(input)));
+        }
         db.update("UPDATE entry_pdf_asset SET detection_cipher=? WHERE asset_id=?",ledger.seal(result),source);
         return result;
     }

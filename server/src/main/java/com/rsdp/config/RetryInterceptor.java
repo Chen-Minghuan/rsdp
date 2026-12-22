@@ -1,6 +1,6 @@
 package com.rsdp.config;
 
-import lombok.RequiredArgsConstructor;
+import com.rsdp.service.AiCallLedger;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpRequest;
 import org.springframework.http.client.ClientHttpRequestExecution;
@@ -17,7 +17,7 @@ import java.io.IOException;
  * 也避免固定间隔重试叠加服务端压力。</p>
  */
 @Slf4j
-@RequiredArgsConstructor
+@lombok.AllArgsConstructor
 public class RetryInterceptor implements ClientHttpRequestInterceptor {
 
     private static final long INITIAL_BACKOFF_MS = 200;
@@ -26,25 +26,32 @@ public class RetryInterceptor implements ClientHttpRequestInterceptor {
 
     private final int maxRetries;
 
+    private final AiCallLedger ledger;
+
+    /** 独立 HTTP 客户端可仅启用重试。 */
+    public RetryInterceptor(int retries) { this(retries,null); }
+
+    /** 每次重试前都重新检查预算。 */
     @Override
     public ClientHttpResponse intercept(HttpRequest request, byte[] body, ClientHttpRequestExecution execution) throws IOException {
         int attempt = 0;
         long backoffMs = INITIAL_BACKOFF_MS;
         while (true) {
             try {
-                ClientHttpResponse response = execution.execute(request, body);
+                ClientHttpResponse response = ledger==null ? execution.execute(request, body)
+                    : ledger.attempt(attempt,()->execution.execute(request,body));
                 if (!isRetryable(response) || attempt >= maxRetries) {
                     return response;
                 }
                 attempt++;
-                log.warn("外部请求返回 {}，第 {} 次重试: {}", response.getStatusCode(), attempt, request.getURI());
+                log.warn("外部请求返回 {}，第 {} 次重试", response.getStatusCode(), attempt);
                 response.close();
             } catch (IOException e) {
                 if (attempt >= maxRetries) {
                     throw e;
                 }
                 attempt++;
-                log.warn("外部请求失败，第 {} 次重试: {}", attempt, request.getURI());
+                log.warn("外部请求失败，第 {} 次重试", attempt);
             }
             sleep(backoffMs);
             backoffMs = Math.min(backoffMs * 2, MAX_BACKOFF_MS);

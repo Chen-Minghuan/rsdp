@@ -191,7 +191,7 @@ public class VisionService {
         try {
             return objectMapper.readValue(json, AiLabels.class);
         } catch (IOException e) {
-            log.error("解析 AI 识别结果失败，json={}", json, e);
+            log.error("解析 AI 识别结果失败，响应格式异常");
             throw new ExternalServiceException("解析 AI 识别结果失败", e);
         }
     }
@@ -2043,14 +2043,16 @@ public class VisionService {
     private String executeChat(OpenAiChatRequest request, String taskName) {
         long start = System.currentTimeMillis();
         OpenAiChatResponse response;
-        try {
+        try (var scope=AiCallScope.call(taskName,request.getModel(),false)) {
             response = aiRestClient.post()
                 .uri("/chat/completions")
                 .body(request)
                 .retrieve()
                 .body(OpenAiChatResponse.class);
+        } catch (com.rsdp.exception.BusinessException e) {
+            throw e;
         } catch (Exception e) {
-            throw new ExternalServiceException("AI API 调用失败: " + e.getMessage(), e);
+            throw new ExternalServiceException("AI API 调用失败: " + e.getClass().getSimpleName());
         }
         long cost = System.currentTimeMillis() - start;
 

@@ -83,46 +83,58 @@ public class EntryMediaProcessor {
                 finish(id,"failed",json.createObjectNode(),"图片为空或超过识别大小限制");
                 return;
             }
-            var result=previous(args);
-            var errors=new ArrayList<String>();
-            if (args.path("vectorize").asBoolean()) {
-                result.remove("vectorReady");
-                try {
-                    // 重试期间其他任务可能已补齐向量，只复用同一原图版本和模型配置的结果。
-                    var existing=vectors.findExisting(java.util.List.of(image.getImageId())).get(image.getImageId());
-                    if (existing==null || existing.sourceRevision()!=revision ||
-                            !com.rsdp.service.vector.ProductVectorProfile.CURRENT.equals(existing.profileId())) {
-                        var encoded=embedding.forEntry(new ByteArrayInputStream(bytes));
-                        vectors.upsert(image.getImageId(),revision,encoded.inputHash(),encoded.vector());
-                    }
-                    result.put("vectorReady",true);
-                } catch (Exception ex) {
-                    log.warn("录入向量失败 task={}",id,ex);
-                    errors.add("向量生成或写入失败");
-                }
+            try (var scope=AiCallScope.source(id,target,null,args.path("source").asText("entry_media"),product.getCategoryCode())) {
+                process(id,args,task,product,image,revision,bytes);
             }
-            if (args.path("recognize").asBoolean() && !result.path("visionReady").asBoolean()) {
-                db.update("UPDATE async_task SET progress=55,result_data=?::jsonb WHERE task_id=? AND status='processing'",
-                    result.toString(),id);
-                try {
-                    suggest(id,product,image.getImageId(),revision,bytes,result);
-                    result.put("visionReady",true);
-                } catch (Exception ex) {
-                    log.warn("录入视觉建议失败 task={}",id,ex);
-                    errors.add("视觉识别或建议校验失败");
-                }
-            }
-            boolean any=result.path("visionReady").asBoolean() || result.path("vectorReady").asBoolean();
-            boolean smart=args.hasNonNull("reviewOwner") && "smart".equals(args.path("reviewMode").asText()) && errors.isEmpty()
-                && args.path("recognize").asBoolean() && result.path("visionReady").asBoolean();
-            if (smart) result.put("autoNote",ProductAiReview.AUTO_WAIT);
-            finish(id,errors.isEmpty()?"done":any?"partial_success":"failed",result,
-                errors.isEmpty()?null:String.join("，",errors));
-            if (smart) events.publishEvent(new SmartReview(id,target,task.getCreatedBy(),args.path("reviewOwner").asText()));
         } catch (Exception ex) {
             log.warn("读取录入图片任务失败 task={}",id,ex);
             finish(id,"failed",json.createObjectNode(),"读取主图或任务失败");
         }
+    }
+
+    private void process(String id,JsonNode args,AsyncTask task,RspuMaster product,com.rsdp.entity.ImageAssets image,
+                         long revision,byte[] bytes) throws java.io.IOException {
+        var target=product.getRspuId();
+        var result=previous(args);
+        var errors=new ArrayList<String>();
+        if (args.path("vectorize").asBoolean()) {
+            result.remove("vectorReady");
+            try {
+                // 重试期间其他任务可能已补齐向量，只复用同一原图版本和模型配置的结果。
+                var existing=vectors.findExisting(java.util.List.of(image.getImageId())).get(image.getImageId());
+                if (existing==null || existing.sourceRevision()!=revision ||
+                        !com.rsdp.service.vector.ProductVectorProfile.CURRENT.equals(existing.profileId())) {
+                    var encoded=embedding.forEntry(new ByteArrayInputStream(bytes));
+                    vectors.upsert(image.getImageId(),revision,encoded.inputHash(),encoded.vector());
+                }
+                result.put("vectorReady",true);
+            } catch (Exception ex) {
+                log.warn("录入向量失败 task={}",id,ex);
+                String error=ex instanceof com.rsdp.exception.BusinessException ? "向量受预算或业务限制" : "向量生成或写入失败";
+                result.put("vectorError",error);
+                errors.add(error);
+            }
+        }
+        if (args.path("recognize").asBoolean() && !result.path("visionReady").asBoolean()) {
+            db.update("UPDATE async_task SET progress=55,result_data=?::jsonb WHERE task_id=? AND status='processing'",
+                result.toString(),id);
+            try {
+                suggest(id,product,image.getImageId(),revision,bytes,result);
+                result.put("visionReady",true);
+            } catch (Exception ex) {
+                log.warn("录入视觉建议失败 task={}",id,ex);
+                String error=ex instanceof com.rsdp.exception.BusinessException ? "视觉受预算或业务限制" : "视觉识别或建议校验失败";
+                result.put("visionError",error);
+                errors.add(error);
+            }
+        }
+        boolean any=result.path("visionReady").asBoolean() || result.path("vectorReady").asBoolean();
+        boolean smart=args.hasNonNull("reviewOwner") && "smart".equals(args.path("reviewMode").asText()) && errors.isEmpty()
+            && args.path("recognize").asBoolean() && result.path("visionReady").asBoolean();
+        if (smart) result.put("autoNote",ProductAiReview.AUTO_WAIT);
+        finish(id,errors.isEmpty()?"done":any?"partial_success":"failed",result,
+            errors.isEmpty()?null:String.join("，",errors));
+        if (smart) events.publishEvent(new SmartReview(id,target,task.getCreatedBy(),args.path("reviewOwner").asText()));
     }
 
     private ObjectNode previous(JsonNode args) throws java.io.IOException {

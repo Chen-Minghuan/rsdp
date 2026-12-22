@@ -39,7 +39,7 @@ public class SingleEntryMedia {
     private final PdfEntryAccess pdf;
 
     public record Temp(UUID id,int width,int height,String hash) {}
-    public record Data(String type,byte[] bytes,String hash,String locator) {}
+    public record Data(String type,byte[] bytes,String hash,String locator,String pdfTask) {}
 
     /** 草稿保存时同步顺延有效期。只回收临时数据。 */
     @Scheduled(cron="0 17 3 * * *")
@@ -77,13 +77,10 @@ public class SingleEntryMedia {
 
     /** 图片只允许上传账号预览。 */
     public Data data(UUID id) {
-        var data=db.query("SELECT * FROM entry_single_media WHERE media_id=? AND owner_id=? AND expires_at>now()",
-            (r,i)->new Data(r.getString("content_type"),r.getBytes("pixels"),r.getString("content_hash"),r.getString("locator")),
+        var data=db.query("SELECT *,locator->>'pdfTask' AS pdf_task FROM entry_single_media WHERE media_id=? AND owner_id=? AND expires_at>now()",
+            (r,i)->new Data(r.getString("content_type"),r.getBytes("pixels"),r.getString("content_hash"),r.getString("locator"),r.getString("pdf_task")),
             id,owner()).stream().findFirst().orElseThrow(()->new BusinessException(404,"临时图片已过期或无权访问"));
-        try {
-            var task=json.readTree(data.locator()).path("pdfTask");
-            if (task.isTextual()) pdf.read(task.asText());
-        } catch(IOException e) { throw new BusinessException("图片来源不可用"); }
+        if (data.pdfTask()!=null) pdf.read(data.pdfTask());
         return data;
     }
 
@@ -103,6 +100,14 @@ public class SingleEntryMedia {
     @Transactional
     public ObjectNode suggest(UUID id,String category,String type) {
         var data=data(id);
+        // 来源只取已验证权限的服务端裁图记录，定位、分类、识别共享同一画册预算。
+        String batch=data.pdfTask();
+        try (var scope=AiCallScope.source(id.toString(),null,batch,batch==null?"single_entry":"pdf_entry",category)) {
+            return suggestImage(id,data,category,type);
+        }
+    }
+
+    private ObjectNode suggestImage(UUID id,Data data,String category,String type) {
         String context=Objects.toString(category,"")+"/"+Objects.toString(type,"");
         db.queryForList("SELECT pg_advisory_xact_lock(hashtext(?))",owner()+data.hash);
         for (var cipher:db.queryForList("""

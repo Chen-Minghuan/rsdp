@@ -109,6 +109,12 @@ public class AsyncTaskProcessor {
      */
     @Async("imageRecognitionExecutor")
     public void processProductEntry(String taskId, String rspuId, String imageId, String objectKey) {
+        try (var scope=AiCallScope.source(taskId,rspuId,null,"product_entry",null)) {
+            processProduct(taskId,rspuId,imageId,objectKey);
+        }
+    }
+
+    private void processProduct(String taskId,String rspuId,String imageId,String objectKey) {
         log.info("开始异步处理产品录入任务，taskId={}", taskId);
         // 原子认领任务：仅 pending 状态可置为 processing，防止多执行器并发重复处理同一任务
         if (asyncTaskMapper.claimPendingTask(taskId) == 0) {

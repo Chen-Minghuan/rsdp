@@ -161,13 +161,15 @@ public class EmbeddingService {
     private float[] executeEmbedding(DashScopeEmbeddingRequest request) {
         long start = System.currentTimeMillis();
         DashScopeEmbeddingResponse response;
-        try {
+        try (var scope=AiCallScope.call(request.getInput().getContents().getFirst().containsKey("image")?"图片向量":"文本向量",embeddingModel,true)) {
             response = embeddingRestClient.post()
                 .body(request)
                 .retrieve()
                 .body(DashScopeEmbeddingResponse.class);
+        } catch (com.rsdp.exception.BusinessException e) {
+            throw e;
         } catch (Exception e) {
-            throw new ExternalServiceException("Embedding API 调用失败: " + e.getMessage(), e);
+            throw new ExternalServiceException("Embedding API 调用失败: " + e.getClass().getSimpleName());
         }
         long cost = System.currentTimeMillis() - start;
         log.info("Embedding 生成完成，耗时 {}ms", cost);

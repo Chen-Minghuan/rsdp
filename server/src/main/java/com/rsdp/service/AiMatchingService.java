@@ -91,7 +91,7 @@ public class AiMatchingService {
             candidates
         );
 
-        String aiJson = visionService.chatText(SYSTEM_PROMPT, prompt);
+        String aiJson = matchText(SYSTEM_PROMPT, prompt);
         AiSchemeRecommendation recommendation = parseRecommendation(aiJson);
 
         return buildResponse(
@@ -132,7 +132,7 @@ public class AiMatchingService {
             request.getDepthMm()
         );
 
-        String aiJson = visionService.chatText(SYSTEM_PROMPT, prompt);
+        String aiJson = matchText(SYSTEM_PROMPT, prompt);
         AiSchemeRecommendation recommendation = parseRecommendation(aiJson);
         if (recommendation.getRspuIds() == null || recommendation.getRspuIds().isEmpty()) {
             recommendation = ruleFallback(request.getRoomType(), candidates);
@@ -193,7 +193,7 @@ public class AiMatchingService {
         }
 
         String prompt = buildAnchorPrompt(anchor, candidates);
-        String aiJson = visionService.chatText(ANCHOR_SYSTEM_PROMPT, prompt);
+        String aiJson = matchText(ANCHOR_SYSTEM_PROMPT, prompt);
         AiSchemeRecommendation recommendation = parseRecommendation(aiJson);
 
         return buildAnchorResponse(
@@ -633,5 +633,11 @@ public class AiMatchingService {
             .findFirst()
             .map(CategoryDict::getDictName)
             .orElse(dictCode);
+    }
+
+    private String matchText(String system,String prompt) {
+        try (var scope=AiCallScope.source(null,null,null,"ai_matching",null)) {
+            return visionService.chatText(system,prompt);
+        }
     }
 }

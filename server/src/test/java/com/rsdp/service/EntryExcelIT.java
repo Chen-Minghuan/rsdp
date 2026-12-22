@@ -43,7 +43,77 @@ class EntryExcelIT {
     @Autowired com.rsdp.mapper.ImageAssetsMapper imageAssets;
     @Autowired ProductEntryService service;
     @Autowired ProductAiService productAi;
+    @Autowired VisionService vision;
+    @Autowired AiCallLedger callsLedger;
+
+    @Test
+    void meterCountsEachHttpAttemptAndBlocksBeforeDispatch() {
+        login();
+        models.resetAll();
+        var key="METER-"+UUID.randomUUID();
+        var before=org.springframework.test.util.ReflectionTestUtils.getField(callsLedger,"budget");
+        var unit=org.springframework.test.util.ReflectionTestUtils.getField(callsLedger,"chat");
+        try (var origin=AiCallScope.source(key,null,null,"test",null)) {
+            org.springframework.test.util.ReflectionTestUtils.setField(callsLedger,"chat",new java.math.BigDecimal("0.02"));
+            org.springframework.test.util.ReflectionTestUtils.setField(callsLedger,"budget",callsLedger.spent().add(new java.math.BigDecimal("0.04")));
+            models.stubFor(post(urlEqualTo("/chat/completions")).inScenario(key)
+                .whenScenarioStateIs("Started").willReturn(aResponse().withStatus(429).withBody("secret-body"))
+                .willSetStateTo("retry"));
+            models.stubFor(post(urlEqualTo("/chat/completions")).inScenario(key).whenScenarioStateIs("retry")
+                .willReturn(okJson("""
+                    {"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":15,"completion_tokens":4,"total_tokens":19,"cost_cny":0.021}}
+                    """)));
+            assertEquals("ok",vision.chatText("local","secret-input"));
+            assertThrows(com.rsdp.exception.BusinessException.class,()->vision.chatText("local","second"));
+            models.verify(2,postRequestedFor(urlEqualTo("/chat/completions")));
+            var rows=db.queryForList("SELECT * FROM ai_call_log WHERE task_id=? ORDER BY call_id",key);
+            assertEquals(List.of("failed","success","blocked"),rows.stream().map(it->it.get("status")).toList());
+            assertEquals(1,rows.get(1).get("attempt"));
+            assertEquals(15L,rows.get(1).get("input_tokens"));
+            assertEquals(19L,rows.get(1).get("total_tokens"));
+            assertEquals("0.02100000",rows.get(1).get("actual_cny").toString());
+            assertFalse(rows.toString().contains("secret"));
+            assertFalse(rows.toString().contains("local-wiremock"));
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(callsLedger,"chat",unit);
+            org.springframework.test.util.ReflectionTestUtils.setField(callsLedger,"budget",before);
+            SecurityContextHolder.clearContext();
+        }
+    }
     @Autowired JdbcTemplate db;
+
+    @Test
+    void oneBatchBudgetSlotCannotBeSpentTwice() throws Exception {
+        models.resetAll();
+        var batch="CAP-"+UUID.randomUUID();
+        var limit=org.springframework.test.util.ReflectionTestUtils.getField(callsLedger,"batchBudget");
+        var unit=org.springframework.test.util.ReflectionTestUtils.getField(callsLedger,"chat");
+        var price=new java.math.BigDecimal("0.01");
+        try (var pool=java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            org.springframework.test.util.ReflectionTestUtils.setField(callsLedger,"chat",price);
+            org.springframework.test.util.ReflectionTestUtils.setField(callsLedger,"batchBudget",price);
+            models.stubFor(post(urlEqualTo("/chat/completions")).willReturn(okJson("""
+                {"choices":[{"message":{"content":"ok"}}]}
+                """).withFixedDelay(150)));
+            var start=new java.util.concurrent.CyclicBarrier(2);
+            java.util.concurrent.Callable<Boolean> call=()->{
+                try (var origin=AiCallScope.source(batch,null,batch,"pdf_entry",null)) {
+                    start.await(5,java.util.concurrent.TimeUnit.SECONDS);
+                    return "ok".equals(vision.chatText("local","sample"));
+                } catch (com.rsdp.exception.BusinessException blocked) {
+                    return false;
+                }
+            };
+            var one=pool.submit(call);
+            var two=pool.submit(call);
+            assertNotEquals(one.get(),two.get());
+            models.verify(1,postRequestedFor(urlEqualTo("/chat/completions")));
+            assertEquals(1,db.queryForObject("SELECT count(*) FROM ai_call_log WHERE batch_id=? AND status='blocked'",Integer.class,batch));
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(callsLedger,"batchBudget",limit);
+            org.springframework.test.util.ReflectionTestUtils.setField(callsLedger,"chat",unit);
+        }
+    }
 
     @Test
     void importOnlyConfirmedProducts() throws Exception {

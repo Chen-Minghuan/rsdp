@@ -60,25 +60,27 @@ public class AiApiConfig {
         }
     }
 
+    /** 视觉和文本共用的计量客户端。 */
     @Bean
-    public RestClient aiRestClient() {
+    public RestClient aiRestClient(com.rsdp.service.AiCallLedger ledger) {
         return RestClient.builder()
             .baseUrl(baseUrl)
             .defaultHeader("Authorization", "Bearer " + apiKey)
             .defaultHeader("Content-Type", "application/json")
             .requestFactory(requestFactory(aiTimeoutSeconds))
-            .requestInterceptor(new RetryInterceptor(aiMaxRetries))
+            .requestInterceptor(new RetryInterceptor(aiMaxRetries,ledger))
             .build();
     }
 
+    /** 图片与文字向量的计量客户端。 */
     @Bean
-    public RestClient embeddingRestClient() {
+    public RestClient embeddingRestClient(com.rsdp.service.AiCallLedger ledger) {
         return RestClient.builder()
             .baseUrl(embeddingBaseUrl)
             .defaultHeader("Authorization", "Bearer " + apiKey)
             .defaultHeader("Content-Type", "application/json")
             .requestFactory(requestFactory(embeddingTimeoutSeconds))
-            .requestInterceptor(new RetryInterceptor(embeddingMaxRetries))
+            .requestInterceptor(new RetryInterceptor(embeddingMaxRetries,ledger))
             .build();
     }
 
@@ -96,6 +98,6 @@ public class AiApiConfig {
             .build();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
         factory.setReadTimeout(timeout);
-        return factory;
+        return new org.springframework.http.client.BufferingClientHttpRequestFactory(factory);
     }
 }

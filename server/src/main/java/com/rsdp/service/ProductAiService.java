@@ -26,6 +26,7 @@ import java.util.*;
 @RequiredArgsConstructor
 @Slf4j
 public class ProductAiService {
+    private final AiCallLedger ledger;
     private final RspuMapper products;
     private final ProductAiReview reviews;
     private final EntryMedia media;
@@ -63,6 +64,8 @@ public class ProductAiService {
         }
         var rows=reviews.catalog(managed);
         for (var row:rows) {
+            row.put("chatEstimate",ledger.unit(false));
+            row.put("vectorEstimate",ledger.unit(true));
             row.remove("draft");
             row.remove("batch");
         }
