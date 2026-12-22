@@ -5,7 +5,7 @@ import com.rsdp.dto.request.SchemeCandidateBatchCreateRequest;
 import com.rsdp.dto.request.SchemeCandidateCreateRequest;
 import com.rsdp.dto.request.SchemeCandidateUpdateRequest;
 import com.rsdp.dto.response.SchemeCandidateResponse;
-import com.rsdp.service.SchemeCandidateService;
+import com.rsdp.service.scheme.SchemeCandidateService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;

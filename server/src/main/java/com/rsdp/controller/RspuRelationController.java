@@ -5,7 +5,7 @@ import com.rsdp.dto.request.RspuRelationCreateRequest;
 import com.rsdp.dto.request.RspuRelationUpdateRequest;
 import com.rsdp.dto.response.RspuRelationResponse;
 import com.rsdp.security.Permissions;
-import com.rsdp.service.RspuRelationService;
+import com.rsdp.service.product.RspuRelationService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;

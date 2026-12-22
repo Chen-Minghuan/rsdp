@@ -2,8 +2,8 @@ package com.rsdp.controller;
 
 import com.rsdp.dto.request.OfficeCatalogRequest;
 import com.rsdp.entity.ExcelImportBatch;
-import com.rsdp.service.ExcelImportRowService;
-import com.rsdp.service.OfficeCatalogBatchAccess;
+import com.rsdp.service.entry.ExcelImportRowService;
+import com.rsdp.service.product.OfficeCatalogBatchAccess;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 

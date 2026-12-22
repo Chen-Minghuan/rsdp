@@ -3,7 +3,7 @@ package com.rsdp.controller;
 import com.rsdp.common.Result;
 import com.rsdp.dto.request.DesignerProfileSaveRequest;
 import com.rsdp.dto.response.DesignerProfileResponse;
-import com.rsdp.service.DesignerProfileService;
+import com.rsdp.service.identity.DesignerProfileService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;

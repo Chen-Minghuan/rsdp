@@ -15,7 +15,7 @@ import com.rsdp.dto.response.QuoteResponse;
 import com.rsdp.dto.response.SchemeResponse;
 import com.rsdp.dto.response.SchemeSummaryResponse;
 import com.rsdp.security.SecurityOperatorContext;
-import com.rsdp.service.SchemeService;
+import com.rsdp.service.scheme.SchemeService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;

@@ -6,8 +6,8 @@ import com.rsdp.entity.CategoryDict;
 import com.rsdp.exception.BusinessException;
 import com.rsdp.exception.GlobalExceptionHandler;
 import com.rsdp.security.JwtAuthenticationFilter;
-import com.rsdp.service.DictService;
-import com.rsdp.service.SixDimSchemaService;
+import com.rsdp.service.dictionary.DictService;
+import com.rsdp.service.dictionary.SixDimSchemaService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,7 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class DictControllerTest {
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    private com.rsdp.service.KnowledgeProductTypeService knowledgeProductTypeService;
+    private com.rsdp.service.dictionary.KnowledgeProductTypeService knowledgeProductTypeService;
 
     @Autowired
     private MockMvc mockMvc;
@@ -60,7 +60,7 @@ class DictControllerTest {
     @Test
     void productTypeOptionsIncludeAliases() throws Exception {
         when(knowledgeProductTypeService.listOptions("OF")).thenReturn(List.of(
-            new com.rsdp.service.KnowledgeProductTypeService.TypeOption("TRAINING_CHAIR", "培训椅", List.of("教学椅"))));
+            new com.rsdp.service.dictionary.KnowledgeProductTypeService.TypeOption("TRAINING_CHAIR", "培训椅", List.of("教学椅"))));
         mockMvc.perform(get("/api/v1/dicts/product-types").param("categoryCode", "OF"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data[0].code").value("TRAINING_CHAIR"))
@@ -253,7 +253,7 @@ class DictControllerTest {
     @Test
     void getProductTypeProfiles_shouldExposeStructuredAxesForTheRequestedType() throws Exception {
         when(knowledgeProductTypeService.listProfiles("OF", "STAFF_DESK")).thenReturn(List.of(
-            new com.rsdp.service.KnowledgeProductTypeService.TypeProfile("STAFF_DESK", "职员桌",
+            new com.rsdp.service.dictionary.KnowledgeProductTypeService.TypeProfile("STAFF_DESK", "职员桌",
                 """
                 {"A":{"description":"按工作面选轮廓","maxSelections":1,"optionCodes":["OF-直线","OF-L形"]}}
                 """, "记录侧柜外廓")));

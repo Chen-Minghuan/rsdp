@@ -5,7 +5,7 @@ import com.rsdp.dto.request.RspuFactoryMappingRequest;
 import com.rsdp.dto.response.RspuFactoryMappingResponse;
 import com.rsdp.exception.GlobalExceptionHandler;
 import com.rsdp.security.JwtAuthenticationFilter;
-import com.rsdp.service.RspuFactoryMappingService;
+import com.rsdp.service.product.RspuFactoryMappingService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;

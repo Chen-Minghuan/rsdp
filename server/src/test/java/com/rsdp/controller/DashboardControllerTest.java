@@ -3,7 +3,7 @@ package com.rsdp.controller;
 import com.rsdp.dto.response.DashboardSummaryResponse;
 import com.rsdp.exception.GlobalExceptionHandler;
 import com.rsdp.security.JwtAuthenticationFilter;
-import com.rsdp.service.DashboardService;
+import com.rsdp.service.system.DashboardService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;

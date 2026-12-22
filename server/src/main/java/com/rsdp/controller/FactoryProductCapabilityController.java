@@ -4,7 +4,7 @@ import com.rsdp.common.Result;
 import com.rsdp.dto.request.FactoryProductCapabilityCreateRequest;
 import com.rsdp.dto.request.FactoryProductCapabilityUpdateRequest;
 import com.rsdp.dto.response.FactoryProductCapabilityResponse;
-import com.rsdp.service.FactoryCapabilityService;
+import com.rsdp.service.factory.FactoryCapabilityService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;

@@ -3,7 +3,7 @@ package com.rsdp.controller;
 import com.rsdp.common.Result;
 import com.rsdp.dto.request.LeadCreateRequest;
 import com.rsdp.dto.response.LeadCreateResponse;
-import com.rsdp.service.PlatformLeadService;
+import com.rsdp.service.platform.PlatformLeadService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;

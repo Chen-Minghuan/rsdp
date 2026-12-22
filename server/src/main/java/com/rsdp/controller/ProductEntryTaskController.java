@@ -3,7 +3,7 @@ package com.rsdp.controller;
 import com.rsdp.common.Result;
 import com.rsdp.dto.request.EntryTaskRequest;
 import com.rsdp.dto.response.ExcelAiMappingResponse;
-import com.rsdp.service.ProductEntryService;
+import com.rsdp.service.entry.ProductEntryService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -44,7 +44,7 @@ public class ProductEntryTaskController {
 
     /** 查看同厂跨表引用和组合建议，返回明细位置、可选供应及版本。 */
     @GetMapping("/{id}/suggestions")
-    public Result<List<com.rsdp.service.EntryRelations.Advice>> suggestions(@PathVariable String id) {
+    public Result<List<com.rsdp.service.entry.EntryRelations.Advice>> suggestions(@PathVariable String id) {
         return Result.ok(service.suggestions(id));
     }
 

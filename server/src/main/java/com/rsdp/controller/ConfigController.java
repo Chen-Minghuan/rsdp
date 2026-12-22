@@ -2,7 +2,7 @@ package com.rsdp.controller;
 
 import com.rsdp.common.Result;
 import com.rsdp.entity.SysConfig;
-import com.rsdp.service.ConfigService;
+import com.rsdp.service.system.ConfigService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;

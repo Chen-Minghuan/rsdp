@@ -6,8 +6,8 @@ import com.rsdp.dto.response.FavoriteFolderResponse;
 import com.rsdp.dto.response.FavoriteResponse;
 import com.rsdp.exception.GlobalExceptionHandler;
 import com.rsdp.security.JwtAuthenticationFilter;
-import com.rsdp.service.FavoriteFolderService;
-import com.rsdp.service.FavoriteService;
+import com.rsdp.service.favorite.FavoriteFolderService;
+import com.rsdp.service.favorite.FavoriteService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -52,7 +52,7 @@ class FavoriteControllerTest {
     private FavoriteFolderService favoriteFolderService;
 
     @MockBean
-    private com.rsdp.service.FavoriteExportService favoriteExportService;
+    private com.rsdp.service.favorite.FavoriteExportService favoriteExportService;
 
     @MockBean
     private JwtAuthenticationFilter jwtAuthenticationFilter;

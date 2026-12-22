@@ -1,0 +1,291 @@
+package com.rsdp.service.entry;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rsdp.dto.response.PreviewDataRow;
+import com.rsdp.entity.ExcelImportBatch;
+import com.rsdp.entity.ExcelImportRow;
+import com.rsdp.exception.BusinessException;
+import com.rsdp.mapper.ExcelImportBatchMapper;
+import com.rsdp.service.entry.ExcelAiImportService.PreviewImageContent;
+import com.rsdp.service.entry.ExcelWorkbookFiles.EmbeddedImagesResult;
+import com.rsdp.service.storage.StorageService;
+import com.rsdp.util.ExcelImageExtractor;
+import com.rsdp.util.IdGenerator;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+@Slf4j
+@Component
+@RequiredArgsConstructor
+final class ExcelPreviewEdits {
+
+    private final ExcelPreviewImages previewImages;
+    private final ExcelImportBatchMapper batchMapper;
+    private final StorageService storageService;
+    private final ObjectMapper objectMapper;
+    private final ExcelImportRowService excelImportRowService;
+    private final ExcelWorkbookFiles excelWorkbookFiles;
+
+    Map<Integer, List<String>> loadRowOverrideImages(String batchId) {
+        return parseRowOverrideImages(batchId, false);
+    }
+
+    /**
+     * 备份批次下所有行级覆盖图片（重新初始化行记录前调用）。
+     */
+    Map<Integer, List<String>> preserveRowOverrideImages(String batchId) {
+        return parseRowOverrideImages(batchId, true);
+    }
+
+    private Map<Integer, List<String>> parseRowOverrideImages(String batchId, boolean logOnEmpty) {
+        Map<Integer, List<String>> result = new HashMap<>();
+        try {
+            List<ExcelImportRow> rows = excelImportRowService.listByBatch(batchId);
+            for (ExcelImportRow importRow : rows) {
+                if (!StringUtils.hasText(importRow.getOverrideImageAssetIds())) {
+                    continue;
+                }
+                List<String> keys = objectMapper.readValue(importRow.getOverrideImageAssetIds(),
+                    new TypeReference<List<String>>() {
+                    });
+                if (keys != null && !keys.isEmpty() && importRow.getExcelRowNumber() != null) {
+                    result.put(importRow.getExcelRowNumber(), keys);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("解析行覆盖图片失败，batchId={}", batchId, e);
+        }
+        return result;
+    }
+
+    List<PreviewDataRow.PreviewRowImage> getPreviewRowImages(String batchId, int rowIndex) {
+        ExcelImportBatch batch = excelWorkbookFiles.getAccessibleBatch(batchId);
+        if (rowIndex < 1) {
+            return List.of();
+        }
+        int sheetIndex = batch.getSheetIndex() != null ? batch.getSheetIndex() : 0;
+
+        if ("entry_draft".equals(batch.getStatus())) {
+            var override = loadRowOverrideImages(batchId).getOrDefault(rowIndex,List.of());
+            if (!override.isEmpty()) {
+                var result = new ArrayList<PreviewDataRow.PreviewRowImage>();
+                for (var key : override) {
+                    var image = loadPreviewImage(batchId,key);
+                    if (image==null) throw new BusinessException("补充图已失效，请重新选择");
+                    var item = new PreviewDataRow.PreviewRowImage();
+                    item.setImageKey(key);
+                    item.setContentHash(ExcelPreviewImages.contentHash(image.bytes()));
+                    item.setByteSize(image.bytes().length);
+                    item.setThumbnailBase64(ExcelPreviewImages.thumbnail(image.bytes(), image.contentType().substring(6)));
+                    result.add(item);
+                }
+                return result;
+            }
+        }
+
+        // 优先从 getPreviewData 阶段写入的本地临时文件缓存读取原图，
+        // 避免每个按行请求都重新解析整个 Excel（大文件并发时会导致 OOM）。
+        var refs = previewImages.list(batchId, sheetIndex, rowIndex - 1);
+        if (refs.isEmpty()) {
+            // 缓存未命中：可能是缓存过期或 getPreviewData 失败，回退到重新解析 Excel（仅当前行）。
+            // 提取后把全量结果写回缓存（5.9 遗留收口）：否则 N 行缓存未命中 = N 次整文件解析，
+            // 虽单次提取有 maxTotalImageMb 上限截断，重复解析的 CPU/IO 与瞬时堆占用仍会叠加
+            byte[] fileBytes = excelWorkbookFiles.readBatchFileBytes(batch);
+            if (fileBytes == null || fileBytes.length == 0) {
+                return List.of();
+            }
+            EmbeddedImagesResult embeddedImagesResult = excelWorkbookFiles.loadEmbeddedImages(fileBytes, batch.getFileName(), batchId);
+            previewImages.cacheWorkbook(batchId, embeddedImagesResult.images());
+            var images = embeddedImagesResult.images().getOrDefault(sheetIndex + "," + (rowIndex - 1), List.of());
+            return previewImages.embeddedThumbnails(sheetIndex, rowIndex - 1, images);
+        }
+        return previewImages.cachedThumbnails(batchId, refs);
+    }
+
+    String uploadPreviewImage(String batchId, MultipartFile file) {
+        assertBatchEditable(excelWorkbookFiles.getAccessibleBatch(batchId));
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException("上传图片不能为空");
+        }
+        String extension = resolveExtension(file.getContentType());
+        String tempImageKey = IdGenerator.imageId();
+        String objectKey = ExcelPreviewImages.uploadKey(batchId, tempImageKey, extension);
+        try {
+            storageService.store(file.getInputStream(), objectKey, file.getSize(), file.getContentType());
+        } catch (IOException e) {
+            log.error("上传预览图片失败，batchId={}", batchId, e);
+            throw new BusinessException("上传预览图片失败: " + ExcelImportExecution.safeErrorMessage(e));
+        }
+        return tempImageKey;
+    }
+
+    PreviewImageContent loadPreviewImage(String batchId, String tempImageKey) {
+        excelWorkbookFiles.getAccessibleBatch(batchId);
+        if (!StringUtils.hasText(tempImageKey)) {
+            return null;
+        }
+        // 临时图片扩展名在存储时已规范化为 web 格式；按 key 反查文件，
+        // 命中哪个扩展名就按该扩展名回 Content-Type（不再由调用方猜默认 jpeg）
+        for (String ext : List.of("jpeg", "png", "gif", "webp")) {
+            String objectKey = ExcelPreviewImages.uploadKey(batchId, tempImageKey, ext);
+            try (InputStream in = storageService.get(objectKey)) {
+                return new PreviewImageContent(in.readAllBytes(), previewImageContentType(ext));
+            } catch (IOException e) {
+                // 该扩展名不存在，继续尝试下一个
+            }
+        }
+        return null;
+    }
+
+    static void assertBatchEditable(ExcelImportBatch batch) {
+        if (!"pending".equals(batch.getStatus()) && !"entry_draft".equals(batch.getStatus())) {
+            throw new BusinessException("批次正在导入中或已结束，不能再编辑（当前状态: " + batch.getStatus() + "）");
+        }
+    }
+
+    static String previewImageContentType(String extension) {
+        return switch (extension.toLowerCase()) {
+            case "png" -> "image/png";
+            case "gif" -> "image/gif";
+            case "webp" -> "image/webp";
+            default -> "image/jpeg";
+        };
+    }
+
+    void setRowImageOverrides(String batchId, int rowIndex, List<String> tempImageKeys) {
+        ExcelImportBatch editable = excelWorkbookFiles.getAccessibleBatch(batchId);
+        assertBatchEditable(editable);
+        if ("entry_draft".equals(editable.getStatus())) {
+            assertBatchEditable(batchMapper.selectForUpdate(batchId));
+            if (batchMapper.isEntryLocked(batchId, rowIndex)) throw new BusinessException("已提交的商品不能修改图片");
+        }
+        ExcelImportRow row = excelImportRowService.findByBatchAndRowNumber(batchId, rowIndex);
+        Long rowId;
+        if (row == null) {
+            // 数据清洗阶段（导入前）ExcelImportRow 尚未创建，需要占位行来持久化覆盖图。
+            // 导入主流程开始时会整体删除重建行记录，并通过 preserveRowOverrideImages 恢复覆盖图。
+            rowId = excelImportRowService.createPreviewPlaceholderRow(batchId, rowIndex);
+        } else {
+            rowId = row.getRowId();
+        }
+        if (rowId == null) {
+            throw new BusinessException("导入行不存在: batchId=" + batchId + ", rowIndex=" + rowIndex);
+        }
+        List<String> effective = tempImageKeys == null ? List.of()
+            : tempImageKeys.stream().filter(StringUtils::hasText).distinct().toList();
+        excelImportRowService.updateImageOverrides(rowId, effective);
+    }
+
+    List<String> cloneRowImages(String batchId, int sourceRowIndex, int targetRowIndex) {
+        assertBatchEditable(excelWorkbookFiles.getAccessibleBatch(batchId));
+        if (sourceRowIndex < 1 || targetRowIndex < 1) {
+            throw new BusinessException("行号必须大于 0");
+        }
+        if (sourceRowIndex == targetRowIndex) {
+            throw new BusinessException("源行与目标行不能相同");
+        }
+        ExcelImportBatch batch = batchMapper.selectById(batchId);
+        if (batch == null) {
+            throw new BusinessException("导入批次不存在: " + batchId);
+        }
+        int sheetIndex = batch.getSheetIndex() != null ? batch.getSheetIndex() : 0;
+        int sourcePhysicalRow = sourceRowIndex - 1;
+        List<String> clonedKeys = new ArrayList<>();
+
+        // 1. 复用源行的用户覆盖图 key（同一 batch 内的临时文件可直接引用）
+        Map<Integer, List<String>> overrideImages = loadRowOverrideImages(batchId);
+        List<String> sourceOverrides = overrideImages.getOrDefault(sourceRowIndex, List.of());
+        clonedKeys.addAll(sourceOverrides);
+        var embeddedRefs = previewImages.list(batchId, sheetIndex, sourcePhysicalRow);
+        log.info("复制行图片开始，batchId={}, sourceRow={}, targetRow={}, sourceOverrides={}, hasEmbeddedCache={}",
+            batchId, sourceRowIndex, targetRowIndex, sourceOverrides.size(),
+            !embeddedRefs.isEmpty());
+
+        // 2. 把源行的 Excel 内嵌图原图写入临时上传存储，生成新的覆盖图 key
+        boolean cacheHit = !embeddedRefs.isEmpty();
+        for (var ref : embeddedRefs) {
+            byte[] bytes = previewImages.read(batchId, ref.imageKey());
+            if (bytes == null || bytes.length == 0) {
+                log.warn("复制行图片缓存读取为空，batchId={}, sourceRow={}, imageKey={}", batchId, sourceRowIndex, ref.imageKey());
+                continue;
+            }
+            String newKey = storeClonedPreviewImage(batchId, bytes, ref.extension());
+            if (newKey != null) {
+                clonedKeys.add(newKey);
+            }
+        }
+
+        // 3. 缓存缺失时回退：直接解析原始 Excel 读取该行内嵌图
+        if (!cacheHit) {
+            log.info("复制行图片缓存未命中，回退解析 Excel，batchId={}, sourceRow={}", batchId, sourceRowIndex);
+            byte[] fileBytes = excelWorkbookFiles.readBatchFileBytes(batch);
+            if (fileBytes != null && fileBytes.length > 0) {
+                EmbeddedImagesResult embeddedImagesResult = excelWorkbookFiles.loadEmbeddedImages(fileBytes, batch.getFileName(), batchId);
+                String key = sheetIndex + "," + sourcePhysicalRow;
+                List<ExcelImageExtractor.EmbeddedImage> rowImages = embeddedImagesResult.images().getOrDefault(key, List.of());
+                for (ExcelImageExtractor.EmbeddedImage img : rowImages) {
+                    if (ExcelPreviewImages.isUnsupportedWebImageFormat(img.extension())) {
+                        continue;
+                    }
+                    String newKey = storeClonedPreviewImage(batchId, img.bytes(), img.extension());
+                    if (newKey != null) {
+                        clonedKeys.add(newKey);
+                    }
+                }
+            }
+        }
+
+        List<String> effective = clonedKeys.stream().filter(StringUtils::hasText).distinct().toList();
+        setRowImageOverrides(batchId, targetRowIndex, effective);
+        log.info("复制行图片完成，batchId={}, sourceRow={}, targetRow={}, clonedCount={}",
+            batchId, sourceRowIndex, targetRowIndex, effective.size());
+        return effective;
+    }
+
+    /**
+     * 把图片字节写入预览上传临时存储，返回新的临时图片 key；失败时返回 null。
+     */
+    private String storeClonedPreviewImage(String batchId, byte[] bytes, String extension) {
+        String newKey = IdGenerator.imageId();
+        String normalizedExt = ExcelPreviewImages.normalizeImageFormat(extension);
+        String objectKey = ExcelPreviewImages.uploadKey(batchId, newKey, normalizedExt);
+        String contentType = switch (normalizedExt.toLowerCase()) {
+            case "png" -> "image/png";
+            case "gif" -> "image/gif";
+            case "webp" -> "image/webp";
+            default -> "image/jpeg";
+        };
+        try {
+            storageService.store(new ByteArrayInputStream(bytes), objectKey, bytes.length, contentType);
+            return newKey;
+        } catch (IOException e) {
+            log.warn("克隆行图片写入存储失败，batchId={}, objectKey={}", batchId, objectKey, e);
+            return null;
+        }
+    }
+
+    static String resolveExtension(String contentType) {
+        if (contentType == null) {
+            return "jpg";
+        }
+        return switch (contentType.toLowerCase()) {
+            case "image/png" -> "png";
+            case "image/gif" -> "gif";
+            case "image/webp" -> "webp";
+            case "image/bmp" -> "bmp";
+            default -> "jpg";
+        };
+    }
+}

@@ -3,7 +3,7 @@ package com.rsdp.controller;
 import com.rsdp.common.Result;
 import com.rsdp.dto.response.PublicCollectionDetailResponse;
 import com.rsdp.dto.response.PublicCollectionSummaryResponse;
-import com.rsdp.service.PublicCollectionService;
+import com.rsdp.service.product.PublicCollectionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;

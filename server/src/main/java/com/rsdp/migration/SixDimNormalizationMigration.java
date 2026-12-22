@@ -2,7 +2,7 @@ package com.rsdp.migration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rsdp.config.properties.DataFixProperties;
-import com.rsdp.service.DictResolverService;
+import com.rsdp.service.dictionary.DictResolverService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;

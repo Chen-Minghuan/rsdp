@@ -1,6 +1,6 @@
 package com.rsdp.config;
 
-import com.rsdp.service.AiCallLedger;
+import com.rsdp.service.ai.AiCallLedger;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpRequest;
 import org.springframework.http.client.ClientHttpRequestExecution;

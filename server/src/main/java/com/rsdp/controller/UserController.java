@@ -7,7 +7,7 @@ import com.rsdp.dto.request.UserResetPasswordRequest;
 import com.rsdp.dto.request.UserUpdateRequest;
 import com.rsdp.dto.response.UserResponse;
 import com.rsdp.security.Permissions;
-import com.rsdp.service.UserService;
+import com.rsdp.service.identity.UserService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;

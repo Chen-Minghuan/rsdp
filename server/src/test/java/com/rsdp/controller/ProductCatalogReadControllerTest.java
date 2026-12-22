@@ -3,10 +3,10 @@ package com.rsdp.controller;
 import com.rsdp.dto.request.CatalogPageRequest;
 import com.rsdp.dto.response.CatalogPageResponse;
 import com.rsdp.dto.response.CatalogVariantResponse;
-import com.rsdp.service.FactoryProductEntrySubmission;
-import com.rsdp.service.ProductQueryService;
-import com.rsdp.service.ProductService;
-import com.rsdp.service.RspuMergeService;
+import com.rsdp.service.factory.FactoryProductEntrySubmission;
+import com.rsdp.service.product.ProductQueryService;
+import com.rsdp.service.product.ProductService;
+import com.rsdp.service.product.RspuMergeService;
 import com.rsdp.util.ImageUploadValidator;
 import org.junit.jupiter.api.Test;
 

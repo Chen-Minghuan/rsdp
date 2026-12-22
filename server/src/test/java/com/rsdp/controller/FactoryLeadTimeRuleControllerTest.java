@@ -5,7 +5,7 @@ import com.rsdp.dto.request.FactoryLeadTimeRuleRequest;
 import com.rsdp.dto.response.FactoryLeadTimeRuleResponse;
 import com.rsdp.exception.GlobalExceptionHandler;
 import com.rsdp.security.JwtAuthenticationFilter;
-import com.rsdp.service.FactoryLeadTimeRuleService;
+import com.rsdp.service.factory.FactoryLeadTimeRuleService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;

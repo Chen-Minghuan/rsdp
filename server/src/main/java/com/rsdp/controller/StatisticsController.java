@@ -4,7 +4,7 @@ import com.rsdp.common.Result;
 import com.rsdp.dto.response.FactoryStatResponse;
 import com.rsdp.dto.response.StatisticsOverviewResponse;
 import com.rsdp.dto.response.TrendItemResponse;
-import com.rsdp.service.StatisticsService;
+import com.rsdp.service.system.StatisticsService;
 import jakarta.validation.constraints.Max;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;

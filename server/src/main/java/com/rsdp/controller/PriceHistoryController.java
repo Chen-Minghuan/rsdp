@@ -6,7 +6,7 @@ import com.rsdp.entity.RskuSupply;
 import com.rsdp.exception.BusinessException;
 import com.rsdp.mapper.RskuSupplyMapper;
 import com.rsdp.security.datascope.DataScopeHelper;
-import com.rsdp.service.PriceHistoryService;
+import com.rsdp.service.pricing.PriceHistoryService;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;

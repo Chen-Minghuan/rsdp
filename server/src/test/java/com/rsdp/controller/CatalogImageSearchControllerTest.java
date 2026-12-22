@@ -1,6 +1,6 @@
 package com.rsdp.controller;
 
-import com.rsdp.service.CatalogSearchService;
+import com.rsdp.service.product.CatalogSearchService;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;

@@ -2,7 +2,7 @@ package com.rsdp.controller;
 
 import com.rsdp.common.Result;
 import com.rsdp.security.Permissions;
-import com.rsdp.service.CatalogSearchService;
+import com.rsdp.service.product.CatalogSearchService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;

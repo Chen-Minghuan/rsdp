@@ -3,7 +3,7 @@ package com.rsdp.controller;
 import com.rsdp.common.Result;
 import com.rsdp.dto.response.DocumentImportResult;
 import com.rsdp.dto.response.DocumentImportSubmitResult;
-import com.rsdp.service.PdfImportService;
+import com.rsdp.service.entry.PdfImportService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;

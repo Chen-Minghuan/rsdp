@@ -3,7 +3,7 @@ package com.rsdp.controller;
 import com.rsdp.common.Result;
 import com.rsdp.dto.request.FactoryLeadTimeRuleRequest;
 import com.rsdp.dto.response.FactoryLeadTimeRuleResponse;
-import com.rsdp.service.FactoryLeadTimeRuleService;
+import com.rsdp.service.factory.FactoryLeadTimeRuleService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;

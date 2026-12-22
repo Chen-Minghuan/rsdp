@@ -8,7 +8,7 @@ import com.rsdp.entity.RskuSupply;
 import com.rsdp.mapper.RspuMapper;
 import com.rsdp.mapper.RskuSupplyMapper;
 import com.rsdp.security.datascope.DataScopeHelper;
-import com.rsdp.service.PricingService;
+import com.rsdp.service.pricing.PricingService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

@@ -2,7 +2,7 @@ package com.rsdp.config;
 
 import com.rsdp.entity.SysUser;
 import com.rsdp.mapper.SysUserMapper;
-import com.rsdp.service.UserRoleService;
+import com.rsdp.service.identity.UserRoleService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.jdbc.BadSqlGrammarException;

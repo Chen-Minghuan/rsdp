@@ -3,7 +3,7 @@ package com.rsdp.controller;
 import com.rsdp.common.Result;
 import com.rsdp.dto.request.RspuFactoryMappingRequest;
 import com.rsdp.dto.response.RspuFactoryMappingResponse;
-import com.rsdp.service.RspuFactoryMappingService;
+import com.rsdp.service.product.RspuFactoryMappingService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;

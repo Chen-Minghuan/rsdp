@@ -5,7 +5,7 @@ import com.rsdp.exception.BusinessException;
 import com.rsdp.security.Permissions;
 import com.rsdp.security.SecurityOperatorContext;
 import com.rsdp.security.datascope.DataScopeHelper;
-import com.rsdp.service.CatalogVisibilityService;
+import com.rsdp.service.product.CatalogVisibilityService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;

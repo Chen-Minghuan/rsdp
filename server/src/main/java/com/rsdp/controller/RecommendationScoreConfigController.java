@@ -4,7 +4,7 @@ import com.rsdp.common.Result;
 import com.rsdp.dto.request.RecommendationScoreConfigCreateRequest;
 import com.rsdp.dto.request.RecommendationScoreConfigUpdateRequest;
 import com.rsdp.dto.response.RecommendationScoreConfigResponse;
-import com.rsdp.service.RecommendationScoreConfigService;
+import com.rsdp.service.ai.RecommendationScoreConfigService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;

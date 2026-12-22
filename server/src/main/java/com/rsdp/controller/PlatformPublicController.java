@@ -3,7 +3,7 @@ package com.rsdp.controller;
 import com.rsdp.common.Result;
 import com.rsdp.dto.response.PlatformContentResponse;
 import com.rsdp.dto.response.PlatformHomeResponse;
-import com.rsdp.service.PlatformPublicService;
+import com.rsdp.service.platform.PlatformPublicService;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;

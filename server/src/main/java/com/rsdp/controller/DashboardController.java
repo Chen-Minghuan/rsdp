@@ -2,7 +2,7 @@ package com.rsdp.controller;
 
 import com.rsdp.common.Result;
 import com.rsdp.dto.response.DashboardSummaryResponse;
-import com.rsdp.service.DashboardService;
+import com.rsdp.service.system.DashboardService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;

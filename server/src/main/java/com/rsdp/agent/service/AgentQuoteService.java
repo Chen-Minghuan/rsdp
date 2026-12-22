@@ -14,7 +14,7 @@ import com.rsdp.agent.mapper.AgentQuoteMapper;
 import com.rsdp.exception.BusinessException;
 import com.rsdp.security.Permissions;
 import com.rsdp.security.SecurityOperatorContext;
-import com.rsdp.service.EffectivePriceRateResolver;
+import com.rsdp.service.pricing.EffectivePriceRateResolver;
 import com.rsdp.util.IdGenerator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

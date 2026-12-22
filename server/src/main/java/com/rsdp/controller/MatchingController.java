@@ -6,7 +6,7 @@ import com.rsdp.dto.request.RoomSchemeRequest;
 import com.rsdp.dto.response.AnchorMatchingResponse;
 import com.rsdp.dto.response.RoomSchemeResponse;
 import com.rsdp.security.Permissions;
-import com.rsdp.service.AiMatchingService;
+import com.rsdp.service.ai.AiMatchingService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;

@@ -1,6 +1,6 @@
 package com.rsdp.controller;
 
-import com.rsdp.service.ProductAiService;
+import com.rsdp.service.entry.ProductAiService;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;

@@ -2,7 +2,7 @@ package com.rsdp.controller;
 
 import com.rsdp.dto.request.SimilarProductRequest;
 import com.rsdp.dto.response.SimilarProductResponse;
-import com.rsdp.service.RetrievalService;
+import com.rsdp.service.ai.RetrievalService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;

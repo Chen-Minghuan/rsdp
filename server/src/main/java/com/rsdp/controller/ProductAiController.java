@@ -1,7 +1,7 @@
 package com.rsdp.controller;
 
 import com.rsdp.common.Result;
-import com.rsdp.service.ProductAiService;
+import com.rsdp.service.entry.ProductAiService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import lombok.RequiredArgsConstructor;

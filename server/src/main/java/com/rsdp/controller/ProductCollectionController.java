@@ -4,7 +4,7 @@ import com.rsdp.common.Result;
 import com.rsdp.dto.request.ProductCollectionCreateRequest;
 import com.rsdp.dto.request.ProductCollectionUpdateRequest;
 import com.rsdp.dto.response.ProductCollectionResponse;
-import com.rsdp.service.ProductCollectionService;
+import com.rsdp.service.product.ProductCollectionService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;

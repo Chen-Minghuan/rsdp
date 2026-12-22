@@ -2,7 +2,7 @@ package com.rsdp.controller;
 
 import com.rsdp.common.Result;
 import com.rsdp.dto.response.OrderInviteViewResponse;
-import com.rsdp.service.OrderInviteService;
+import com.rsdp.service.order.OrderInviteService;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;

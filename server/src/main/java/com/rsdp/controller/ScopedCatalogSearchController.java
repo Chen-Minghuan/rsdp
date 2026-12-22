@@ -3,7 +3,7 @@ package com.rsdp.controller;
 import com.rsdp.common.Result;
 import com.rsdp.security.Permissions;
 import com.rsdp.security.SecurityOperatorContext;
-import com.rsdp.service.ScopedCatalogSearchService;
+import com.rsdp.service.product.ScopedCatalogSearchService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;

@@ -8,7 +8,7 @@ import com.rsdp.dto.request.LeadStatusRequest;
 import com.rsdp.dto.response.LeadAssigneeResponse;
 import com.rsdp.dto.response.LeadListItemResponse;
 import com.rsdp.dto.response.LeadSourceStatsResponse;
-import com.rsdp.service.PlatformLeadService;
+import com.rsdp.service.platform.PlatformLeadService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;

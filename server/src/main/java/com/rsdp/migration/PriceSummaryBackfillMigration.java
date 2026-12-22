@@ -1,7 +1,7 @@
 package com.rsdp.migration;
 
 import com.rsdp.config.properties.DataFixProperties;
-import com.rsdp.service.RspuPriceSummaryService;
+import com.rsdp.service.product.RspuPriceSummaryService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;

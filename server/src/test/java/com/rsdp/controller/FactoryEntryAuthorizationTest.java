@@ -1,7 +1,7 @@
 package com.rsdp.controller;
 
 import com.rsdp.exception.GlobalExceptionHandler;
-import com.rsdp.service.FactoryProductEntrySubmission;
+import com.rsdp.service.factory.FactoryProductEntrySubmission;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Configuration;

@@ -4,7 +4,7 @@ import com.rsdp.common.Result;
 import com.rsdp.dto.request.SimilarProductRequest;
 import com.rsdp.dto.response.SimilarProductResponse;
 import com.rsdp.security.Permissions;
-import com.rsdp.service.RetrievalService;
+import com.rsdp.service.ai.RetrievalService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;

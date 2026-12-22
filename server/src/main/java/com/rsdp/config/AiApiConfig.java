@@ -62,7 +62,7 @@ public class AiApiConfig {
 
     /** 视觉和文本共用的计量客户端。 */
     @Bean
-    public RestClient aiRestClient(com.rsdp.service.AiCallLedger ledger) {
+    public RestClient aiRestClient(com.rsdp.service.ai.AiCallLedger ledger) {
         return RestClient.builder()
             .baseUrl(baseUrl)
             .defaultHeader("Authorization", "Bearer " + apiKey)
@@ -74,7 +74,7 @@ public class AiApiConfig {
 
     /** 图片与文字向量的计量客户端。 */
     @Bean
-    public RestClient embeddingRestClient(com.rsdp.service.AiCallLedger ledger) {
+    public RestClient embeddingRestClient(com.rsdp.service.ai.AiCallLedger ledger) {
         return RestClient.builder()
             .baseUrl(embeddingBaseUrl)
             .defaultHeader("Authorization", "Bearer " + apiKey)

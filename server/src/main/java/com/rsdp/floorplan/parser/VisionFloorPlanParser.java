@@ -1,7 +1,7 @@
 package com.rsdp.floorplan.parser;
 
 import com.rsdp.dto.FloorPlanDetectResult;
-import com.rsdp.service.VisionService;
+import com.rsdp.service.ai.VisionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;

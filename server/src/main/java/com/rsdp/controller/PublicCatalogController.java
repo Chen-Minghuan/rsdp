@@ -6,7 +6,7 @@ import com.rsdp.dto.response.PublicCategoryResponse;
 import com.rsdp.dto.response.PublicProductDetailResponse;
 import com.rsdp.dto.response.PublicProductItemResponse;
 import com.rsdp.dto.response.PublicSceneResponse;
-import com.rsdp.service.PublicCatalogService;
+import com.rsdp.service.product.PublicCatalogService;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;

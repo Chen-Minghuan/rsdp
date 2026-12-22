@@ -3,7 +3,7 @@ package com.rsdp.controller;
 import com.rsdp.common.Result;
 import com.rsdp.dto.request.TemplateTagRequest;
 import com.rsdp.dto.response.TemplateTagResponse;
-import com.rsdp.service.TemplateTagService;
+import com.rsdp.service.dictionary.TemplateTagService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;

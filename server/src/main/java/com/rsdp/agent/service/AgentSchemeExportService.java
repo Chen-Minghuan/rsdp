@@ -19,7 +19,7 @@ import com.rsdp.dto.response.SchemeResponse;
 import com.rsdp.exception.BusinessException;
 import com.rsdp.security.Permissions;
 import com.rsdp.security.SecurityOperatorContext;
-import com.rsdp.service.SchemeService;
+import com.rsdp.service.scheme.SchemeService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;

@@ -1,6 +1,6 @@
 package com.rsdp.security;
 
-import com.rsdp.service.SecurityUserDetailsService;
+import com.rsdp.service.identity.SecurityUserDetailsService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;

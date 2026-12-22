@@ -1,8 +1,8 @@
 package com.rsdp.security.datascope;
 
 import com.rsdp.security.SecurityOperatorContext;
-import com.rsdp.service.UserFactoryService;
-import com.rsdp.service.UserRoleService;
+import com.rsdp.service.identity.UserFactoryService;
+import com.rsdp.service.identity.UserRoleService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 

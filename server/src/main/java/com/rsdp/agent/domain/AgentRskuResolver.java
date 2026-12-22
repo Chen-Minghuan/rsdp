@@ -6,7 +6,7 @@ import com.rsdp.entity.RskuSupply;
 import com.rsdp.mapper.RspuMapper;
 import com.rsdp.mapper.RskuSupplyMapper;
 import com.rsdp.security.datascope.DataScopeHelper;
-import com.rsdp.service.PricingService;
+import com.rsdp.service.pricing.PricingService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;

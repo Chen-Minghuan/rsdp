@@ -20,9 +20,9 @@ import com.rsdp.dto.response.ProductDetailResponse;
 import com.rsdp.dto.response.ProductStatusCountsResponse;
 import com.rsdp.dto.response.ProductSummaryResponse;
 import com.rsdp.security.Permissions;
-import com.rsdp.service.ProductQueryService;
-import com.rsdp.service.ProductService;
-import com.rsdp.service.RspuMergeService;
+import com.rsdp.service.product.ProductQueryService;
+import com.rsdp.service.product.ProductService;
+import com.rsdp.service.product.RspuMergeService;
 import com.rsdp.util.ImageUploadValidator;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -62,7 +62,7 @@ public class ProductController {
     private static final long MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024;
 
     private final ProductService productService;
-    private final com.rsdp.service.FactoryProductEntrySubmission factorySubmission;
+    private final com.rsdp.service.factory.FactoryProductEntrySubmission factorySubmission;
     private final ProductQueryService productQueryService;
     private final RspuMergeService rspuMergeService;
     private final ImageUploadValidator imageUploadValidator;

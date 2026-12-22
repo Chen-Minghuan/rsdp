@@ -1,7 +1,7 @@
 package com.rsdp.security.datascope;
 
-import com.rsdp.service.UserFactoryService;
-import com.rsdp.service.UserRoleService;
+import com.rsdp.service.identity.UserFactoryService;
+import com.rsdp.service.identity.UserRoleService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

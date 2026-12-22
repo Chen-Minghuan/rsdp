@@ -1,7 +1,7 @@
 package com.rsdp.migration;
 
 import com.rsdp.config.properties.DataFixProperties;
-import com.rsdp.service.RspuPriceSummaryService;
+import com.rsdp.service.product.RspuPriceSummaryService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

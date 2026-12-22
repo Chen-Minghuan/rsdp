@@ -5,7 +5,7 @@ import com.rsdp.dto.response.PublicCollectionSummaryResponse;
 import com.rsdp.exception.GlobalExceptionHandler;
 import com.rsdp.exception.ResourceNotFoundException;
 import com.rsdp.security.JwtAuthenticationFilter;
-import com.rsdp.service.PublicCollectionService;
+import com.rsdp.service.product.PublicCollectionService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
