@@ -12,6 +12,8 @@ import org.apache.pdfbox.cos.*;
 import org.apache.pdfbox.pdmodel.*;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
+import org.apache.pdfbox.pdmodel.graphics.image.PDInlineImage;
 import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.text.*;
 import org.apache.pdfbox.util.Matrix;
@@ -25,6 +27,7 @@ import java.util.regex.Pattern;
 final class PdfBookParser extends PDFStreamEngine {
     interface Sink { Asset save(BufferedImage image,List<Float> matrix) throws IOException; }
     private final List<Asset> images=new ArrayList<>();
+    private final Set<COSBase> subsampled=new HashSet<>();
     private final Set<COSBase> checked=new HashSet<>();
     private final Sink sink;
     private int depth,operators;
@@ -92,7 +95,11 @@ final class PdfBookParser extends PDFStreamEngine {
         if (++operators>200000) throw new IOException("页面操作过多");
         if ("BI".equals(op.getName())) {
             var dict=op.getImageParameters();
-            budget(dict.getInt(COSName.W,COSName.WIDTH),dict.getInt(COSName.H,COSName.HEIGHT));
+            int w=dict.getInt(COSName.W,COSName.WIDTH),h=dict.getInt(COSName.H,COSName.HEIGHT);
+            budget(w,h);
+            if (Math.min(w,h)>=96 && images.size()<32)
+                original(new PDInlineImage(dict,op.getImageData(),getResources()));
+            return;
         }
         if (!"Do".equals(op.getName()) || args.isEmpty() || !(args.getFirst() instanceof COSName name)) {
             super.processOperator(op,args);
@@ -114,30 +121,39 @@ final class PdfBookParser extends PDFStreamEngine {
                 int factor=(int)Math.ceil(Math.sqrt((double)w*h/12_000_000));
                 budget((w+factor-1)/factor,(h+factor-1)/factor);
                 var thumb=image.getImage(null,factor);
-                getResources().put(name,org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(document,thumb));
+                var replacement=org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(document,thumb);
+                subsampled.add(replacement.getCOSObject());
+                getResources().put(name,replacement);
                 sampled.add(List.of(w,h,factor));
                 return;
             }
             budget(w,h);
             var mask=image.getSoftMask();
             if (mask!=null) budget(mask.getWidth(),mask.getHeight());
-            if (Math.min(w,h)<96 || image.isStencil() || images.size()>=32) return;
-            Matrix m=getGraphicsState().getCurrentTransformationMatrix();
-            float a=m.getScaleX(),b=m.getShearY(),c=m.getShearX(),d=m.getScaleY();
-            if (Math.abs(a*d-b*c)<64) return;
-            // PDF 的页面旋转为顺时针。先无损重排原图像素，保存原 CTM 和原始宽高。
-            Matrix display=switch(rotation) {
-                case 90 -> new Matrix(b,-a,d,-c,0,0);
-                case 180 -> new Matrix(-a,-b,-c,-d,0,0);
-                case 270 -> new Matrix(-b,a,-d,c,0,0);
-                default -> m;
-            };
-            var bounds=page.getCropBox();
-            float x=(m.getTranslateX()+(a+c)/2-bounds.getLowerLeftX())/bounds.getWidth();
-            float y=1-(m.getTranslateY()+(b+d)/2-bounds.getLowerLeftY())/bounds.getHeight();
-            var oriented=PdfImageOrientationCorrector.restoreDisplayOrientation(image.getImage(),display);
-            images.add(sink.save(oriented,List.of(a,b,c,d,m.getTranslateX(),m.getTranslateY(),(float)w,(float)h,x,y)));
+            if (!subsampled.contains(image.getCOSObject())) original(image);
         }
+    }
+
+    private void original(PDImage image) throws IOException {
+        int w=image.getWidth(),h=image.getHeight();
+        if (Math.min(w,h)<96 || image.isStencil() || images.size()>=32) return;
+        Matrix m=getGraphicsState().getCurrentTransformationMatrix();
+        float a=m.getScaleX(),b=m.getShearY(),c=m.getShearX(),d=m.getScaleY();
+        if (Math.abs(a*d-b*c)<64) return;
+        // 任意角或斜切保留原始像素供人工查看，排版角度以页图为准。
+        boolean angled=Math.min(Math.abs(a)+Math.abs(d),Math.abs(b)+Math.abs(c))>.01;
+        // PDF 的页面旋转为顺时针。先无损重排原图像素，保存原 CTM 和原始宽高。
+        Matrix display=switch(rotation) {
+            case 90 -> new Matrix(b,-a,d,-c,0,0);
+            case 180 -> new Matrix(-a,-b,-c,-d,0,0);
+            case 270 -> new Matrix(-b,a,-d,c,0,0);
+            default -> m;
+        };
+        var bounds=page.getCropBox();
+        float x=(m.getTranslateX()+(a+c)/2-bounds.getLowerLeftX())/bounds.getWidth();
+        float y=1-(m.getTranslateY()+(b+d)/2-bounds.getLowerLeftY())/bounds.getHeight();
+        var oriented=angled?image.getImage():PdfImageOrientationCorrector.restoreDisplayOrientation(image.getImage(),display);
+        images.add(sink.save(oriented,List.of(a,b,c,d,m.getTranslateX(),m.getTranslateY(),(float)w,(float)h,x,y)));
     }
 
     private void budget(int w,int h) throws IOException {
@@ -154,7 +170,7 @@ final class PdfBookParser extends PDFStreamEngine {
         var g=out.createGraphics();
         try {
             g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            g.drawImage(source,0,0,out.getWidth(),out.getHeight(),null);
+            g.drawImage(source,0,0,out.getWidth(),out.getHeight(),java.awt.Color.WHITE,null);
         } finally { g.dispose(); }
         return out;
     }
@@ -167,7 +183,7 @@ final class PdfBookParser extends PDFStreamEngine {
 
     static int[] rectangle(ProductBoundingBox box,int w,int h) {
         if (box==null || !box.isValid() || box.getX()>=1 || box.getY()>=1) throw new BusinessException("选区越界");
-        int x=(int)Math.floor(box.getX()*w),y=(int)Math.floor(box.getY()*h);
+        int x=(int)Math.floor(box.getX()*w+1e-9),y=(int)Math.floor(box.getY()*h+1e-9);
         int right=Math.min(w,(int)Math.ceil((box.getX()+box.getWidth())*w-1e-9));
         int bottom=Math.min(h,(int)Math.ceil((box.getY()+box.getHeight())*h-1e-9));
         if (right<=x || bottom<=y) throw new BusinessException("空选区");
@@ -217,32 +233,36 @@ final class PdfBookParser extends PDFStreamEngine {
     }
 
     static class Lines extends PDFTextStripper {
-        private final Map<String,float[]> positions=new LinkedHashMap<>();
+        private final Map<String,float[]> positions=new HashMap<>();
         Lines() throws IOException {}
 
         @Override
         protected void writeString(String text,List<TextPosition> chars) throws IOException {
-            if (!chars.isEmpty() && positions.size()<4096) {
-                var p=chars.getFirst();
-                positions.putIfAbsent(text,new float[]{p.getXDirAdj()/p.getPageWidth(),p.getYDirAdj()/p.getPageHeight()});
+            // 与提示解析共用完整型号。相同型号多次出现时不按出现顺序猜测归属。
+            var matches=MODEL.matcher(text);
+            while (!chars.isEmpty() && positions.size()<4096 && matches.find()) {
+                int group=matches.group(1)!=null?1:2;
+                String code=matches.group(group);
+                var p=chars.get(Math.min(matches.start(group),chars.size()-1));
+                positions.put(code,positions.containsKey(code)?null:
+                    new float[]{p.getXDirAdj()/p.getPageWidth(),p.getYDirAdj()/p.getPageHeight()});
             }
             super.writeString(text,chars);
         }
 
         private Integer nearest(String code,List<Asset> images) {
             if (images.size()==1) return 0;
-            if (code==null) return null;
-            for(var e:positions.entrySet()) if (e.getKey().contains(code)) {
-                double min=.45;
-                Integer best=null;
-                for (int i=0;i<images.size();i++) {
-                    var m=images.get(i).matrix();
-                    double distance=Math.hypot(m.get(8)-e.getValue()[0],m.get(9)-e.getValue()[1]);
-                    if (distance<min) { min=distance; best=i; }
-                }
-                return best;
+            var position=positions.get(code);
+            if (position==null) return null;
+            double min=Double.POSITIVE_INFINITY,second=Double.POSITIVE_INFINITY;
+            Integer best=null;
+            for (int i=0;i<images.size();i++) {
+                var m=images.get(i).matrix();
+                double distance=Math.hypot(m.get(8)-position[0],m.get(9)-position[1]);
+                if (distance<min) { second=min; min=distance; best=i; }
+                else second=Math.min(second,distance);
             }
-            return null;
+            return min>=.45 || second-min<.035?null:best;
         }
 
         List<Hint> hints(String raw,List<Asset> images) {
@@ -272,7 +292,7 @@ final class PdfBookParser extends PDFStreamEngine {
                 String title=name.find()?Objects.requireNonNullElse(name.group(1),name.group(2)):null;
                 if (code==null && title==null && images.isEmpty()) continue;
                 result.add(new Hint(code,title,sized?size.group(1):null,sized?size.group(2):null,
-                    field(block,"颜色"),field(block,"材质"),block,nearest(code,images)));
+                    field(block,"颜色"),field(block,"材质"),block,codes.size()>1 && images.size()==1?null:nearest(code,images)));
             }
             return result;
         }

@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { NButton } from 'naive-ui'
 import type { Asset, Frame, Rect } from '@/types/pdfEntry'
-import { adjust, clamp, frame } from '@/utils/pdfEntry'
+import { adjust, clamp, frame, outputSize, sameBox } from '@/utils/pdfEntry'
 const props = defineProps<{ asset: Asset; src: string; page: number; frames: Frame[]; locked: number[] }>()
 const selected = defineModel<string>()
 const emit = defineEmits<{ add: [f: Frame]; select: [f: Frame] }>()
@@ -13,11 +13,11 @@ const zoom = ref(1),
 const current = computed(() => props.frames.find((f) => f.id === selected.value))
 let drag: { x: number; y: number; mode: string; box: Rect; f?: Frame; left: number; top: number } | undefined
 watch(
-  () => props.src,
+  [() => props.src, () => props.page],
   () => {
     zoom.value = 1
     pan.value = false
-    drag = undefined
+    cancel()
   },
 )
 function begin(e: PointerEvent, f?: Frame, mode = 'move') {
@@ -63,6 +63,7 @@ function finish() {
   const b = draft.value
   if (drag && b && b.width > 0.002 && b.height > 0.002) {
     if (drag.f) {
+      if (sameBox(drag.f.box, b)) return cancel()
       drag.f.box = b
       drag.f.changed = true
     } else {
@@ -86,7 +87,9 @@ function style(b: Rect) {
       <n-button size="tiny" :disabled="zoom <= 0.5" @click="zoom -= 0.25">−</n-button>
       <n-button text title="适应窗口" @click="zoom = 1">{{ Math.round(zoom * 100) }}%</n-button>
       <n-button size="tiny" :disabled="zoom >= 4" @click="zoom += 0.25">＋</n-button>
-      <small>{{ asset.width }} × {{ asset.height }} px</small>
+      <small>{{ asset.width }} × {{ asset.height }} px
+        <template v-if="draft || current"> → {{ outputSize(draft || current!.box, asset.width, asset.height) }} px</template>
+      </small>
     </div>
     <div ref="view" class="view">
       <div

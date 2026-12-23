@@ -163,7 +163,10 @@ final class VisionPageRegions {
                 OpenAiChatMessage.vision("user","""
                     返回 JSON {"subjects":[{"bbox":{"x":0.1,"y":0.2,"w":0.4,"h":0.5},"label":"沙发",
                     "category":"SF","occlusion":"部分遮挡","reason":"可见坐垫及靠背","confidence":0.8}]}。
-                    分别框出每件家具，左上角原点，x、y、宽、高均为整图比例 0 到 1。排除装饰物。
+                    每个可分辨主体各给一个紧贴可见外轮廓的框。同款多视角分框，独立桌椅分别框，
+                    连成一体的组合沙发保留整体，说明组合关系。包含靠背、扶手、全部椅腿、桌脚和底座。
+                    排除页码、文字、装饰、空白及其他商品。遮挡、局部特写标明不宜主图，不补画。
+                    左上角原点，x、y、宽、高均为整图比例 0 到 1。
                     说明遮挡、截断、背景及依据。无匹配返回空数组。类别码可选：
                     """+visionCategories.buildCategoryEnumText(),Base64.getEncoder().encodeToString(png))))
             .temperature(0.1).maxTokens(4096)
@@ -173,6 +176,8 @@ final class VisionPageRegions {
         var result=new ArrayList<com.rsdp.dto.request.PdfEntry.Subject>();
         for (var item:subjects) {
             var b=item.path("bbox");
+            if (!b.path("x").isNumber() || !b.path("y").isNumber()
+                || !b.path("w").isNumber() || !b.path("h").isNumber()) continue;
             var box=new ProductBoundingBox(b.path("x").asDouble(-1),b.path("y").asDouble(-1),
                 b.path("w").asDouble(-1),b.path("h").asDouble(-1));
             if (!box.isValid()) continue;

@@ -1,6 +1,7 @@
 import type { Form, Summary } from './singleEntry'
 export interface Asset {
   id: string
+  matrix?: number[]
   hash: string
   width: number
   height: number
@@ -17,6 +18,7 @@ export interface Hint {
 }
 export interface Page {
   number: number
+  bounds?: number[]
   rotation: number
   correction: number
   text: string
@@ -49,6 +51,7 @@ export interface Frame extends Subject {
   picture?: string
   hash?: string
   owner?: number
+  detectedBox?: Rect
   changed?: boolean
 }
 export interface Workspace {

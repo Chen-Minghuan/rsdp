@@ -7,7 +7,7 @@ import { pdf } from '@/api/pdfEntry'
 import { listDicts } from '@/api/dict'
 import { single } from '@/api/singleEntry'
 import { getExcelAiPreviewRowImages } from '@/api/product'
-import { addPage, candidate, frame } from '@/utils/pdfEntry'
+import { addPage, candidate, frame, preferredOriginal, sameBox, sourceOptions } from '@/utils/pdfEntry'
 import {
   fields,
   compareBook,
@@ -102,7 +102,8 @@ const unused = computed(() => pending.value.filter((d) => !linked.value.has(d.id
 const pages = computed(() => new Map(task.value?.book.pages.map((p) => [p.number, p])))
 const dict = ref({ color: new Map<string, string>(), material: new Map<string, string>() })
 const page = computed(() => pages.value.get(pageNo.value))
-const asset = computed(() => page.value?.images.find((a) => a.id === source.value) || page.value?.preview)
+const asset = computed(() => page.value?.images.find((a) => a.id === source.value) ||
+  (!source.value && preferredOriginal(page.value)) || page.value?.preview)
 const candidates = computed(() =>
   pending.value
     .map((d) => {
@@ -382,13 +383,21 @@ function crop() {
     const t = task.value!,
       d = chosen.value!.d
     const f = currentFrame.value || frame(pageNo.value, asset.value!.id, { x: 0, y: 0, width: 1, height: 1 })
+    const box = { ...f.box }
+    const activeFrame = currentFrame.value
     const image = await pdf.crop(t, f)
+    if (disposed || t !== task.value || chosen.value?.d !== d || activeFrame !== currentFrame.value ||
+      pageNo.value !== f.page || asset.value?.id !== f.source || !sameBox(box, f.box)) {
+      throw Error('来源或归属已变化，请重新选择')
+    }
     const copy: Draft[] = JSON.parse(JSON.stringify(t.drafts))
     const item = copy.find((x) => x.id === d.id)!.item
     if (item.form.pictures.some((p) => p.id === image.id)) throw Error('此图已在候选中')
     item.form.pictures.push({ id: image.id, role: 'scene', targets: [], primary: false })
     item.verified = false
     const work = JSON.parse(JSON.stringify(workspace(t))) as Workspace
+    if (work.frames.some(old => old.owner === item.key && old.hash === image.hash &&
+        item.form.pictures.some(p => p.id === old.picture))) throw Error('此候选已有相同内容的图片')
     work.frames.push({
       ...f,
       picture: image.id,
@@ -692,11 +701,8 @@ function similar() {
                 <select v-model="pageNo" aria-label="候选来源页">
                   <option v-for="n in chosen.d.item.pages" :key="n" :value="n">P{{ n }}</option>
                 </select>
-                <select v-if="page" v-model="source" aria-label="选择图片">
-                  <option value="">整页</option>
-                  <option v-for="(a, i) in page.images" :key="a.id" :value="a.id">
-                    图 {{ i + 1 }} · {{ a.width }} × {{ a.height }}
-                  </option>
+                <select v-if="page?.preview" :value="asset?.id" aria-label="选择图片" @change="source = ($event.target as HTMLSelectElement).value">
+                  <option v-for="o in sourceOptions(page)" :key="o.value" :value="o.value">{{ o.label }}</option>
                 </select>
                 <n-button v-if="asset" size="small" @click="crop">
                   {{ currentFrame ? '保存选框' : '保存整图' }}到候选

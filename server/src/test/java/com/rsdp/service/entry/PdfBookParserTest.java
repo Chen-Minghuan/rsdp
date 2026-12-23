@@ -2,11 +2,46 @@ package com.rsdp.service.entry;
 
 import com.rsdp.dto.ProductBoundingBox;
 import com.rsdp.exception.BusinessException;
+import org.apache.pdfbox.pdmodel.*;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.junit.jupiter.api.Test;
 import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PdfBookParserTest {
+    @Test void modelPrefixesDoNotShareTheFirstImageAndRepeatedCodesStayAmbiguous() throws Exception {
+        for (String second:List.of("M-10","M-100")) {
+            try (var doc=new PDDocument(); var out=new java.io.ByteArrayOutputStream()) {
+                var page=new PDPage();
+                doc.addPage(page);
+                var font=new PDType1Font(Standard14Fonts.FontName.HELVETICA);
+                try (var content=new PDPageContentStream(doc,page)) {
+                    for (int i=0;i<2;i++) {
+                        var bitmap=new java.awt.image.BufferedImage(360,360,java.awt.image.BufferedImage.TYPE_INT_RGB);
+                        bitmap.setRGB(0,0,i);
+                        content.drawImage(LosslessFactory.createFromImage(doc,bitmap),20+320*i,500,180,180);
+                        content.beginText();
+                        content.setFont(font,12);
+                        content.newLineAtOffset(100+320*i,475-20*i);
+                        content.showText("Model "+(i==0?"M-100":second));
+                        content.endText();
+                    }
+                }
+                doc.save(out);
+                var parsed=PdfBookParser.parse(out.toByteArray(),1,0,72,(img,matrix)->new com.rsdp.dto.request.PdfEntry.Asset(
+                    java.util.UUID.randomUUID(),"test",img.getWidth(),img.getHeight(),matrix));
+                assertEquals(2,parsed.images().size());
+                assertEquals(2,parsed.hints().size());
+                if (second.equals("M-10")) {
+                    assertEquals(0,parsed.hints().getFirst().image());
+                    assertEquals(1,parsed.hints().getLast().image());
+                } else assertTrue(parsed.hints().stream().allMatch(h->h.image()==null));
+            }
+        }
+    }
+
     @Test void localHintsKeepSpecificationsSeparate() throws Exception {
         var parser=new PdfBookParser.Lines();
         var hints=parser.hints("型号 A-301 品名 圆桌 90×80×75 cm 材质 木 颜色 灰\n型号 S-66 单椅 600x500x800mm",List.of());
@@ -32,6 +67,32 @@ class PdfBookParserTest {
         var split=parser.hints("绳编沙漏凳（圆 +方）#\n圆：300*430\n方：320*320*430",List.of());
         assertEquals(List.of("300*430","320*320*430"),split.stream().map(h->h.size()).toList());
         assertEquals("绳编沙漏凳（方）",split.getLast().name());
+    }
+
+    @Test void inlineBitmapKeepsItsNativeSizeAndPageRotation() throws Exception {
+        byte[] pdf;
+        try (var doc=new org.apache.pdfbox.pdmodel.PDDocument();
+             var bytes=new java.io.ByteArrayOutputStream()) {
+            var page=new org.apache.pdfbox.pdmodel.PDPage();
+            page.setRotation(270);
+            doc.addPage(page);
+            var content=new org.apache.pdfbox.pdmodel.common.PDStream(doc);
+            try (var stream=content.createOutputStream()) {
+                stream.write("q 250 0 0 125 30 60 cm BI /W 160 /H 100 /CS /RGB /BPC 8 ID ".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                stream.write(new byte[160*100*3]);
+                stream.write("\nEI Q\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            }
+            page.setContents(content);
+            doc.save(bytes);
+            pdf=bytes.toByteArray();
+        }
+        var parsed=PdfBookParser.parse(pdf,1,0,72,(img,matrix)->new com.rsdp.dto.request.PdfEntry.Asset(
+            java.util.UUID.randomUUID(),"test",img.getWidth(),img.getHeight(),matrix));
+        assertEquals(1,parsed.images().size());
+        var raw=parsed.images().getFirst();
+        assertEquals(100,raw.width());
+        assertEquals(160,raw.height());
+        assertEquals(List.of(160f,100f),raw.matrix().subList(6,8));
     }
 
     @Test void coordinateMappingUsesExactPixelEdges() {

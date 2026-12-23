@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { addPage, adjust, candidate, frame, mergeDrafts, problems, splitVariant } from './pdfEntry'
+import { sourceOptions, addSubjects, selectWhole, pendingCrop, preferredOriginal, outputSize, sameBox, addPage, refreshPageReferences, adjust, candidate, frame, mergeDrafts, problems, splitVariant } from './pdfEntry'
 import type { Draft, Hint, Page, Workspace } from '@/types/pdfEntry'
 
 function setup() {
@@ -30,6 +30,23 @@ it('跨页同款按明确型号及品名归集，异色保留规格，重复页�
   expect(drafts).toHaveLength(1)
   expect(drafts[0].item.pages).toEqual([1, 2])
   expect(drafts[0].item.form.variants.map((v) => v.name)).toEqual(['灰', '白'])
+})
+it('旧草稿重解析只更新该页邻图提示，保留人工选图与其他页的提示', () => {
+  const { parse, drafts, work } = setup()
+  parse(1, 'a', { model: 'M-100', image: 0, raw: 'M-100' }, { model: 'M-10', image: 0, raw: 'M-10' })
+  parse(2, 'b', { model: 'M-10', image: 2, raw: 'M-10' })
+  const item = drafts[1].item
+  item.form.pictures.push({ id: 'kept', role: 'style', targets: [], primary: true })
+  const page = { number: 1, images: [{ id: 'a' }, { id: 'b' }], hints: [
+    { model: 'M-100', image: 0, raw: 'M-100' }, { model: 'M-10', image: 1, raw: 'M-10' },
+  ] } as Page
+  refreshPageReferences(drafts, work, page)
+  expect(work.references?.[item.key]).toEqual([{ page: 1, image: 1 }, { page: 2, image: 2 }])
+  page.hints[1].image = null
+  refreshPageReferences(drafts, work, page)
+  expect(work.references?.[item.key]).toEqual([{ page: 2, image: 2 }])
+  expect(item.form.pictures.map(p => p.id)).toEqual(['kept'])
+  expect(drafts).toHaveLength(2)
 })
 it('不凭图合并，已确认与未确认候选分开', () => {
   const { parse, drafts } = setup()
@@ -69,4 +86,51 @@ it('缩放后移动和反向拉伸只作用于当前框', () => {
 })
 it('没有明确单位时只保留尺寸证据', () => {
   expect(candidate([], 1, { size: '90x60x50', raw: '90x60x50' } as Hint).item.form.variants[0].size).toBeNull()
+})
+
+it('单款独立图优先，多款、多图和整页扫描保留页图', () => {
+  const original = { id: 'a', width: 1200, height: 600, matrix: [600, 0, 0, 300, 0, 0, 1200, 600, .5, .4] }
+  const page = { preview: { id: 'b' }, hints: [], bounds: [0, 0, 900, 600], images: [original] } as unknown as Page
+  expect(preferredOriginal(page)?.id).toBe('a')
+  const angled = { ...page, images: [{ ...page.images[0], matrix: [600, 10, -5, 300, 0, 0, 1200, 600, .5, .4] }] }
+  expect(preferredOriginal(angled)).toBeUndefined()
+  expect(sourceOptions(angled)[1].label).toContain('与排版角度不同')
+  expect(preferredOriginal({ ...page, hints: [{}, {}] as Hint[] })).toBeUndefined()
+  expect(preferredOriginal({ ...page, bounds: [0, 0, 600, 300] })).toBeUndefined()
+  expect(preferredOriginal({ ...page, images: [...page.images, ...page.images] })).toBeUndefined()
+  const a = { x: .29, y: .1, width: .3, height: .2 }
+  expect(outputSize(a, 100, 400)).toBe('30 × 80')
+  expect(sameBox(a, { ...a, x: .29 + 1e-12 })).toBe(true)
+})
+
+it('定位重放保留已调整的框，整图选择按页与来源去重', () => {
+  const { work } = setup()
+  const s = { label: '椅', box: { x: .1, y: .1, width: .5, height: .5 } }
+  addSubjects(work, 'original', [s, s])
+  work.frames[0].box = { ...s.box, y: .2 }
+  expect(addSubjects(work, 'original', [s])).toBe('')
+  expect(work.frames[0].box.y).toBe(.2)
+  expect(selectWhole(work, 'original')).toBe(selectWhole(work, 'original'))
+  work.page++
+  selectWhole(work, 'original')
+  expect(work.frames).toHaveLength(3)
+})
+
+it('已归属整图不阻塞其他商品，共用素材时调整只影响对应商品', () => {
+  const { work } = setup()
+  work.active = 1
+  const first = selectWhole(work, 'original')
+  Object.assign(work.frames[0], { owner: 1, picture: 'shared' })
+  work.active = 2
+  const second = selectWhole(work, 'original')
+  expect(second).not.toBe(first)
+  expect(selectWhole(work, 'original')).toBe(second)
+  expect(work.frames[1].owner).toBeUndefined()
+  Object.assign(work.frames[1], { owner: 2, picture: 'shared', changed: true })
+  const draft = (key: number) => ({ item: { key, form: { pictures: [{ id: 'shared' }] } } } as Draft)
+  expect(pendingCrop(work.frames, draft(1))).toBeUndefined()
+  expect(pendingCrop(work.frames, draft(2))?.id).toBe(second)
+  work.active = 1
+  expect(selectWhole(work, 'original')).toBe(first)
+  expect(selectWhole(work, 'original', null)).not.toBe(first)
 })

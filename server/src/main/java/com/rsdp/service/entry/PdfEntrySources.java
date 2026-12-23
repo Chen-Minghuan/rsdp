@@ -120,7 +120,10 @@ public class PdfEntrySources {
     /** 仅显式请求定位。按账号、像素和模型版本串行复用成功响应（含空匹配）。 */
     @Transactional(rollbackFor=Exception.class)
     public Detection detect(String id,UUID source) throws IOException {
-        access.read(id);
+        var book=access.read(id);
+        if (book.pages().stream().noneMatch(p->p.preview()!=null && (p.preview().id().equals(source)
+            || p.images().stream().anyMatch(a->a.id().equals(source)))))
+            throw new BusinessException("请重新选择当前页图或原图");
         var hash=db.queryForList("SELECT content_hash FROM entry_pdf_asset WHERE task_id=? AND asset_id=? AND kind='image'",
             String.class,id,source).stream().findFirst().orElseThrow(()->new BusinessException("图片不可用"));
         db.queryForList("SELECT pg_advisory_xact_lock(hashtext(?))",owner()+hash);
@@ -136,7 +139,8 @@ public class PdfEntrySources {
         var input=PdfBookParser.resize(decode(id,source),2048);
         Detection result;
         try (var scope=AiCallScope.source(id,null,id,"pdf_entry",null)) {
-            result=new Detection(vision.pdfDetector(),input.getWidth(),input.getHeight(),vision.pdfSubjects(PdfBookParser.png(input)));
+            result=new Detection(vision.pdfDetector(),input.getWidth(),input.getHeight(),
+                PdfSubjectFrames.refine(input,vision.pdfSubjects(PdfBookParser.png(input))));
         }
         db.update("UPDATE entry_pdf_asset SET detection_cipher=? WHERE asset_id=?",ledger.seal(result),source);
         return result;
@@ -152,8 +156,6 @@ public class PdfEntrySources {
         var asset=page.preview().id().equals(request.source())?page.preview():page.images().stream()
             .filter(a->a.id().equals(request.source())).findFirst().orElseThrow(()->new BusinessException("原图不在本页"));
         var rect=PdfBookParser.rectangle(request.box(),asset.width(),asset.height());
-        var image=decode(id,asset.id());
-        var output=image.getSubimage(rect[0],rect[1],rect[2],rect[3]);
         double ratio=Math.min(1,2048d/Math.max(asset.width(),asset.height()));
         var locator=json.createObjectNode().put("pdfTask",id).put("file",book.name()).put("fileHash",book.hash())
             .put("sourceVersion",1).put("page",page.number()).put("rotation",page.rotation())
@@ -165,12 +167,17 @@ public class PdfEntrySources {
         locator.set("source",json.valueToTree(asset));
         locator.set("box",json.valueToTree(request.box()));
         locator.set("pixels",json.valueToTree(rect));
-        var bytes=PdfBookParser.png(output);
-        var existing=db.queryForList("""
-            SELECT media_id FROM entry_single_media WHERE owner_id=? AND content_hash=?
-              AND locator @> ?::jsonb AND expires_at>now() LIMIT 1
-            """,UUID.class,owner(),ContentHashes.sha256Hex(bytes),locator.toString());
-        if (!existing.isEmpty()) return new SingleEntryMedia.Temp(existing.getFirst(),rect[2],rect[3],ContentHashes.sha256Hex(bytes));
+        // 同任务同来源同像素时沿用首次裁图证据。JSONB @> 对数组不校验顺序，像素必须逐项相等。
+        var existing=db.query("""
+            SELECT media_id,content_hash FROM entry_single_media WHERE owner_id=? AND locator->>'pdfTask'=?
+              AND locator->>'page'=? AND locator->'source'->>'id'=? AND locator->>'correction'=?
+              AND locator->'pixels'=?::jsonb AND expires_at>now() LIMIT 1
+            """,(r,i)->new SingleEntryMedia.Temp(r.getObject(1,UUID.class),rect[2],rect[3],r.getString(2)),
+            owner(),id,""+page.number(),asset.id().toString(),""+page.correction(),locator.get("pixels").toString());
+        if (!existing.isEmpty()) return existing.getFirst();
+        byte[] bytes;
+        if (rect[2]==asset.width() && rect[3]==asset.height()) bytes=bytes(id,asset.id());
+        else bytes=PdfBookParser.png(decode(id,asset.id()).getSubimage(rect[0],rect[1],rect[2],rect[3]));
         if (db.queryForObject("""
             SELECT coalesce(sum(octet_length(pixels)),0) FROM entry_single_media
             WHERE owner_id=? AND locator->>'pdfTask'=?

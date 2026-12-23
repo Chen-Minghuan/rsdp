@@ -18,7 +18,7 @@ import SingleEditor from '@/components/product/SingleEditor.vue'
 import PdfSubjectCanvas from '@/components/product/PdfSubjectCanvas.vue'
 import { pdf } from '@/api/pdfEntry'
 import type { Draft, Frame, Task, Workspace, Plan, RecordRow, Receipt } from '@/types/pdfEntry'
-import { draftTitle as title, candidate, addPage, mergeDrafts, splitVariant, problems, frame } from '@/utils/pdfEntry'
+import { draftTitle as title, candidate, addPage, refreshPageReferences, mergeDrafts, splitVariant, problems, selectWhole, pendingCrop, addSubjects, preferredOriginal, sameBox, sourceOptions } from '@/utils/pdfEntry'
 import { useUserStore } from '@/stores/user'
 
 const message = useMessage(),
@@ -51,7 +51,11 @@ const current = computed(() => task.value?.book.pages.find((p) => p.number === w
 const pages = computed(() => Array.from({ length: task.value?.book.count || 0 }, (_, i) => i + 1))
 const byPage = computed(() => new Map(task.value?.book.pages.map((p) => [p.number, p])))
 const assets = computed(() => (current.value?.preview ? [current.value.preview, ...current.value.images] : []))
-const asset = computed(() => assets.value.find((a) => a.id === source.value) || assets.value[0])
+const asset = computed(() => {
+  const savedFrame = work.value.frames.find((f) => f.page === work.value.page && f.owner === work.value.active)
+  return assets.value.find((a) => a.id === (source.value || savedFrame?.source)) ||
+    preferredOriginal(current.value) || assets.value[0]
+})
 const boxes = computed(() =>
   work.value.frames.filter((f) => f.page === work.value.page && f.source === asset.value?.id),
 )
@@ -61,10 +65,9 @@ const locked = computed(() => done.value.map((d) => d.item.key))
 const pending = computed(() => drafts.value.filter((d) => !d.target && !d.item.excluded))
 const group = computed(() => pending.value.find((d) => d === active.value))
 const problemMap = computed(() => {
-  const changed = new Set(work.value.frames.filter(f => f.changed && f.picture).map(f => f.picture))
   return new Map(pending.value.map(d => {
     const list = problems(d,drafts.value)
-    if (d.item.form.pictures.some(p => changed.has(p.id))) {
+    if (pendingCrop(work.value.frames, d)) {
       list.unshift({id: 'crop', text: '选框已调整，请重新裁剪或删框保留旧图'})
     }
     return [d.item.key, list] as const
@@ -220,6 +223,7 @@ function parse(list: number[], retry = false, rotate = false) {
       const p = await pdf.parse(t, n, ((old?.correction || 0) + (rotate ? 90 : 0)) % 360, retry)
       t.revision++
       t.book.pages = t.book.pages.filter((x) => x.number !== n).concat(p)
+      if (retry) refreshPageReferences(drafts.value, work.value, p)
       addPage(drafts.value, work.value, p, t.book.pages)
       if (i === 0) go(n)
     }
@@ -241,23 +245,20 @@ function seeImage(n: number, index: number) {
   setSource(byPage.value.get(n)!.images[index].id)
 }
 function whole() {
-  const a = asset.value!
-  const f = frame(work.value.page, a.id, { x: 0, y: 0, width: 1, height: 1 })
-  f.label = '整图'
-  work.value.frames.push(f)
-  selected.value = f.id
+  selected.value = selectWhole(work.value, asset.value!.id, group.value?.item.key ?? null)
+}
+function chooseOwner(key: number) {
+  // 更换归属时保留当前框的图源，避免切换到目标商品的历史选框。
+  if (box.value) source.value = box.value.source
+  work.value.active = key
 }
 function detect() {
-  const a = asset.value!
+  const a = asset.value!, page = work.value.page
   void run('定位主体', async () => {
     const { subjects } = await pdf.detect(task.value!, a.id)
+    if (work.value.page !== page || asset.value?.id !== a.id) return
     if (!subjects.length) message.info('未找到匹配主体，可以手动框选')
-    for (const s of subjects) {
-      if (boxes.value.some((f) => JSON.stringify(f.box) === JSON.stringify(s.box))) continue
-      const f = { ...frame(work.value.page, a.id, s.box), ...s }
-      work.value.frames.push(f)
-      selected.value = f.id
-    }
+    selected.value = addSubjects(work.value, a.id, subjects) || selected.value
     await persist()
   })
 }
@@ -273,13 +274,20 @@ function removeBox(f: Frame) {
 function crop(asNew = false) {
   const f = box.value
   if (!f || (!asNew && !group.value)) return
+  const target = group.value
+  if (!asNew && f.picture && !f.changed && f.owner === target?.item.key &&
+    target?.item.form.pictures.some((p) => p.id === f.picture)) return message.info('选框未变化，已保留原图')
+  const requested = { ...f.box }
   void run('裁剪原图', async () => {
     const pic = await pdf.crop(task.value!, f)
+    if (group.value !== target || f !== box.value || !sameBox(requested, f.box)) {
+      throw new Error('选框或归属已变化，请重新核对')
+    }
     if (asNew) add()
     const item = group.value!.item
     const form = item.form
     if (
-      work.value.frames.some(
+      form.pictures.some((p) => p.id === pic.id && p.id !== f.picture) || work.value.frames.some(
         (other) =>
           other !== f &&
           other.hash === pic.hash &&
@@ -303,7 +311,7 @@ function crop(asNew = false) {
         primary: role.value === 'style' && !form.pictures.length,
       })
     if (!item.pages.includes(f.page)) item.pages.push(f.page)
-    if (asNew && f.label !== '手动框选') form.productName = f.label
+    if (asNew && f.label !== '整图' && f.label !== '手动框选') form.productName = f.label
     f.owner = item.key
     f.picture = pic.id
     f.hash = pic.hash
@@ -360,7 +368,7 @@ function confirm() {
 }
 function locate(id: string) {
   if (id === 'crop') {
-    const f = work.value.frames.find(x => x.changed && group.value?.item.form.pictures.some(p => p.id === x.picture))
+    const f = group.value && pendingCrop(work.value.frames, group.value)
     if (f) {
       work.value.page = f.page
       source.value = f.source
@@ -552,18 +560,14 @@ useEventListener('keydown', (e) => {
                 :value="asset.id"
                 size="small"
                 class="fill"
-                :options="
-                  assets.map((a, i) => ({
-                    label: i ? '原图 ' + i + ' · ' + a.width + ' × ' + a.height : '高清页图',
-                    value: a.id,
-                  }))
-                "
+                :options="sourceOptions(current)"
                 @update:value="setSource"
               />
               <n-button size="small" :disabled="disabled" title="会将当前图发送给视觉模型，可能产生费用" @click="detect">
                 千问定位主体
               </n-button>
             </div>
+            <small v-if="asset !== current.preview">可直接选整张原图，无需调用模型。多款、遮挡或组合请先核对图片归属。</small>
             <small v-if="asset === current.preview && current.sampled?.length" class="warn">
               超大图已安全采样，当前裁剪来源为高清页图
             </small>
@@ -592,7 +596,7 @@ useEventListener('keydown', (e) => {
               >
                 {{ i + 1 }} {{ f.label }} {{ f.owner ? '→ #' + f.owner : '' }}{{ f.changed ? ' *' : '' }}
               </n-button>
-              <n-button v-if="asset !== current.preview" size="tiny" @click="whole">选整张原图</n-button>
+              <n-button v-if="asset !== current.preview" size="tiny" :disabled="disabled" @click="whole">选整张原图</n-button>
               <small v-if="!boxes.length">在图上拖动框选商品。可分别裁剪多个主体。</small>
             </div>
             <template v-if="box">
@@ -609,7 +613,7 @@ useEventListener('keydown', (e) => {
                   :value="group?.item.key"
                   placeholder="选择归属商品"
                   :options="pending.map((d) => ({ label: title(d), value: d.item.key }))"
-                  @update:value="work.active = $event"
+                  @update:value="chooseOwner"
                 />
                 <n-button size="small" type="primary" :disabled="!group || disabled" @click="crop()">
                   {{ box.owner === group?.item.key && box.picture ? '重新裁剪' : box.owner ? '移到' : '裁给' }} #{{

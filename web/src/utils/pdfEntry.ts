@@ -1,4 +1,4 @@
-import type { Draft, Frame, Hint, Page, Rect, Workspace } from '@/types/pdfEntry'
+import type { Asset, Draft, Frame, Hint, Page, Rect, Subject, Workspace } from '@/types/pdfEntry'
 import { blank, newId, issues } from './singleEntry'
 
 export function candidate(drafts: Draft[], page: number, hint?: Hint): Draft {
@@ -75,6 +75,28 @@ export function addPage(drafts: Draft[], work: Workspace, p: Page, pages: Page[]
     }
   }
 }
+/** 只在重新解析成功后刷新邻图提示，保留已选素材、人工调整和其他页的提示。 */
+export function refreshPageReferences(drafts: Draft[], work: Workspace, page: Page) {
+  if (page.failure || !work.handled.includes(page.number)) return
+  for (const { item, target } of drafts) {
+    if (target || item.excluded || !item.pages.includes(page.number)) continue
+    const prior = work.references?.[item.key] ?? []
+    const origins = new Set(item.form.variants.map(v => work.variantHints?.[v.id])
+      .filter(o => o?.page === page.number && o.raw).map(o => o!.raw))
+    const first = prior.findIndex(r => r.page === page.number)
+    if (first < 0 && !origins.size) continue
+    const images = new Set<number>()
+    for (const hint of page.hints) {
+      if (hint.image == null || !page.images[hint.image]) continue
+      if ((hint.model && hint.model === item.model) || origins.has(hint.raw?.slice(0, 240))) images.add(hint.image)
+    }
+    const next = prior.filter(r => r.page !== page.number)
+    next.splice(first < 0 ? next.length : first, 0, ...Array.from(images, image => ({ page: page.number, image })))
+    const refs = (work.references ??= {})
+    refs[item.key] = next
+  }
+}
+
 export function mergeDrafts(into: Draft, other: Draft, frames: Frame[]) {
   if (into === other || into.target || other.target || other.item.excluded || into.item.excluded) return
   const a = into.item,
@@ -148,4 +170,73 @@ export function draftTitle(d: Draft) {
     (d.item.form.productName || '未命名') +
     (d.target ? ' ✓' : d.item.excluded ? '（取消）' : d.note ? '（失败）' : '')
   )
+}
+
+export function angledOriginal(asset: Asset) {
+  const [a, b, c, d] = asset.matrix || []
+  return Math.min(Math.abs(a) + Math.abs(d), Math.abs(b) + Math.abs(c)) > .01
+}
+
+export function sourceOptions(page: Page) {
+  const options = [{ label: '高清页图', value: page.preview.id }]
+  page.images.forEach((a, i) => {
+    if (options.some(option => option.value === a.id)) return
+    const note = angledOriginal(a) ? ' · 与排版角度不同' : ''
+    options.push({ label: '原图 ' + (i + 1) + ' · ' + a.width + ' × ' + a.height + note, value: a.id })
+  })
+  return options
+}
+
+// 仅改变预览来源。多款、页底图、图标或重复绘制先展示整页。
+export function preferredOriginal(page?: Page) {
+  if (!page?.preview || page.hints.length > 1 || !page.bounds || page.sampled?.length) return
+  const area = page.bounds[2] * page.bounds[3]
+  const candidates = page.images.filter((a) => {
+    if (!a.matrix || angledOriginal(a) || Math.min(a.width, a.height) < 320 || a.id === page.preview.id) return false
+    const [x, y, u, v, , , , , cx, cy] = a.matrix
+    const ratio = Math.abs(x * v - y * u) / area
+    return ratio >= 0.06 && ratio < 0.92 && cx > 0 && cx < 1 && cy > 0 && cy < 1
+  })
+  if (candidates.length === 1) return candidates[0]
+}
+
+export function sameBox(a: Rect, b: Rect) {
+  return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y),
+    Math.abs(a.width - b.width), Math.abs(a.height - b.height)) < 1e-7
+}
+
+export function outputSize(b: Rect, w: number, h: number) {
+  const span = (p: number, length: number, n: number) =>
+    Math.min(n, Math.ceil((p + length) * n - 1e-9)) - Math.floor(p * n + 1e-9)
+  return span(b.x, b.width, w) + ' × ' + span(b.y, b.height, h)
+}
+
+export function selectWhole(work: Workspace, source: string, owner: number | null = work.active ?? null) {
+  const full = { x: 0, y: 0, width: 1, height: 1 }
+  // 多个商品可共用素材，但不能复用另一个商品的归属和调整状态。
+  const matches = (f: Frame) => f.page === work.page && f.source === source && sameBox(f.box, full)
+  const existing = work.frames.find(f => f.owner === owner && matches(f)) ||
+    work.frames.find(f => f.owner == null && matches(f))
+  if (existing) return existing.id
+  const f = frame(work.page, source, full)
+  f.label = '整图'
+  work.frames.push(f)
+  return f.id
+}
+
+export function pendingCrop(frames: Frame[], draft: Draft) {
+  const { key, form } = draft.item
+  return frames.find(f => f.owner === key && f.changed && f.picture && form.pictures.some(p => p.id === f.picture))
+}
+
+export function addSubjects(work: Workspace, source: string, subjects: Subject[]) {
+  let selected = ''
+  for (const s of subjects) {
+    if (work.frames.some(f => f.page === work.page && f.source === source &&
+      (sameBox(f.box, s.box) || (f.detectedBox && sameBox(f.detectedBox, s.box))))) continue
+    const f = { ...frame(work.page, source, s.box), ...s, detectedBox: { ...s.box } }
+    work.frames.push(f)
+    selected = f.id
+  }
+  return selected
 }

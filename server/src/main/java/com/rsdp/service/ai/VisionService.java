@@ -188,7 +188,7 @@ public class VisionService {
     }
 
     /** 返回画册主体检测版本。 */
-    public String pdfDetector() { return model+"/pdf-subject-v1"; }
+    public String pdfDetector() { return model+"/pdf-subject-v2"; }
 
     /** 检测画册页中的商品主体和位置。 */
     public List<com.rsdp.dto.request.PdfEntry.Subject> pdfSubjects(byte[] png) throws IOException {

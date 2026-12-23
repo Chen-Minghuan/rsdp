@@ -331,6 +331,7 @@ class PdfEntryIT {
     }
 
     @Test void noWritesBeforeConfirmAndResumeOnlyPending() throws Exception {
+        models.resetRequests();
         var before=counts();
         var id=start().task();
         var page=api.parse(id,1,1,0,false).getData();
@@ -340,6 +341,10 @@ class PdfEntryIT {
         assertEquals(300,image.height());
         assertEquals(image.id(),api.parse(id,2,2,0,false).getData().images().getFirst().id());
         var first=api.crop(id,3,new Crop(1,image.id(),new ProductBoundingBox(0,0,1,.5),1)).getData();
+        assertEquals(first.id(),api.crop(id,3,new Crop(1,image.id(),new ProductBoundingBox(0,0,1,.5),2)).getData().id());
+        var whole=api.crop(id,3,new Crop(1,image.id(),new ProductBoundingBox(0,0,1,1),1)).getData();
+        assertEquals(image.hash(),whole.hash());
+        models.verify(0,postRequestedFor(anyUrl()));
         var second=api.crop(id,3,new Crop(1,image.id(),new ProductBoundingBox(0,.5,1,.5),1)).getData();
         var top=ImageIO.read(new ByteArrayInputStream(media.data(first.id()).bytes()));
         assertEquals(150,top.getHeight());
