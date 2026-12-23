@@ -10,6 +10,8 @@ import { getExcelAiPreviewRowImages } from '@/api/product'
 import { addPage, candidate, frame, preferredOriginal, sameBox, sourceOptions } from '@/utils/pdfEntry'
 import {
   fields,
+  bookIdentity,
+  sizeInMaterial,
   compareBook,
   suggestedBook,
   bookTextOptions,
@@ -70,7 +72,15 @@ const siblings = computed(
 )
 const keys = Object.keys(fields) as Field[]
 const header = (key: Field) =>
-  Object.keys(excel.confirmedMapping).find((h) => excel.confirmedMapping[h]?.split(',').includes(key))
+  Object.keys(excel.confirmedMapping).find((h) => excel.confirmedMapping[h]?.split(',').some(k => k.trim() === key))
+const combined = computed(() => {
+  const code = header('externalCode')
+  return code && code === header('productName') ? code : undefined
+})
+const combinedValue = computed(() =>
+  combined.value && row.value ? excel.getPreviewCellValue(row.value, combined.value) : null,
+)
+const sharedCell = (key: Field) => !!combined.value && header(key) === combined.value
 function field(key: Field) {
   const h = header(key),
     r = row.value
@@ -82,7 +92,10 @@ function field(key: Field) {
   if (key === 'productName') return group.value?.productName
   if (key === 'externalCode') return group.value?.externalCode
 }
-const sheet = computed<Facts>(() => Object.fromEntries(keys.map((k) => [k, field(k)])))
+const sheet = computed<Facts>(() => ({
+  ...Object.fromEntries(keys.map((k) => [k, field(k)])),
+  ...(combined.value ? bookIdentity(combinedValue.value) : {}),
+}))
 const rowOptions = computed(() =>
   rows.value.map((r) => {
     const m = entry.book?.rows[r.rowIndex]
@@ -167,7 +180,8 @@ const prices = computed(() => {
     !!entry.specs[r.rowIndex]?.omitQuote,
   )
 })
-const automatic = computed(() => suggestedBook(candidates.value))
+// 拆出的字段仅用于排序和提示，不据此代替操作员选择或关联。
+const automatic = computed(() => combined.value ? undefined : suggestedBook(candidates.value))
 const roles = ['variant', 'style', 'scene', 'dimension', 'module', 'bundle', 'detail'].map((value, i) => ({
   value,
   label: ['规格图', '整款图', '场景证据', '尺寸证据', '模块图', '组合图', '细节图'][i],
@@ -327,7 +341,9 @@ function edited(key: Field) {
   return !!h && !!excel.previewEdits[current.value + ':' + h]
 }
 function changeField(key: Field, value?: string) {
-  const h = header(key)
+  if (!sharedCell(key)) changeCell(header(key), value)
+}
+function changeCell(h: string | undefined, value?: string) {
   if (!h || !current.value || !attached.value || unavailable.value) return
   if (value == null) {
     delete excel.previewEdits[current.value + ':' + h]
@@ -545,6 +561,9 @@ function similar() {
             <n-button v-if="images.length && pending.length" size="small" @click="similar">
               用首图在本地比对候选
             </n-button>
+            <p v-if="sizeInMaterial(sheet.materialTags)" class="warn">
+              材质列疑似填入尺寸，已跳过该值的文字比对。请对照原页核实尺寸单位、材质和报价列，再确认关联。
+            </p>
             <BookTextComparison
               v-if="!unavailable && current && textOptions.length"
               :key="task.task + ':' + current"
@@ -562,24 +581,42 @@ function similar() {
                 </tr>
               </thead>
               <tbody>
+                <tr v-if="combined">
+                  <td>合并列</td>
+                  <td colspan="3">
+                    <textarea
+                      v-if="attached && !unavailable"
+                      class="cell"
+                      rows="2"
+                      aria-label="型号与品名原格"
+                      :value="combinedValue ?? ''"
+                      @change="changeCell(combined, ($event.target as HTMLTextAreaElement).value)"
+                    />
+                    <div v-else class="excerpt">{{ combinedValue || '—' }}</div>
+                    <small>型号和品名共用一格，修改时请保留两项。</small>
+                    <small v-if="edited('externalCode')">已修改 · 原值 {{ row?.rawValues[combined] || '空' }}
+                      <n-button v-if="attached && !unavailable" size="tiny" text @click="changeCell(combined)">恢复</n-button>
+                    </small>
+                  </td>
+                </tr>
                 <tr v-for="k in keys" :key="k" :class="{ warn: chosen?.conflicts.includes(k) }">
                   <td>{{ fields[k] }}</td>
                   <td>
                     <input
-                      v-if="attached && header(k) && !unavailable"
+                      v-if="attached && header(k) && !sharedCell(k) && !unavailable"
                       class="cell"
                       :aria-label="fields[k]"
                       :value="sheet[k] || ''"
                       @change="changeField(k, ($event.target as HTMLInputElement).value)"
                     >
                     <template v-else>{{ sheet[k] || '—' }}</template>
-                    <small v-if="edited(k)">已修改 · 原值 {{ row?.rawValues[header(k)!] || '空' }}
+                    <small v-if="edited(k) && !sharedCell(k)">已修改 · 原值 {{ row?.rawValues[header(k)!] || '空' }}
                       <n-button size="tiny" text @click="changeField(k)">恢复</n-button></small>
                   </td>
                   <td>{{ chosen?.facts[k] || '—' }}</td>
                   <td>
                     <n-button
-                      v-if="attached && !unavailable && header(k) && chosen?.facts[k] && !chosen.same.includes(k)"
+                      v-if="attached && !unavailable && header(k) && !sharedCell(k) && chosen?.facts[k] && !chosen.same.includes(k)"
                       size="tiny"
                       @click="adopt(k)"
                     >

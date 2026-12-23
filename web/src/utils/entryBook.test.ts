@@ -1,8 +1,53 @@
 import { it, expect } from 'vitest'
-import { normal, compareBook, similarity, suggestedBook, variantFacts, bookPrices, splitKey, bookTextOptions, occupiedByOthers } from './entryBook'
+import { normal, compareBook, similarity, suggestedBook, variantFacts, bookPrices, splitKey, bookTextOptions, occupiedByOthers, bookIdentity, sizeInMaterial } from './entryBook'
 import { addPage, candidate } from './pdfEntry'
 import type { Draft, Page, Workspace } from '@/types/pdfEntry'
 import type { EntryBook, EntryTask } from '@/types/entryTask'
+
+it('材质列中的整格尺寸不参与比对，也不代替尺寸列', () => {
+  for (const value of ['2800*1040*780H', '２２７×１３３×６３/８５H', '120 x 80 x 75 cm', '2.6米',
+    '2400*1050*760-\n970H', '2300*1200*810\n（此尺寸有误差）', '内尺寸\n950*850*900H\n外展尺寸：\n1180*1050*900H']) {
+    expect(sizeInMaterial(value)).toBe(true)
+    const result = compareBook({ materialTags: value }, { materialTags: value, dimensions: value })
+    expect(result.same).toEqual([])
+    expect(result.score).toBe(0)
+  }
+  expect(sizeInMaterial('橡木 20×40')).toBe(false)
+  expect(sizeInMaterial('棉麻 2.6米')).toBe(false)
+})
+
+it('按合并列独立核对型号和品名，保留名称内的空格与斜杠', () => {
+  for (const text of ['AB-S12 测试沙发', 'ＡＢ－Ｓ１２／测试沙发', 'AB-S12测试沙发', 'AB-S12\n测试沙发', 'AB-S12 \r\n 测试沙发']) {
+    expect(bookIdentity(text)).toEqual({ externalCode: 'AB-S12', productName: '测试沙发' })
+  }
+  expect(bookIdentity('8123 测试凳 圆/方')).toEqual({ externalCode: '8123', productName: '测试凳 圆/方' })
+  expect(bookIdentity('AB-1\n测试凳\n第二款').externalCode).toBeNull()
+  expect(bookIdentity('系列甲 双人位')).toEqual({ externalCode: null, productName: '系列甲 双人位' })
+  expect(bookIdentity('')).toEqual({ externalCode: null, productName: '' })
+})
+
+it('短英文开头的品名需要明确的型号边界', () => {
+  for (const value of ['AB-C12\nWAVE床', 'AB-C12 \r\n WAVE床', 'AB-C12 WAVE床']) {
+    expect(bookIdentity(value)).toEqual({ externalCode: 'AB-C12', productName: 'WAVE床' })
+  }
+  expect(bookIdentity('AB-C12CC床')).toEqual({ externalCode: null, productName: 'AB-C12CC床' })
+})
+
+it('同号异名时即使只剩一款且图片相似也不推荐，保留型号排序和差异提示', () => {
+  const sheet = bookIdentity('AB-C12 云朵床')
+  const match = compareBook(sheet, { ...sheet, productName: '云朵床高脚款' }, 100)
+  expect(match.conflicts).toEqual(['productName'])
+  expect(match.score).toBeGreaterThan(0)
+  expect(suggestedBook([{ ...match, value: 'other' }])).toBeUndefined()
+  expect(compareBook(sheet, { externalCode: 'AB-C12' }).manual).toBe(false)
+})
+
+it('合并列同名异号保留冲突，即使图片相似也不推荐', () => {
+  const row = bookIdentity('8123 测试凳')
+  const match = compareBook(row, { productName: '测试凳', externalCode: 'AB-S12' }, 100)
+  expect(match.conflicts).toEqual(['externalCode'])
+  expect(suggestedBook([{ ...match, value: 'other' }])).toBeUndefined()
+})
 
 it('文字对照先过滤报价、组合、配件与其他工作表占用，再取前十二名和规则推荐', () => {
   const ranked = Array.from({ length: 18 }, (_, i) => {

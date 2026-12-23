@@ -23,6 +23,10 @@ class EntryBookText {
     private final PdfEntryAccess access;
     private final SingleProductWriter writer;
     private final BookTextClient client;
+    private static final String SIZE_TRIPLE="\\d{2,4}[x×*]\\d{2,4}[x×*]\\d{2,4}(?:[/-]\\d{2,4})?(?:H|mm|cm)?";
+    private static final Pattern SIZE_IN_MATERIAL=Pattern.compile("(?i)(?:"
+        + SIZE_TRIPLE+"(?:\\(此尺寸有误差\\))?|内尺寸:?"+SIZE_TRIPLE+"外展尺寸:?"+SIZE_TRIPLE
+        + "|\\d{1,2}(?:\\.\\d{1,2})?米)");
     private static final Pattern PRIVATE=Pattern.compile(
         "(?i)价|金额|成本|折扣|税|客户|姓名|买家|收件|联系|电话|微信|地址|订单|收货|公司|工厂|供应商|备注|先生|女士|手机|元|[￥¥$@]"
             + "|https?|phone|address|client|customer|email|price|cost|RMB|CNY|USD|EUR|HKD"
@@ -107,9 +111,19 @@ class EntryBookText {
             String mapped=mapping==null?null:mapping.get(h);
             if (mapped==null || h.startsWith("__") || prices.contains(h)) continue;
             String header=Normalizer.normalize(h,Normalizer.Form.NFKC).strip();
+            var keys=Arrays.asList(mapped.split(","));
+            boolean combined=keys.contains("externalCode") && keys.contains("productName");
+            // 只放行已核对的双语表头，不扩大备注、材质等其他列的外发范围。
+            if (combined && header.matches("(?i)型号品名\\s+ITEM\\s+NO\\s*/\\s*DESCRIPTION")) header="型号品名";
+            if (keys.equals(List.of("dimensions")) &&
+                header.matches("(?i)产品尺寸\\(毫米\\)\\s+W\\*D\\*H\\s+SIZE\\s*\\(MM\\)")) header="产品尺寸";
             if (PRIVATE.matcher(header).find() ||
                 !header.matches("(?i).*(型号|货号|编号|款号|品名|名称|系列|尺寸|规格|材质|材料|model|size|name|material|sku).*")) continue;
-            for (String key:mapped.split(",")) {
+            if (combined) {
+                putIdentity(facts,row.get(h));
+                continue;
+            }
+            for (String key:keys) {
                 if (!allowed.containsKey(key)) continue;
                 boolean series="productName".equals(key) && header.matches("系列(名|名称)?");
                 put(facts,series?"系列":allowed.get(key),row.get(h));
@@ -118,10 +132,43 @@ class EntryBookText {
         return facts;
     }
 
-    private static void put(Map<String,String> out,String key,String raw) {
+    // 整格先过隐私过滤，不能把被拒绝的价格或电话切开后再尝试发送。
+    private static void putIdentity(Map<String,String> facts,String raw) {
         if (raw==null || raw.length()>80) return;
+        raw=Normalizer.normalize(raw,Normalizer.Form.NFKC).strip();
+        if (ExcelRowFields.modelLineBreak(raw)>0) raw=raw.replaceFirst("[ \\t]*\\R[ \\t]*"," ");
+        String value=clean(raw);
+        if (value==null) return;
+        var row=Map.of("型号品名",value);
+        var mapping=Map.of("型号品名","externalCode,productName");
+        String code=ExcelRowFields.resolveRowExternalCode(row,mapping);
+        String name=ExcelRowFields.resolveRowProductName(row,mapping);
+        if (code!=null && code.matches("(?=.*[0-9])[a-zA-Z0-9][a-zA-Z0-9_-]{1,30}")
+                && name!=null && name.matches("[A-Za-z]{0,16}\\p{IsHan}.*")) {
+            put(facts,"型号",code);
+            put(facts,"品名",name);
+        } else {
+            put(facts,"品名",value);
+        }
+    }
+
+    private static String clean(String raw) {
+        if (raw==null || raw.length()>80) return null;
         String value=Normalizer.normalize(raw,Normalizer.Form.NFKC).strip();
-        if (value.isBlank() || PRIVATE.matcher(value).find() || !value.matches("[\\p{IsHan}a-zA-Z0-9 ×*./()、,+_—-]+")) return;
+        if (value.isBlank() || PRIVATE.matcher(value).find() || !value.matches("[\\p{IsHan}a-zA-Z0-9 ×*./()、,+_—-]+")) return null;
+        return value;
+    }
+
+    // 与管理端保持一致。仅排除明显错列的值，不推断材质、报价档位或单位。
+    static boolean sizeInMaterial(String raw) {
+        return raw!=null && SIZE_IN_MATERIAL.matcher(
+            Normalizer.normalize(raw,Normalizer.Form.NFKC).replaceAll("\\s+","")).matches();
+    }
+
+    private static void put(Map<String,String> out,String key,String raw) {
+        if (key.startsWith("材质") && sizeInMaterial(raw)) return;
+        String value=clean(raw);
+        if (value==null) return;
         if (key.startsWith("尺寸") && !value.matches("(?i).*\\d\\s*[x×*]\\s*\\d.*")) return;
         if (value.matches("[0-9. ]+") && !"型号".equals(key)) return;
         out.putIfAbsent(key,value);

@@ -12,6 +12,41 @@ export const fields = {
 export type Field = keyof typeof fields
 export type Facts = Partial<Record<Field, string | null>>
 
+/** 转表后尺寸偶尔落入材质列。只提示复核，不推断单位或改写单元格。 */
+const sizeTriple = /^\d{2,4}[x×*]\d{2,4}[x×*]\d{2,4}(?:[/-]\d{2,4})?(?:H|mm|cm)?$/i
+export function sizeInMaterial(value?: string | null) {
+  const text = (value || '').normalize('NFKC').replace(/\s+/g, '')
+  if (/^\d{1,2}(?:\.\d{1,2})?米$/.test(text)) return true
+  if (text.startsWith('内尺寸')) {
+    const parts = text.replace(/^内尺寸:?/, '').split(/外展尺寸:?/)
+    return parts.length === 2 && parts.every(part => sizeTriple.test(part))
+  }
+  return sizeTriple.test(text.replace(/\(此尺寸有误差\)$/, ''))
+}
+
+/** 联合对照只拆有明确型号前缀的复合列。编辑时仍保留同一原始单元格。 */
+export function bookIdentity(raw?: string | null): Facts {
+  const value = (raw ?? '').normalize('NFKC').trim()
+    .replace(/^([a-zA-Z0-9][a-zA-Z0-9_-]{1,30})[ \t]*(?:\r\n?|\n)[ \t]*([A-Za-z]{0,16}\p{Script=Han}.*)$/u, '$1 $2')
+  if (/[\r\n]/.test(value)) return { externalCode: null, productName: value }
+  const prefix = value.match(/^[A-Za-z]{1,5}-[A-Za-z]{1,5}\d{1,5}(?=\p{Script=Han})/u)
+  let index = prefix?.[0].length ?? -1
+  if (!prefix) {
+    // 与 ExcelRowFields 的分隔顺序一致，保留品名内的斜杠与空格。
+    for (const separator of [' ', '/', '\\', '|', '、']) {
+      index = value.indexOf(separator)
+      if (index > 0 && index < value.length - 1) break
+    }
+  }
+  if (index > 0) {
+    const code = value.slice(0, index).trim()
+    const name = value.slice(index + (prefix ? 0 : 1)).trim()
+    if (/^(?=.*\d)[a-zA-Z0-9][a-zA-Z0-9_-]{1,30}$/.test(code) && /^[A-Za-z]{0,16}\p{Script=Han}/u.test(name))
+      return { externalCode: code, productName: name }
+  }
+  return { externalCode: null, productName: value }
+}
+
 /** 每个报价列都展示原始值、清洗当前值和本次用途。清空后不得回退到原表金额。 */
 export function bookPrices(
   roles: Record<string, PriceColumnImportMode | 'review'>,
@@ -110,6 +145,7 @@ export function compareBook(sheet: Facts, pdf: Facts, similarity?: number) {
     const a = sheet[key]?.trim(),
       b = pdf[key]?.trim()
     if (!a || !b) continue
+    if (key === 'materialTags' && (sizeInMaterial(a) || sizeInMaterial(b))) continue
     const normalize = key === 'dimensions' ? size : normal
     if (normalize(a) === normalize(b) && normalize(a)) {
       same.push(key)
@@ -129,6 +165,8 @@ export function compareBook(sheet: Facts, pdf: Facts, similarity?: number) {
   const manual =
     differentEdition ||
     conflicts.includes('externalCode') ||
+    // 同一画册可能重复使用型号。缺少同名款时，不能把同号的另一款列为唯一建议。
+    conflicts.includes('productName') ||
     conflicts.includes('colorPrimaryName') ||
     !(same.includes('externalCode') || same.includes('productName'))
   return { same, conflicts, score, similarity, manual }

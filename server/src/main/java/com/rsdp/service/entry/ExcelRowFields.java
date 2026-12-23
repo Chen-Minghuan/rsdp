@@ -236,7 +236,18 @@ final class ExcelRowFields {
         }
     }
 
+    private static final java.util.regex.Pattern MODEL_LINE = java.util.regex.Pattern.compile(
+        "^(?=[A-Za-z0-9_-]*[0-9])([A-Za-z0-9][A-Za-z0-9_-]{1,30})[ \\t]*\\R[ \\t]*[A-Za-z]{0,16}\\p{IsHan}.*$");
+
+    /** 型号独占一行时，允许下一行中文品名以短英文词开头。无分隔的字母仍可能是型号后缀。 */
+    static int modelLineBreak(String text) {
+        var match = MODEL_LINE.matcher(text);
+        return match.matches() ? match.end(1) : -1;
+    }
+
     private static int findSplitIndex(String text) {
+        int line = modelLineBreak(text);
+        if (line > 0) return line;
         // 厂家型号与中文品名直接相连（如 MJ-S96欧拉沙发）时，型号尾部数字后即为边界。
         java.util.regex.Matcher modelAndName = java.util.regex.Pattern
             .compile("^[A-Za-z]{1,5}-[A-Za-z]{1,5}\\d{1,5}(?=\\p{IsHan})")

@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { NSelect, NTag, NInput, NButton, NPopover } from 'naive-ui'
 import EntryPhotos from './EntryPhotos.vue'
 import { displayField, rowNumbers, sizeHint, sourceUnit } from '@/utils/entryDisplay'
+import { sizeInMaterial } from '@/utils/entryBook'
 import { useEntryTask } from '@/stores/entryTask'
 import { useExcelImportStore } from '@/stores/excelImport'
 import type { PreviewDataGroup, PreviewRowImage } from '@/types/product'
@@ -54,6 +55,12 @@ function specification(row: number) {
 const unitOptions = [{ label: '按原表', value: '' }, { label: '毫米 mm', value: 'mm' },
   { label: '厘米 cm', value: 'cm' }, { label: '米 m', value: 'm' }]
 const activeRows = computed(() => rows.value.filter(n => !props.skippedRows.has(n)))
+// 逐行检查原表，避免商品组只显示代表行时漏掉同组其他规格的错列。改单格不会修复其余报价列。
+const shiftedRows = computed(() => activeRows.value.filter(n => {
+  const row = sourceRows.value.get(n)
+  return row && Object.entries(row.mappedFieldByHeader).some(([h, field]) =>
+    field?.split(',').includes('materialTags') && sizeInMaterial(row.rawValues[h]))
+}))
 const commonUnit = computed(() => {
   const values = new Set(activeRows.value.map(n => entry.specs[n]?.unit || ''))
   return values.size === 1 ? [...values][0] : null
@@ -270,6 +277,9 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
       >
         {{ isGroupSkipped(group) ? '恢复整款' : '跳过整款' }}
       </n-button>
+    </div>
+    <div v-if="shiftedRows.length" class="notice">
+      原表第 {{ rowNumbers(shiftedRows) }} 行的材质列出现尺寸，后续报价可能错列。请按原页核对单位、材质和各档报价，未核实的行可先跳过。
     </div>
     <div v-if="oversized.length && mappingResponse?.entryTask" class="notice">
       第 {{ rowNumbers(oversized) }} 行按表头厘米换算后达到 10 米或以上。请核对原表，若本款均为毫米，可在上方统一选择。

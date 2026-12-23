@@ -4,12 +4,13 @@ import { NButton, NPopconfirm } from 'naive-ui'
 import { useEntryTask } from '@/stores/entryTask'
 import { compareBookText } from '@/api/entryTask'
 import type { BookTextAdvice } from '@/types/entryTask'
+import { fields, type Field } from '@/utils/entryBook'
 
 const props = defineProps<{
   row: number
   pdfRevision: number
   baseline?: string
-  options: { value: string; label: string; conflicts: string[] }[]
+  options: { value: string; label: string; conflicts: Field[] }[]
 }>()
 const entry = useEntryTask()
 const advice = ref<BookTextAdvice>()
@@ -60,11 +61,15 @@ async function compare() {
         {{ advice.model }} {{ advice.cached ? '· 已复用' : '' }} {{ advice.status === 'none' ? '· 无匹配' : '' }}
         {{ advice.reason }}
       </p>
+      <p v-if="advice.matches.length > 1">
+        <strong>模型返回了多个候选，顺序不代表置信度。请逐项核对型号和品名。</strong>
+      </p>
       <p v-for="m in advice.matches" :key="m.candidate">
         {{ option(m.candidate)?.label }} · {{ Math.round(100 * m.confidence) }}% · {{ m.reason }}
-        <strong v-if="m.confidence < .85 || m.conflicts.length || option(m.candidate)?.conflicts.length">
-          请重点核实 {{ m.conflicts.join('、') }}
+        <strong v-if="option(m.candidate)?.conflicts.length">
+          表格与画册的{{ option(m.candidate)?.conflicts.map(k => fields[k]).join('、') }}不一致，请人工核对。
         </strong>
+        <strong v-if="m.confidence < .85 || m.conflicts.length">请重点核实 {{ m.conflicts.join('、') }}</strong>
       </p>
     </template>
   </details>
