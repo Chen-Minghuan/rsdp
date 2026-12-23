@@ -12,6 +12,9 @@ import {
   fields,
   compareBook,
   suggestedBook,
+  bookTextOptions,
+  occupiedByOthers,
+  hasBookQuotes,
   fingerprint,
   similarity,
   bookPrices,
@@ -22,6 +25,7 @@ import {
 } from '@/utils/entryBook'
 import type { Task, Draft, Frame, Workspace, RecordRow } from '@/types/pdfEntry'
 import type { EntryPicture } from '@/types/entryTask'
+import BookTextComparison from './BookTextComparison.vue'
 import PdfSubjectCanvas from '@/components/product/PdfSubjectCanvas.vue'
 
 const entry = useEntryTask(),
@@ -150,9 +154,9 @@ const unavailable = computed(
 )
 const isStale = computed(() => task.value && entry.book && task.value.revision !== entry.book.revision)
 const currentFrame = computed(() => boxes.value.find((b) => b.id === selected.value))
-const quoteConflict = computed(() =>
-  chosen.value?.d.item.form.variants.some((v) => v.quotes.length || v.bundles?.length || v.parts.length),
-)
+const quoteConflict = computed(() => chosen.value && hasBookQuotes(chosen.value.d))
+const occupied = ref(new Set<string>())
+const textOptions = computed(() => bookTextOptions(candidates.value, occupied.value))
 const prices = computed(() => {
   const r = row.value
   if (!r) return []
@@ -217,6 +221,8 @@ async function run(label: string, action: () => Promise<void>) {
 function show(t: Task) {
   if (disposed) return
   if (t.running) throw Error('画册正在确认，请先处理原任务')
+  const saved = entry.task?.form.book
+  occupied.value = occupiedByOthers(t.drafts, saved?.task === t.task ? saved : undefined)
   task.value = t
   end.value = Math.min(t.book.count, 20)
   start.value = 1
@@ -539,6 +545,13 @@ function similar() {
             <n-button v-if="images.length && pending.length" size="small" @click="similar">
               用首图在本地比对候选
             </n-button>
+            <BookTextComparison
+              v-if="!unavailable && current && textOptions.length"
+              :key="task.task + ':' + current"
+              :row="current" :pdf-revision="task.revision" :baseline="suggestedBook(textOptions)"
+              :options="textOptions"
+            />
+            <small v-else-if="!unavailable && candidates.length">暂无可文字对照的候选，可继续人工核对。</small>
             <table>
               <thead>
                 <tr>

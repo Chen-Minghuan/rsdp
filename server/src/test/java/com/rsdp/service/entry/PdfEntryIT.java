@@ -52,6 +52,10 @@ class PdfEntryIT {
     static void setup(DynamicPropertyRegistry props) {
         models.start();
         props.add("rsdp.ai.base-url",models::baseUrl);
+        props.add("rsdp.ai.book-text.base-url",models::baseUrl);
+        props.add("rsdp.ai.book-text.api-key",()->"wire-only");
+        props.add("rsdp.ai.book-text.enabled",()->true);
+        props.add("rsdp.ai.book-text.estimate-cny",()->"0.01");
         props.add("rsdp.ai.mock.enabled",()->false);
     }
     @AfterAll static void stop() { models.stop(); }
@@ -113,6 +117,86 @@ class PdfEntryIT {
         return r;
     }
 
+    @Test void emptyTextAndRetryReturnOnlyValidatedNoMatch() throws Exception {
+        models.resetAll();
+        var sheet=sheetRequest(jointWorkbook());
+        String id=start().task();
+        api.parse(id,1,1,0,false);
+        var pdf=api.save(id,new Save(2,List.of(item(1,null)),null)).getData();
+        var task=entries.save(new EntryTaskRequest(0,sheet,Map.of(),null,false,false,new EntryTaskRequest.Book(id,pdf.revision(),Map.of())));
+        var input=new com.rsdp.dto.request.BookTextRequest(task.revision(),pdf.revision(),3,List.of(pdf.drafts().getFirst().id()));
+        models.stubFor(post(urlEqualTo("/chat/completions")).willReturn(okJson("""
+            {"choices":[{"finish_reason":"stop","message":{"content":"  "}}]}
+            """)));
+        assertEquals("fallback",entries.compareBook(task.id(),input).status());
+        models.resetAll();
+        models.stubFor(post(urlEqualTo("/chat/completions")).inScenario("limit")
+            .whenScenarioStateIs("Started").willSetStateTo("available").willReturn(aResponse().withStatus(429)));
+        models.stubFor(post(urlEqualTo("/chat/completions")).inScenario("limit").whenScenarioStateIs("available")
+            .willReturn(okJson(json.writeValueAsString(Map.of("choices",List.of(Map.of("finish_reason","stop","message",
+                Map.of("content",json.writeValueAsString(Map.of("reason","无证据","matches",List.of()))))))))));
+        assertEquals("none",entries.compareBook(task.id(),input).status());
+        assertTrue(entries.compareBook(task.id(),input).cached());
+        models.verify(2,postRequestedFor(anyUrl()).withRequestBody(containing("json_object")));
+        assertEquals(1,db.queryForObject("SELECT count(*) FROM ai_call_log WHERE batch_id=? AND source='book_text' AND attempt=1",Integer.class,task.id()));
+        models.resetAll();
+    }
+
+    @Test void bookAdviceUsesOnlyAuthorizedSavedDraftAndNeverLinks() throws Exception {
+        models.resetAll();
+        var out=new ByteArrayOutputStream();
+        try (var workbook=new org.apache.poi.xssf.usermodel.XSSFWorkbook(new ByteArrayInputStream(jointWorkbook()))) {
+            var source=workbook.getSheetAt(0);
+            source.getRow(2).getCell(1).setCellValue("沙发 138-0000-1234");
+            source.getRow(1).createCell(4).setCellValue("规格");
+            source.getRow(2).createCell(4).setCellValue("内部特供");
+            workbook.write(out);
+        }
+        var sheet=sheetRequest(out.toByteArray());
+        String id=start().task();
+        api.parse(id,1,1,0,false);
+        var mixed=new Candidate(1,"沙发 2999/套",true,List.of(1),item(1,null).form(),null);
+        var pdf=api.save(id,new Save(2,List.of(mixed,item(2,null)),null)).getData();
+        var t=entries.save(new EntryTaskRequest(0,sheet,Map.of(),null,false,false,new EntryTaskRequest.Book(id,pdf.revision(),Map.of())));
+        var candidate=pdf.drafts().getFirst().id();
+        var request=new com.rsdp.dto.request.BookTextRequest(t.revision(),pdf.revision(),3,List.of(candidate));
+        var invalid=new com.rsdp.dto.request.BookTextRequest(t.revision(),pdf.revision(),3,List.of(UUID.randomUUID()));
+        assertThrows(BusinessException.class,()->entries.compareBook(t.id(),invalid));
+        auth("stranger","ROLE_ADMIN");
+        assertThrows(BusinessException.class,()->entries.compareBook(t.id(),request));
+        auth("book","ROLE_ADMIN");
+        db.update("UPDATE product_entry_task SET factory_code=NULL WHERE task_id=?",id);
+        assertThrows(BusinessException.class,()->entries.compareBook(t.id(),request));
+        db.update("UPDATE product_entry_task SET factory_code='T001' WHERE task_id=?",id);
+        var before=org.springframework.test.util.ReflectionTestUtils.getField(calls,"batchBudget");
+        try {
+            org.springframework.test.util.ReflectionTestUtils.setField(calls,"batchBudget",java.math.BigDecimal.ZERO);
+            assertEquals("fallback",entries.compareBook(t.id(),request).status());
+            models.verify(0,postRequestedFor(anyUrl()));
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(calls,"batchBudget",before);
+        }
+        for (String alias:List.of("C2","C1")) {
+            var answer=Map.of("reason","尺寸待核","matches",List.of(Map.of("id",alias,"reason","名称相近",
+                "confidence",.6,"conflicts",List.of("规格"))));
+            models.stubFor(post(urlEqualTo("/chat/completions")).willReturn(okJson(json.writeValueAsString(Map.of(
+                "choices",List.of(Map.of("finish_reason","stop","message",Map.of("content",json.writeValueAsString(answer)))))))));
+            var result=entries.compareBook(t.id(),request);
+            if ("C2".equals(alias)) assertEquals("fallback",result.status());
+            else assertEquals(candidate,result.matches().getFirst().candidate());
+        }
+        assertTrue(entries.compareBook(t.id(),request).cached());
+        models.verify(2,postRequestedFor(anyUrl()).withRequestBody(containing("2400*800*900"))
+            .withRequestBody(containing("100×80×90cm")).withRequestBody(notContaining("138-0000-1234"))
+            .withRequestBody(notContaining("内部特供")).withRequestBody(notContaining("2999/套"))
+            .withRequestBody(notContaining(mixed.form().productName()))
+            .withRequestBody(notContaining("\\\"2000\\\"")).withRequestBody(notContaining(candidate.toString()))
+            .withRequestBody(notContaining("工厂")).withRequestBody(notContaining("出厂价")));
+        assertEquals(2,db.queryForObject("SELECT count(*) FROM ai_call_log WHERE batch_id=? AND source='book_text' AND status='success'",Integer.class,t.id()));
+        assertTrue(entries.get(t.id()).form().book().rows().isEmpty());
+        models.resetAll();
+    }
+
     @Test void splitOnlyFirstAndSceneEvidenceRemainSeparateAcrossBatches() throws Exception {
         byte[] file=jointWorkbook();
         var first=sheetRequest(file);
@@ -131,6 +215,7 @@ class PdfEntryIT {
         decisions.put(-2,new EntryTaskRequest.Match(b,3,true,Map.of()));
         var link=new EntryTaskRequest.Book(id,pdf.revision(),decisions);
         var t=entries.save(new EntryTaskRequest(0,first,Map.of(),null,false,false,link));
+        assertEquals(List.of(true,true,false),api.get(id).getData().drafts().stream().map(Draft::joined).toList());
         assertEquals("blocked",t.drafts().getLast().state());
         assertTrue(t.drafts().getLast().note().contains("报价"));
         var other=new EntryTaskRequest.Book(id,pdf.revision(),Map.of(3,new EntryTaskRequest.Match(unused,3,true,Map.of())));

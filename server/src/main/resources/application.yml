@@ -79,6 +79,12 @@ rsdp:
     base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
     model: qwen3-vl-plus
     # 单位为元。留空表示无估价，日预算非空时未定价请求也将被拦截。
+    book-text:
+      enabled: ${RSDP_BOOK_TEXT_ENABLED:false}
+      api-key: ${RSDP_BOOK_TEXT_API_KEY:}
+      model: ${RSDP_BOOK_TEXT_MODEL:deepseek-flash}
+      estimate-cny: ${RSDP_BOOK_TEXT_ESTIMATE_CNY:}
+      timeout: ${RSDP_BOOK_TEXT_TIMEOUT:12}
     chat-estimate-cny: ${RSDP_AI_CHAT_ESTIMATE_CNY:}
     embedding-estimate-cny: ${RSDP_AI_EMBEDDING_ESTIMATE_CNY:}
     daily-budget-cny: ${RSDP_AI_DAILY_BUDGET_CNY:}

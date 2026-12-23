@@ -1,8 +1,31 @@
 import { it, expect } from 'vitest'
-import { normal, compareBook, similarity, suggestedBook, variantFacts, bookPrices, splitKey } from './entryBook'
-import { addPage } from './pdfEntry'
+import { normal, compareBook, similarity, suggestedBook, variantFacts, bookPrices, splitKey, bookTextOptions, occupiedByOthers } from './entryBook'
+import { addPage, candidate } from './pdfEntry'
 import type { Draft, Page, Workspace } from '@/types/pdfEntry'
 import type { EntryBook, EntryTask } from '@/types/entryTask'
+
+it('文字对照先过滤报价、组合、配件与其他工作表占用，再取前十二名和规则推荐', () => {
+  const ranked = Array.from({ length: 18 }, (_, i) => {
+    const d = candidate([], 1)
+    d.id = String(i)
+    return { d, value: d.id, score: 100 - i, manual: false }
+  })
+  const variant = (i: number) => ranked[i].d.item.form.variants[0]
+  variant(0).quotes.push({ id: 'q', factory: null, configuration: null, material: null, leadDays: null, moq: null, price: 10, locked: false })
+  variant(1).bundles = [{ id: 'b', factory: 'f', supply: null, parts: [] }]
+  variant(2).parts.push({ quote: 'q', quantity: 1 })
+  ranked[3].d.state = 'blocked'
+  ranked[4].d.joined = true
+  ranked[5].d.joined = true
+  ranked[5].d.state = 'failed'
+  const saved = { task: 'pdf', revision: 1, rows: { 3: { candidate: '5', sourceRow: 3, checked: true, pictures: {} } } }
+  const occupied = occupiedByOthers(ranked.map(o => o.d), saved)
+  const options = bookTextOptions(ranked, occupied)
+  expect(options.map(o => o.value)).toEqual(ranked.slice(5, 17).map(o => o.value))
+  expect(suggestedBook(options)).toBe('5')
+  expect(bookTextOptions(ranked.slice(0, 5), occupied)).toEqual([])
+  expect(ranked).toHaveLength(18)
+})
 
 it('报价对照显示清洗金额，区分清空、停用、跳过和待核实列', () => {
   const raw = { 价格: '2000', 旧价: '1500', 备选: '1800' }

@@ -15,7 +15,7 @@ public final class PdfEntry {
     public record Book(String name,String hash,int count,int operator,List<Page> pages,JsonNode workspace) {}
     public record Candidate(int key,String model,boolean verified,List<Integer> pages,SingleEntry form,String excluded) {}
     public record Save(long revision,List<Candidate> items,JsonNode workspace) {}
-    public record Draft(UUID id,Candidate item,String state,String note,String target,int attempts) {}
+    public record Draft(UUID id,Candidate item,String state,String note,String target,int attempts,boolean joined) {}
     public record Task(String task,long revision,Book book,List<Draft> drafts,SingleEntry.Confirm running) {}
     public record Selection(long revision,List<UUID> ids) {}
     public record Line(UUID id,List<String> sizes,List<String> warnings,Map<String,java.math.BigDecimal> salePrices) {}

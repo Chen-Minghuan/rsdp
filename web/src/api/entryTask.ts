@@ -86,3 +86,9 @@ export async function adoptEntryMedia(id: string, selected: { draft: string; tas
   return (await apiClient.post<ApiResult<MediaResult>>(base + '/' + encodeURIComponent(id) + '/analysis/adopt',
     selected)).data.data
 }
+
+export async function compareBookText(id: string, revision: number, pdfRevision: number, row: number, candidates: string[]) {
+  return (await apiClient.post<ApiResult<import('@/types/entryTask').BookTextAdvice>>(
+    base + '/' + encodeURIComponent(id) + '/book-text', { revision, pdfRevision, row, candidates }, { timeout: 75000 },
+  )).data.data
+}

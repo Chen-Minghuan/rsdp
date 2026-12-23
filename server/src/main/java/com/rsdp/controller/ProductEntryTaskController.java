@@ -48,6 +48,14 @@ public class ProductEntryTaskController {
         return Result.ok(service.suggestions(id));
     }
 
+    /** 只返回文字试点建议，最终选择仍由录入人员核实。 */
+    @PostMapping("/{id}/book-text")
+    @PreAuthorize("hasAuthority('product:import') and hasAuthority('product:create')")
+    public Result<com.rsdp.dto.response.BookTextAdvice> compareBook(@PathVariable String id,
+            @Valid @RequestBody com.rsdp.dto.request.BookTextRequest request) {
+        return Result.ok(service.compareBook(id,request));
+    }
+
     /** 本批次最新图片任务进度。 */
     @GetMapping("/{id}/analysis")
     public Result<List<Map<String,Object>>> analysis(@PathVariable String id) {

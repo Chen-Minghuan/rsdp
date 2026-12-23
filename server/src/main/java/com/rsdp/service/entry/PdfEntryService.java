@@ -51,7 +51,7 @@ public class PdfEntryService {
             var item=ledger.open(rs.getString("payload_cipher"),Candidate.class);
             writer.checkScope(item.form(),null,null);
             return new Draft(rs.getObject("draft_id",UUID.class),item,rs.getString("state"),rs.getString("note"),
-                rs.getString("target_id"),rs.getInt("attempts"));
+                rs.getString("target_id"),rs.getInt("attempts"),rs.getString("joined_by")!=null);
         },id);
         return new Task(id,revision,book,drafts,running==null?null:new SingleEntry.Confirm(running.token(),running.requestId()));
     }

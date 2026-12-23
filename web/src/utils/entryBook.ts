@@ -1,5 +1,5 @@
 import type { EntryBook, EntryTask } from '@/types/entryTask'
-import type { Candidate, Hint, Page, Workspace } from '@/types/pdfEntry'
+import type { Candidate, Draft, Hint, Page, Workspace } from '@/types/pdfEntry'
 import type { PriceColumnImportMode } from '@/types/product'
 
 export const fields = {
@@ -138,6 +138,22 @@ export function compareBook(sheet: Facts, pdf: Facts, similarity?: number) {
 export function suggestedBook(items: { value: string; score: number; manual: boolean }[]) {
   const first = items[0]
   return first && !first.manual && first.score > 0 && first.score !== items[1]?.score ? first.value : undefined
+}
+
+export function hasBookQuotes(draft: Draft) {
+  return draft.item.form.variants.some(v => v.quotes.length || v.bundles?.length || v.parts.length)
+}
+
+/** 取载入时其他工作表已占用的候选，当前工作表解除自己的关联后仍可对照。 */
+export function occupiedByOthers(drafts: Draft[], saved?: EntryBook) {
+  const own = new Set(Object.values(saved?.rows ?? {}).map(m => m.candidate))
+  return new Set(drafts.filter(d => d.joined && !own.has(d.id)).map(d => d.id))
+}
+
+/** 本地手工核对保留全部候选，只有文字对照需要先排除不可外发的草稿。 */
+export function bookTextOptions<T extends { d: Draft }>(ranked: T[], occupied: Set<string>) {
+  return ranked.filter(({ d }) => d.id && !d.target && !d.item.excluded &&
+    (d.state === 'ready' || d.state === 'failed') && !occupied.has(d.id) && !hasBookQuotes(d)).slice(0, 12)
 }
 
 /** 仅在浏览器内比较小图的水平亮度梯度，纯色图不产生匹配分。 */

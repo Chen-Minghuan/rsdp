@@ -52,10 +52,14 @@ public class AiCallLedger {
             """,BigDecimal.class);
     }
 
+    @Value("${rsdp.ai.book-text.estimate-cny:}") private BigDecimal bookPrice;
+
     private long reserve(int attempt) {
         var context=AiCallScope.current();
         var origin=context.origin;
-        var price=unit(context.embedding);
+        var price="book_text".equals(origin.source())
+            ? (bookPrice!=null && bookPrice.signum()>0 ? bookPrice.setScale(8,java.math.RoundingMode.UP) : null)
+            : unit(context.embedding);
         long id=tx.execute(status->{
             String batch=origin.batch();
             if (batch==null && origin.task()!=null && origin.product()!=null) {

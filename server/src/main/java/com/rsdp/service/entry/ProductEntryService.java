@@ -35,6 +35,7 @@ public class ProductEntryService {
     private final org.springframework.transaction.PlatformTransactionManager transactions;
     private final EntryMedia media;
     private final EntryBook books;
+    private final EntryBookText bookText;
     private final EntryRelations relations;
     private final EntryCollection collection;
     private final ProductEntryLedger ledger;
@@ -123,6 +124,22 @@ public class ProductEntryService {
     public List<Map<String,Object>> analysis(String id) {
         source(id,false);
         return media.jobs(id);
+    }
+
+    /** 对照已保存的同厂联合草稿，不修改任何匹配决定。 */
+    @Transactional
+    public com.rsdp.dto.response.BookTextAdvice compareBook(String id,com.rsdp.dto.request.BookTextRequest request) {
+        ledger.editable(id,owner(),request.revision());
+        var batch=source(id,false);
+        var form=read(id);
+        if (!id.equals(form.settings().getBatchId()) || !Objects.equals(batch.getFactoryCode(),form.settings().getDefaultFactoryCode())
+            || !Objects.equals(batch.getPreviewRevision(),form.settings().getExpectedRevision()))
+            throw new BusinessException(409,"工作表或工厂已变化，请重新核对");
+        var prices=new HashSet<>(excel.loadPriceColumns(batch).stream().map(com.rsdp.dto.response.PriceColumnInfo::getHeader).toList());
+        if (form.settings().getSelectedPriceColumns()!=null) prices.addAll(form.settings().getSelectedPriceColumns());
+        if (form.settings().getPriceColumnSelections()!=null)
+            for (var column:form.settings().getPriceColumnSelections()) if (column!=null) prices.add(column.getHeader());
+        return bookText.compare(form,request,prices);
     }
 
     public record MissingMedia(List<UUID> drafts,boolean recognize,boolean vectorize) {}

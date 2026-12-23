@@ -73,6 +73,7 @@ export interface Candidate {
 }
 export interface Draft {
   id: string
+  joined?: boolean
   item: Candidate
   state: string
   target: string | null

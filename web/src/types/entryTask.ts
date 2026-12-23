@@ -165,3 +165,11 @@ export interface EntrySupply {
   version: string
   label: string
 }
+
+export interface BookTextAdvice {
+  status: 'review' | 'none' | 'fallback'
+  model: string
+  cached: boolean
+  reason: string
+  matches: { candidate: string; confidence: number; conflicts: string[]; reason: string }[]
+}

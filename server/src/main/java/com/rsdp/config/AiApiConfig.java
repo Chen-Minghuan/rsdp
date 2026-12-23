@@ -72,6 +72,18 @@ public class AiApiConfig {
             .build();
     }
 
+    /** 独立凭据，复用计量与退避。 */
+    @Bean
+    public RestClient bookTextHttp(com.rsdp.service.ai.AiCallLedger ledger,
+            @Value("${rsdp.ai.book-text.api-key:}") String key,
+            @Value("${rsdp.ai.book-text.base-url:https://api.deepseek.com}") String url,
+            @Value("${rsdp.ai.book-text.timeout:12}") int timeout) {
+        return RestClient.builder().baseUrl(url)
+            .defaultHeader("Authorization","Bearer "+key)
+            .requestFactory(requestFactory(Math.clamp(timeout,1,30)))
+            .requestInterceptor(new RetryInterceptor(1,ledger)).build();
+    }
+
     /** 图片与文字向量的计量客户端。 */
     @Bean
     public RestClient embeddingRestClient(com.rsdp.service.ai.AiCallLedger ledger) {

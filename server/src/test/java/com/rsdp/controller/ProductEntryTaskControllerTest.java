@@ -10,6 +10,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class ProductEntryTaskControllerTest {
+    @Test void textTrialRequiresSavedVersionsAndBoundedCandidates() throws Exception {
+        var service=mock(ProductEntryService.class);
+        var mvc=MockMvcBuilders.standaloneSetup(new ProductEntryTaskController(service)).build();
+        mvc.perform(post("/api/v1/products/entry-tasks/E/book-text").contentType(MediaType.APPLICATION_JSON)
+            .content("{}")).andExpect(status().isBadRequest());
+        verifyNoInteractions(service);
+    }
+
     @Test
     void deleteRequiresDisplayedRevision() throws Exception {
         var service=mock(ProductEntryService.class);
