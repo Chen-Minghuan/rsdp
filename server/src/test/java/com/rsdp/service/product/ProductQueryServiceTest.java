@@ -91,7 +91,7 @@ class ProductQueryServiceTest {
             dataScopeHelper, catalogVisibilityService);
         var productSnapshots = new ProductSnapshots(objectMapper);
         var productEditor = new ProductEditor(rspuMapper, rspuStyleMapper, auditLogService, associationHelper,
-            dictService, sixDimSelectionService, null, dataScopeHelper, productSnapshots);
+            dictService, sixDimSelectionService, null, dataScopeHelper, productSnapshots, org.mockito.Mockito.mock(ProductAiEdits.class));
         var productFilters = new ProductFilters(dictService, objectMapper, userFactoryService, rskuSupplyMapper,
             null, catalogVisibilityService, costSummaryAccess, productSnapshots);
         var productLifecycle = new ProductLifecycle(rspuMapper, imageAssetsMapper, rspuStyleMapper,
@@ -272,6 +272,31 @@ class ProductQueryServiceTest {
         });
 
         assertThat(productQueryService.listProducts(request).getTotal()).isEqualTo(1);
+    }
+
+    @Test
+    void aiStatusCountsTheScopedQueryWithoutPaginationSqlRewriting() {
+        var user = User.withUsername("admin").password("").authorities("ROLE_ADMIN", "product:update").build();
+        SecurityContextHolder.getContext().setAuthentication(
+            new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
+        var request = new ProductListRequest();
+        request.setAiStatus("pending");
+        request.setCategoryCode("FS");
+        request.setPage(2L);
+        request.setSize(10L);
+        when(rspuMapper.selectCount(any())).thenAnswer(call -> {
+            QueryWrapper<?> query = call.getArgument(0);
+            assertThat(query.getSqlSegment()).contains("advice.task_id IS NOT NULL", "category_code =");
+            assertThat(query.getParamNameValuePairs()).containsValue("FS");
+            return 14L;
+        });
+        when(rspuMapper.selectPage(any(Page.class), any())).thenAnswer(call -> {
+            Page<RspuMaster> page = call.getArgument(0);
+            assertThat(page.searchCount()).isFalse();
+            assertThat(page.getCurrent()).isEqualTo(2);
+            return page;
+        });
+        assertThat(productQueryService.listProducts(request).getTotal()).isEqualTo(14);
     }
 
     @Test

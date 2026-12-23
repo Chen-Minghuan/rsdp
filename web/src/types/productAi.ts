@@ -12,6 +12,10 @@ export interface ProductAiRow extends Omit<EntryMediaJob, 'draft' | 'imageId' | 
   material?: string[]
   missingFields?: string[]
   adopted?: boolean
+  visionTaskId?: string
+  fieldSuggestions?: Record<string, string[]>
+  fieldSaves?: Record<string, { value: string | string[]; mode: 'manual' | 'automatic'; at: string }>
+  fieldEdits?: Record<string, { value?: string | string[]; kind: 'edited' | 'cleared'; at: string }>
   verdicts?: Record<string, AiVerdict>
   retryVision?: boolean
   retryVector?: boolean
@@ -81,7 +85,7 @@ export interface AiReport {
   categories: AiCounts[]
   products: { total: number; rows: string[]; page: number; size: number }
   usage: AiUsage[]
-  quality: { category: string; model: string; field: string; reviewed: number; correct: number; corrected: number }[]
+  quality: { category: string; model: string; field: string; suggested: number; adopted: number; automatic: number; edited: number; cleared: number; reviewed: number; correct: number; corrected: number }[]
   dailyBudget: number | null
   today: number | null
 }

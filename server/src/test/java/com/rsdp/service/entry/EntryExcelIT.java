@@ -579,7 +579,8 @@ class EntryExcelIT extends CatalogPriceChecks {
                     """,job.get("taskId"));
                 db.update("""
                     UPDATE async_task SET result_data=result_data || '{"categoryCode":"DT","suggestedType":"ROUND_DINING_TABLE",
-                        "suggestedStyle":"IL","sixDimCertainty":{"A":"clear","B":"clear","C":"clear","D":"clear","E":"clear","F":"clear"},
+                        "suggestedStyle":"IL","fieldSuggestions":{"A":["DT-圆桌"],"style":["IL"],"type":["ROUND_DINING_TABLE"]},
+                        "sixDimCertainty":{"A":"clear","B":"clear","C":"clear","D":"clear","E":"clear","F":"clear"},
                         "sixDimSuggestions":{"A":["DT-圆桌"],"B":["DT-厚台面"],"C":["DT-圆角边"],"D":["DT-粗柱腿"],
                             "E":["material:ST"],"F":["DT-固定式"]}}'::jsonb WHERE task_id=?
                     """,filled.get("suggestionTaskId"));
@@ -647,6 +648,11 @@ class EntryExcelIT extends CatalogPriceChecks {
                 assertTrue(productAi.feedback(new ProductAiService.Feedback(selection,Map.of("A",ProductAiService.Verdict.correct))));
                 assertEquals(1L,productAi.report(filter).quality().getFirst().get("correct"));
                 assertEquals(1L,productAi.report(filter).quality().getFirst().get("reviewed"));
+                assertTrue(productAi.feedback(new ProductAiService.Feedback(selection,Map.of("type",ProductAiService.Verdict.incorrect))));
+                var disputed=(List<?>)productAi.preview(List.of(target)).getFirst().get("missingFields");
+                assertFalse(disputed.contains("type"));
+                assertFalse(disputed.contains("A"));
+                assertTrue(productAi.feedback(new ProductAiService.Feedback(selection,Map.of("type",ProductAiService.Verdict.correct))));
                 String reused="reuse-"+UUID.randomUUID();
                 db.update("INSERT INTO product_entry_task(task_id,owner_id,source_kind,settings_cipher) VALUES (?,'entry','excel','sample')",reused);
                 db.update("""
@@ -739,6 +745,26 @@ class EntryExcelIT extends CatalogPriceChecks {
                     assertEquals(0,db.queryForObject("SELECT count(*) FROM rspu_style WHERE rspu_id=?",Integer.class,target));
                 }
                 assertEquals(1L,productAi.report(filter).summary().get("adopted"));
+                var stats=productAi.report(filter).quality().stream().filter(stat->"A".equals(stat.get("field"))).findFirst().orElseThrow();
+                assertEquals(1L,stats.get("suggested"));
+                assertEquals(1L,stats.get("adopted"));
+                assertEquals(smart?1L:0L,stats.get("automatic"));
+                assertEquals(0L,stats.get("edited"));
+                if (smart) {
+                    var edit=new com.rsdp.dto.request.ProductUpdateRequest();
+                    edit.setColorPrimaryName("灰");
+                    products.updateProduct(target,edit);
+                    assertEquals("灰",db.queryForObject("SELECT result_data#>>'{fieldEdits,color,value}' FROM async_task WHERE task_id=?",String.class,selection.taskId()));
+                    edit.setColorPrimaryName("");
+                    products.updateProduct(target,edit);
+                    var color=productAi.preview(List.of(target)).getFirst();
+                    assertTrue(((Map<?,?>)color.get("fieldSuggestions")).containsKey("color"));
+                    assertTrue(productAi.feedback(new ProductAiService.Feedback(selection,Map.of("color",ProductAiService.Verdict.correct))));
+                    var colorStats=productAi.report(filter).quality().stream().filter(stat->"color".equals(stat.get("field"))).findFirst().orElseThrow();
+                    assertEquals(1L,colorStats.get("cleared"));
+                    assertEquals(0L,colorStats.get("corrected"));
+                    assertEquals(1L,colorStats.get("correct"));
+                }
                 // 部分已有标签不重写，用户主动清空的颜色和越界字段不可回填。
                 if (!existingStyle && !smart) {
                     String code=db.queryForObject("SELECT rspu_code FROM rspu_master WHERE rspu_id=?",String.class,target);
@@ -766,6 +792,7 @@ class EntryExcelIT extends CatalogPriceChecks {
                 assertEquals("DT-圆桌",db.queryForObject("SELECT six_dim_tags#>>'{A,0}' FROM rspu_master WHERE rspu_id=?",String.class,target));
                 assertEquals(0,service.adoptAnalysis(id,choice).processed());
                 assertEquals(1,service.get(id).drafts().getFirst().attempts());
+                if (smart) verifyTypeCorrection(filter,selection);
                 if (existingStyle) {
                     // 模拟只有老版任务的 Excel 商品。任务不带草稿 ID 或布尔步骤标志。
                     db.update("DELETE FROM product_image_embedding WHERE image_id=?",image);
@@ -800,6 +827,39 @@ class EntryExcelIT extends CatalogPriceChecks {
             assertThrows(com.rsdp.exception.BusinessException.class,()->service.supplement(id,approval));
             assertEquals(1,service.get(id).drafts().getFirst().attempts());
         } finally { SecurityContextHolder.clearContext(); }
+    }
+
+    private void verifyTypeCorrection(AiReportQuery filter,ProductAiService.Selection selection) {
+        assertTrue(productAi.feedback(new ProductAiService.Feedback(selection,Map.of("type",ProductAiService.Verdict.corrected))));
+        var edit=new com.rsdp.dto.request.ProductUpdateRequest();
+        edit.setProductTypeCode("DINING_TABLE");
+        products.updateProduct(selection.rspuId(),edit);
+        var report=productAi.report(filter);
+        assertEquals(0L,report.summary().get("suggested"),"已失效的建议不能继续采纳");
+        var type=report.quality().stream().filter(stat->"type".equals(stat.get("field"))).findFirst().orElseThrow();
+        assertEquals(1L,type.get("corrected"));
+        assertEquals(1L,type.get("edited"));
+        assertEquals(1L,type.get("adopted"));
+        assertEquals(1L,report.quality().stream().filter(stat->"color".equals(stat.get("field"))).findFirst().orElseThrow().get("correct"));
+
+        // 另一模型重新识别、补跑副本和模拟数据不覆盖或重复计入原模型。
+        db.update("""
+            INSERT INTO async_task(task_id,task_type,status,input_data,result_data,created_at,completed_at)
+            SELECT gen_random_uuid()::text,task_type,'done',input_data,
+              CASE kind WHEN 'copy' THEN result_data || jsonb_build_object('visionTaskId',task_id)
+                WHEN 'mock' THEN result_data || '{"mock":true}'::jsonb
+                ELSE (result_data-'fieldSaves'-'fieldEdits') || '{"model":"other-model","suggestedType":"DINING_TABLE"}'::jsonb END,
+              clock_timestamp(),clock_timestamp()
+            FROM async_task CROSS JOIN unnest(ARRAY['copy','mock','new']) AS s(kind) WHERE task_id=?
+            """,selection.taskId());
+        var stats=productAi.report(filter).quality().stream().filter(stat->"type".equals(stat.get("field"))).toList();
+        assertEquals(2,stats.size());
+        assertTrue(stats.stream().allMatch(s->Long.valueOf(1).equals(s.get("suggested"))));
+        var original=productAi.report(new AiReportQuery(null,filter.batch(),null,null,"approved-model",
+            filter.from(),filter.to(),null,1,10));
+        assertEquals(List.of(type),original.quality().stream().filter(stat->"type".equals(stat.get("field"))).toList());
+        db.update("UPDATE image_assets SET content_revision=content_revision+1 WHERE image_id=?",selection.imageId());
+        assertTrue(productAi.report(filter).quality().isEmpty(),"其他主图版本的结果不得混入");
     }
 
     @Test

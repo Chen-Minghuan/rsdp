@@ -21,7 +21,7 @@ public class ProductAiReview {
     private final DictResolverService dicts;
     @org.springframework.beans.factory.annotation.Value("${rsdp.ai.mock.enabled:false}")
     private boolean mock;
-    private static final List<String> AXES=List.of("A","B","C","D","E","F");
+    static final List<String> AXES=List.of("A","B","C","D","E","F");
 
     // 仅取这个封面版本上实际请求过相应步骤的最后一次任务，避免一次补跑掩盖另一步的失败。
     private static String latestStep(String flag,String alias) {
@@ -50,11 +50,33 @@ public class ProductAiReview {
         AND lower(coalesce(ar.model_name,'')) <> 'mock'
         """;
 
-    static final String COVER = """
+    static final String PRIMARY_IMAGE = """
         LEFT JOIN LATERAL (
           SELECT * FROM image_assets img WHERE img.rspu_id=p.rspu_id AND img.is_primary AND img.deleted_at IS NULL
           ORDER BY img.image_id LIMIT 1
         ) i ON true
+        """;
+
+    // 统计和采纳共用来源校验。二级类型的适用性仅限制当前建议，不抹去纠正前的评测。
+    static final String VISION_ON_COVER = """
+          a.task_type IN ('entry_media','product_entry') AND a.status IN ('done','partial_success')
+            AND a.input_data->>'rspuId'=p.rspu_id AND a.input_data->>'imageId'=i.image_id
+            AND ((a.task_type='entry_media' AND a.input_data->>'revision'=i.content_revision::text
+                    AND a.input_data->>'recognize' IS DISTINCT FROM 'false'
+                    AND a.result_data->>'visionReady'='true')
+              OR (a.task_type='product_entry' AND i.ai_processed IS TRUE
+                    AND jsonb_typeof(a.result_data->'sixDimSuggestions')='object'
+                    AND EXISTS (SELECT FROM ai_recognition r WHERE r.task_id=a.task_id AND r.status='success'
+                                AND r.image_id=i.image_id AND r.rspu_id=p.rspu_id)))
+            AND coalesce(a.result_data->>'mock','false') <> 'true'
+            AND lower(coalesce(a.result_data->>'model','')) <> 'mock'
+            AND coalesce(a.result_data#>>'{ocr,otherInfo,notes}','') <> 'AI Mock 数据'
+            AND NOT EXISTS (SELECT FROM ai_recognition ar WHERE ar.task_id=a.task_id AND NOT (%s))
+            AND a.result_data->>'categoryCode'=p.category_code
+            AND a.result_data->>'imageRevision'=i.content_revision::text
+        """.formatted(REAL_RECOGNITION);
+
+    static final String COVER = PRIMARY_IMAGE + """
         LEFT JOIN LATERAL (
           SELECT * FROM async_task a WHERE a.task_type IN ('entry_media','product_entry')
             AND a.input_data->>'rspuId'=p.rspu_id
@@ -62,28 +84,14 @@ public class ProductAiReview {
         ) t ON true
         LEFT JOIN LATERAL (
           SELECT a.task_id,a.input_data,a.result_data,a.completed_at,a.task_type
-          FROM async_task a WHERE a.task_type IN ('entry_media','product_entry') AND a.status IN ('done','partial_success')
-            AND a.input_data->>'rspuId'=p.rspu_id AND a.input_data->>'imageId'=i.image_id
-            AND ((a.task_type='entry_media' AND a.input_data->>'revision'=i.content_revision::text
-                    AND a.input_data->>'recognize' IS DISTINCT FROM 'false'
-                    AND a.result_data->>'visionReady'='true')
-              OR (a.task_type='product_entry' AND i.ai_processed IS TRUE
-                    AND jsonb_typeof(a.result_data->'sixDimSuggestions')='object'
-                    AND a.result_data->>'productTypeCode' IS NOT DISTINCT FROM p.product_type_code
-                    AND EXISTS (SELECT FROM ai_recognition r WHERE r.task_id=a.task_id AND r.status='success'
-                                AND r.image_id=i.image_id AND r.rspu_id=p.rspu_id)))
-            AND coalesce(a.result_data->>'mock','false') <> 'true'
-            AND lower(coalesce(a.result_data->>'model','')) <> 'mock'
-            AND coalesce(a.result_data#>>'{ocr,otherInfo,notes}','') <> 'AI Mock 数据'
-            AND NOT EXISTS (SELECT FROM ai_recognition ar WHERE ar.task_id=a.task_id AND NOT (%s))
+          FROM async_task a WHERE %s
+            AND (a.task_type<>'product_entry' OR a.result_data->>'productTypeCode' IS NOT DISTINCT FROM p.product_type_code)
             AND (a.result_data->>'knownType' IS NULL OR a.result_data->>'knownType'=p.product_type_code)
             AND (nullif(p.product_type_code,'') IS NULL OR coalesce(a.result_data->>'knownType',
                 a.result_data->>'suggestedType',a.result_data->>'productTypeCode')=p.product_type_code)
-            AND a.result_data->>'categoryCode'=p.category_code
-            AND a.result_data->>'imageRevision'=i.content_revision::text
           ORDER BY a.created_at DESC,a.task_id DESC LIMIT 1
         ) advice ON true
-        """.formatted(REAL_RECOGNITION)
+        """.formatted(VISION_ON_COVER)
         + latestStep("recognize","vision_step") + latestStep("vectorize","vector_step");
     static boolean usableColor(String color) {
         return color!=null && !color.isBlank() && color.length()<=64
@@ -252,8 +260,6 @@ public class ProductAiReview {
             try {
                 var verdicts=verdictData==null?json.createObjectNode():json.readTree(verdictData);
                 row.put("verdicts",verdicts);
-                var rejected=AXES.stream().filter(key->verdicts.has(key)
-                    && !"correct".equals(verdicts.path(key).asText())).toList();
                 var result=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(data);
                 if (oldAdvice) {
                     result.put("suggestedStyle",dicts.resolveCodeByName("style",result.path("style").asText("")));
@@ -264,6 +270,16 @@ public class ProductAiReview {
                         result.set(key,json.valueToTree(dicts.resolveCodesByNames(key,names)));
                     }
                 }
+                var suggestions=ProductAiFields.suggestions(result);
+                row.put("fieldSuggestions",suggestions);
+                for (String info:List.of("fieldSaves","fieldEdits"))
+                    if (result.path(info).isObject()) {
+                        var history=(com.fasterxml.jackson.databind.node.ObjectNode)result.path(info);
+                        history.forEach(record->{ if (record.isObject()) ((com.fasterxml.jackson.databind.node.ObjectNode)record).remove("actor"); });
+                        row.put(info,history);
+                    }
+                var rejected=suggestions.keySet().stream().filter(key->verdicts.has(key)
+                    && !"correct".equals(verdicts.path(key).asText())).toList();
                 row.put("adopted",result.hasNonNull("adoptedFields") || result.path("automatic").asBoolean());
                 var tags=com.rsdp.util.SixDimTags.read(result.path("sixDimSuggestions").toString());
                 row.put("tags",tags);
@@ -307,7 +323,7 @@ public class ProductAiReview {
                     if (emptyType && !protectedFields.contains("/productTypeCode") && !row.get("typeCode").toString().isBlank())
                         missing.add("type");
                     if (fillStyle && !row.get("styleCode").toString().isBlank()) missing.add("style");
-                    if (!protectedReview) {
+                    if (!protectedReview && !(emptyType && rejected.contains("type"))) {
                         for (String axis:AXES) {
                             if (!rejected.contains(axis) && originals.getOrDefault(axis,List.of()).isEmpty() && !tags.getOrDefault(axis,List.of()).isEmpty())
                                 missing.add(axis);
@@ -315,6 +331,8 @@ public class ProductAiReview {
                     }
                     for (String key:List.of("color","material","fabric","scene")) if (row.containsKey(key)) missing.add(key);
                 }
+                missing.retainAll(suggestions.keySet());
+                missing.removeAll(rejected);
                 row.put("missingFields",missing);
                 boolean complete=dimensions.stream().allMatch(key->!tags.getOrDefault(key,List.of()).isEmpty()
                     && ("clear".equals(levels.path(key).asText()) || inferred.contains(key)));
@@ -376,7 +394,7 @@ public class ProductAiReview {
         return values;
     }
 
-    void adopted(String taskId,ProductUpdateRequest change,List<String> selected) {
+    void adopted(String taskId,ProductUpdateRequest change,List<String> selected,boolean automatic) {
         var fields=new LinkedHashSet<String>();
         if (selected!=null) fields.addAll(selected);
         else {
@@ -388,11 +406,27 @@ public class ProductAiReview {
             if (change.getFabricTags()!=null) fields.add("fabric");
             if (change.getSceneTags()!=null) fields.add("scene");
         }
-        db.update("""
-            UPDATE async_task SET result_data=jsonb_set(result_data,'{adoptedFields}',
-                coalesce(result_data->'adoptedFields','[]'::jsonb) || ?::jsonb)
-            WHERE task_id=?
-            """,json.valueToTree(fields).toString(),taskId);
+        // 在主档事务内读回实际保存值。局部补齐只记录选择的轴，不把合并前的已有值算进采纳。
+        int written=db.update("""
+            WITH actual AS (
+              SELECT a.task_id,jsonb_object_agg(f.key,jsonb_build_object(
+                'mode',?::text,'actor',?::text,'at',clock_timestamp(),
+                'value',CASE f.key WHEN 'type' THEN to_jsonb(p.product_type_code)
+                  WHEN 'style' THEN to_jsonb(p.positioning_label) WHEN 'color' THEN to_jsonb(p.color_primary_name)
+                  WHEN 'material' THEN p.material_tags WHEN 'fabric' THEN p.fabric_tags WHEN 'scene' THEN p.scene_tags
+                  ELSE p.six_dim_tags->f.key END)) AS saved
+              FROM async_task a JOIN rspu_master p ON p.rspu_id=a.input_data->>'rspuId'
+              CROSS JOIN jsonb_array_elements_text(?::jsonb) f(key)
+              WHERE a.task_id=? GROUP BY a.task_id
+            )
+            UPDATE async_task a SET result_data=a.result_data || jsonb_build_object(
+              'fieldSaves',coalesce(a.result_data->'fieldSaves','{}'::jsonb) || actual.saved,
+              'adoptedFields',(SELECT jsonb_agg(DISTINCT k) FROM jsonb_array_elements_text(
+                coalesce(a.result_data->'adoptedFields','[]'::jsonb) || ?::jsonb) t(k)))
+            FROM actual WHERE a.task_id=actual.task_id
+            """,automatic?"automatic":"manual",com.rsdp.security.SecurityOperatorContext.currentUsername(),
+            json.valueToTree(fields).toString(),taskId,json.valueToTree(fields).toString());
+        if (written!=1) throw new BusinessException("建议来源已变化，请刷新");
     }
 
     ProductUpdateRequest change(Map<String,Object> row,String taskId,boolean extras) {

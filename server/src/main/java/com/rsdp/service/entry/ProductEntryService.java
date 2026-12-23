@@ -167,7 +167,7 @@ public class ProductEntryService {
         return processMedia(id,new ArrayList<>(ids.keySet()),(draft,target)->{
             db.queryForList("SELECT image_id FROM image_assets WHERE rspu_id=? AND is_primary AND deleted_at IS NULL FOR UPDATE",target);
             var change=media.suggestion(id,draft,ids.get(draft),target);
-            String warning=productQuery.updateProduct(target,change);
+            String warning=productQuery.applyRecognition(target,change,false);
             if (warning!=null && !warning.isBlank()) throw new BusinessException("六维建议需逐项核对");
             media.adopted(ids.get(draft),change);
             return true;

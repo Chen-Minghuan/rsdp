@@ -57,3 +57,16 @@ export function aiEstimate(action: AiAction, rows: ProductAiRow[]) {
 export function aiRatio(part: number, total: number) {
   return total ? (part * 100 / total).toFixed(1) + '%' : '—'
 }
+
+export function reviewFields(row: ProductAiRow) {
+  const text = (v?: string | string[]) => Array.isArray(v) ? v.join('、') : v || '—'
+  return Object.entries(row.fieldSuggestions || {}).map(([key, values]) => {
+    const saved = row.fieldSaves?.[key]
+    const edit = row.fieldEdits?.[key]
+    return {
+      key, name: aiFields[key] || key, suggestion: text(values),
+      saved: saved && (saved.mode === 'automatic' ? '智能保存 ' : '人工确认保存 ') + text(saved.value),
+      edited: edit && (edit.kind === 'cleared' ? '后续人工清空' : '人工改为 ' + text(edit.value)),
+    }
+  })
+}

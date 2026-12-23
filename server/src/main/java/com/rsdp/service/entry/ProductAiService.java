@@ -43,6 +43,8 @@ public class ProductAiService {
 
     @Value("${rsdp.ai.auto-adopt-scopes:}")
     private String scopes;
+    @Value("${rsdp.ai.auto-review-fields:}")
+    private String manualFields="";
     @Value("${rsdp.ai.mock.enabled:false}")
     private boolean mock;
 
@@ -66,21 +68,21 @@ public class ProductAiService {
     }
 
     public record Feedback(@NotNull @Valid Selection item,
-        @NotEmpty @Size(max=6) Map<@Pattern(regexp="[A-F]") String,@NotNull Verdict> verdicts) {}
+        @NotEmpty @Size(max=12) Map<@Pattern(regexp="[A-F]|type|style|color|material|fabric|scene") String,@NotNull Verdict> verdicts) {}
     public enum Verdict { correct, incorrect, corrected }
 
-    /** 人工逐维判定原建议，不写商品。更改结论时该任务该维仅计最后一次。 */
+    /** 人工逐字段判定原建议，不写商品。更改结论时该任务该字段仅计最后一次。 */
     @org.springframework.transaction.annotation.Transactional
     public boolean feedback(Feedback request) {
         var item=request.item();
         var row=lock(item.rspuId());
         if (item.taskId()==null || !item.taskId().equals(row.get("suggestionTaskId"))
                 || !Objects.equals(item.revision(),row.get("revision")) || !Objects.equals(item.imageId(),row.get("imageId"))
-                || !(row.get("tags") instanceof Map<?,?> tags))
+                || !(row.get("fieldSuggestions") instanceof Map<?,?> tags))
             throw new BusinessException("建议已过期，请刷新");
         for (var entry:request.verdicts().entrySet()) {
             if (!(tags.get(entry.getKey()) instanceof List<?> values) || values.isEmpty())
-                throw new BusinessException("该维没有可评测的建议");
+                throw new BusinessException("该字段没有可评测的建议");
             db.update("""
                 INSERT INTO ai_field_review(task_id,rspu_id,category_code,model,field_name,verdict,reviewer)
                 VALUES(?,?,?,?,?,?,?) ON CONFLICT(task_id,field_name) DO UPDATE
@@ -183,9 +185,9 @@ public class ProductAiService {
         if (automatic) {
             String scope=row.get("model")+"/"+row.get("category")+"/";
             var permitted=Arrays.stream(scopes.split(",")).map(String::strip).toList();
-            if (!permitted.contains(scope+"color")) request.setColorPrimaryName(null);
-            if (!permitted.contains(scope+"fabric")) request.setFabricTags(null);
-            if (!permitted.contains(scope+"scene")) request.setSceneTags(null);
+            if (!permitted.contains(scope+"color") || ProductAiFields.manual(manualFields,row,"color")) request.setColorPrimaryName(null);
+            if (!permitted.contains(scope+"fabric") || ProductAiFields.manual(manualFields,row,"fabric")) request.setFabricTags(null);
+            if (!permitted.contains(scope+"scene") || ProductAiFields.manual(manualFields,row,"scene")) request.setSceneTags(null);
         }
         apply(row,taskId,request,automatic,null);
     }
@@ -194,10 +196,13 @@ public class ProductAiService {
                        boolean automatic,List<String> fields) {
         var warning=query.applyRecognition((String)row.get("rspuId"),request,automatic);
         if (warning!=null && !warning.isBlank()) throw new BusinessException("六维建议需逐项核对");
-        reviews.adopted(taskId,request,fields);
+        reviews.adopted(taskId,request,fields,automatic);
     }
 
     boolean allowed(Map<String,Object> row) {
+        if (ProductAiReview.AXES.stream().anyMatch(k->ProductAiFields.manual(manualFields,row,k))
+            || Boolean.TRUE.equals(row.get("fillType")) && ProductAiFields.manual(manualFields,row,"type")
+            || Boolean.TRUE.equals(row.get("fillStyle")) && ProductAiFields.manual(manualFields,row,"style")) return false;
         return !mock && row.get("model") instanceof String model && !model.isBlank() && !"disabled".equalsIgnoreCase(model)
             && Boolean.TRUE.equals(row.get("canAdopt")) && Boolean.TRUE.equals(row.get("reliable"))
             && "done".equals(row.get("status")) && "smart".equals(row.get("mode"))

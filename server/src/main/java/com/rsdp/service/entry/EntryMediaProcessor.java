@@ -127,6 +127,7 @@ public class EntryMediaProcessor {
                 result.toString(),id);
             try {
                 suggest(id,product,image.getImageId(),revision,bytes,result);
+                result.set("fieldSuggestions",json.valueToTree(ProductAiFields.suggestions(result)));
                 result.put("visionReady",true);
             } catch (Exception ex) {
                 log.warn("录入视觉建议失败 task={}",id,ex);

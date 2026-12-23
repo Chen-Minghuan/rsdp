@@ -151,7 +151,7 @@ class EntryMedia {
     }
 
     void adopted(String task,com.rsdp.dto.request.ProductUpdateRequest change) {
-        reviews.adopted(task,change,null);
+        reviews.adopted(task,change,null,false);
     }
 
     void retry(UUID draft,String target,String previous) {

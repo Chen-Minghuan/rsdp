@@ -43,3 +43,14 @@ it('二级分类、视觉和仅重试向量独立预估，未知用量不能当�
   expect(aiRatio(0, 0)).toBe('—')
   expect(aiRatio(1, 3)).toBe('33.3%')
 })
+
+it('后续清空和人工改值独立展示，不推断识别判错', async () => {
+  const { reviewFields } = await import('./productAi')
+  const fields = reviewFields({
+    fieldSuggestions: { color: ['米白'], material: ['ST'] },
+    fieldSaves: { color: { value: '米白', mode: 'manual', at: '1' } },
+    fieldEdits: { color: { kind: 'cleared', at: '2' }, material: { kind: 'edited', value: ['MT'], at: '3' } },
+  } as unknown as import('@/types/productAi').ProductAiRow)
+  expect(fields[0]).toMatchObject({ name: '主色', saved: '人工确认保存 米白', edited: '后续人工清空' })
+  expect(fields[1].edited).toBe('人工改为 MT')
+})

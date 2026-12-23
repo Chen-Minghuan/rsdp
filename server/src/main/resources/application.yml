@@ -90,6 +90,7 @@ rsdp:
     daily-budget-cny: ${RSDP_AI_DAILY_BUDGET_CNY:}
     batch-budget-cny: ${RSDP_AI_BATCH_BUDGET_CNY:}
     # 仅填写通过独立样本验收的 模型名/一级品类，多个用英文逗号分隔。空值全部转人工。
+    auto-review-fields: ${RSDP_AI_AUTO_REVIEW_FIELDS:}
     auto-adopt-scopes: ${RSDP_AI_AUTO_ADOPT_SCOPES:}
     api-key: ${DASHSCOPE_API_KEY:your-api-key-here}
     timeout-seconds: 60

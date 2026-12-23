@@ -46,6 +46,7 @@ final class ProductEditor {
     private final KnowledgeProductTypeService knowledgeProductTypeService;
     private final DataScopeHelper dataScopeHelper;
     private final ProductSnapshots productSnapshots;
+    private final ProductAiEdits aiEdits;
 
     /**
      * 合法六维维度键（与 {@link SixDimSchemaService} 的 DIM_ORDER 一致；
@@ -68,18 +69,18 @@ final class ProductEditor {
     }
 
     String updateProduct(String rspuId, ProductUpdateRequest request) {
-        return updateProduct(rspuId, request, false, false, false);
+        return updateProduct(rspuId, request, false, false, false, false);
     }
 
     String applyRecognition(String id, ProductUpdateRequest request, boolean automatic) {
-        return updateProduct(id, request, true, false, automatic);
+        return updateProduct(id, request, true, false, automatic, true);
     }
 
     String updateSingleProduct(String rspuId, ProductUpdateRequest request, boolean clearWarranty) {
-        return updateProduct(rspuId, request, true, clearWarranty, false);
+        return updateProduct(rspuId, request, true, clearWarranty, false, false);
     }
 
-    String updateProduct(String rspuId, ProductUpdateRequest request, boolean single, boolean clearWarranty, boolean automatic) {
+    String updateProduct(String rspuId, ProductUpdateRequest request, boolean single, boolean clearWarranty, boolean automatic, boolean recognition) {
         RspuMaster rspu = rspuMapper.selectForUpdate(rspuId);
         if (rspu == null) {
             throw new ResourceNotFoundException("产品不存在: " + rspuId);
@@ -255,6 +256,7 @@ final class ProductEditor {
         }
 
         auditLogService.logUpdate("rspu_master", rspuId, oldSnapshot, rspu, SecurityOperatorContext.currentUsername());
+        if (!recognition) aiEdits.record(oldSnapshot,rspu);
         return checkTags ? sixDimSelectionService.reviewWarning(rspu) : null;
     }
 
@@ -341,6 +343,7 @@ final class ProductEditor {
         rspu.setUpdatedAt(LocalDateTime.now());
         rspuMapper.updateById(rspu);
         auditLogService.logUpdate("rspu_master", rspuId, oldSnapshot, rspu, SecurityOperatorContext.currentUsername());
+        aiEdits.record(oldSnapshot,rspu);
         return sixDimSelectionService.reviewWarning(rspu);
     }
 

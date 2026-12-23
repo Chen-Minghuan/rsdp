@@ -214,20 +214,22 @@ onMounted(() => {
               </n-table>
             </div>
             <n-empty v-else description="没有调用记录" />
-            <h3>六维人工抽检</h3>
-            <p>正确率与修正率的分母均为已评价的建议维度。每个任务每维取最新评价。</p>
+            <h3>字段质量与采纳</h3>
+            <p>按当前主图版本和一级品类下的原识别任务统计，日期取建议生成时间。更正二级类型后保留原评价，重新识别单独计数。每个原任务每字段只计一次。采纳率按有字段快照的建议计算，正确率和人工修正率按最新明确评价计算。后续修改与清空仅显示最后一次操作。</p>
             <div v-if="report.quality.length" class="table">
               <n-table size="small">
-                <thead><tr><th>模型</th><th>品类</th><th>维度</th><th>已核</th><th>正确率</th><th>人工修正率</th></tr></thead>
+                <thead><tr><th>模型</th><th>品类</th><th>字段</th><th>建议</th><th>采纳率</th><th>智能保存</th><th>后续修改</th><th>清空</th><th>已核</th><th>正确率</th><th>人工修正率</th></tr></thead>
                 <tbody>
                   <tr v-for="(row, index) in report.quality" :key="index">
-                    <td>{{ row.model }}</td><td>{{ row.category }}</td><td>{{ row.field }}</td><td>{{ row.reviewed }}</td>
+                    <td>{{ row.model }}</td><td>{{ row.category }}</td><td>{{ aiFields[row.field] || row.field }}</td>
+                    <td>{{ row.suggested }}</td><td>{{ aiRatio(row.adopted, row.suggested) }}</td>
+                    <td>{{ row.automatic }}</td><td>{{ row.edited }}</td><td>{{ row.cleared }}</td><td>{{ row.reviewed }}</td>
                     <td>{{ aiRatio(row.correct, row.reviewed) }}</td><td>{{ aiRatio(row.corrected, row.reviewed) }}</td>
                   </tr>
                 </tbody>
               </n-table>
             </div>
-            <n-empty v-else description="尚无人工评价" />
+            <n-empty v-else description="尚无字段建议或评价" />
           </n-tab-pane>
         </n-tabs>
       </template>

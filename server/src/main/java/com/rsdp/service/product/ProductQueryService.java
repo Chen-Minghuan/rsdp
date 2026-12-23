@@ -108,8 +108,8 @@ public class ProductQueryService {
         CatalogSearchService.Match match = searchMatch(request);
         CatalogSearchQuery wrapper = scopedListWrapper(request, match);
         Page<RspuMaster> pageParam = new Page<>(request.getPage(), request.getSize());
-        if (match != null) {
-            // 分页插件会保留含绑定参数的 ORDER BY；统计必须在添加相关性排序前执行。
+        if (match != null || StringUtils.hasText(request.getAiStatus())) {
+            // 识别状态含 PostgreSQL 专用子查询，分页插件无法安全改写。与相关性搜索共用排序前的可见范围计数。
             pageParam.setTotal(rspuMapper.selectCount(wrapper));
             pageParam.setSearchCount(false);
         }

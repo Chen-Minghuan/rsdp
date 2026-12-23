@@ -6,7 +6,7 @@ import {
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { previewAi, applyAi, feedbackAi } from '@/api/productAi'
 import type { ProductAiRow, AiAction, AiOutcome, AiVerdict } from '@/types/productAi'
-import { aiEstimate, aiFields, aiLabel, eligibleFor } from '@/utils/productAi'
+import { aiEstimate, aiFields, aiLabel, eligibleFor, reviewFields } from '@/utils/productAi'
 
 const props = defineProps<{ ids: string[]; compact?: boolean; center?: boolean; updated?: string }>()
 const emit = defineEmits<{ saved: []; submitted: [ids: string[]] }>()
@@ -188,7 +188,7 @@ async function submit() {
             </n-space>
             <n-space v-if="center || compact">
               <n-text v-if="row.missingFields?.length" type="info">可补 {{ row.missingFields.map(k => aiFields[k] || k).join('、') }}</n-text>
-              <n-button v-if="!row.running && axes.some(key => row.tags?.[key]?.length)" text @click="assessment = row; verdicts = {}">逐维抽检</n-button>
+              <n-button v-if="!row.running && !!Object.keys(row.fieldSuggestions || {}).length" text @click="assessment = row; verdicts = {}">字段抽检</n-button>
             </n-space>
             <n-text v-if="row.autoNote && !row.saved" type="warning">{{ row.autoNote }}</n-text>
           </template>
@@ -240,16 +240,25 @@ async function submit() {
       </template>
     </n-modal>
     <n-modal
-      :show="!!assessment" preset="dialog" title="逐维抽检" positive-text="记录评价" negative-text="取消"
+      :show="!!assessment" preset="dialog" title="字段抽检" style="width: min(660px, 94vw); max-height: 88vh; overflow: auto" positive-text="记录评价" negative-text="取消"
       :positive-button-props="{ disabled: busy || !Object.keys(verdicts).length }"
       @positive-click="assess" @negative-click="assessment = undefined" @close="assessment = undefined"
     >
       <template v-if="assessment">
-        <p>{{ assessment.name }} · 只评价已核对的维度，再次提交会更新该维结论。商品资料保持不变。</p>
+        <p>{{ assessment.name }} · 只评价已核实的原始建议。后续业务调整不会自动判错。再次提交仅更新本次选择的字段。</p>
         <n-image width="150" :src="'/api/v1/images/' + assessment.imageId" />
-        <div v-for="key in axes.filter(k => assessment?.tags?.[k]?.length)" :key="key" class="row">
-          <span class="body">{{ key }} {{ assessment.tags?.[key].join('、') }}</span>
-          <n-select v-model:value="verdicts[key]" :options="verdictOptions" placeholder="未评价" style="width: 155px" />
+        <p>{{ assessment.model }} · 主图版本 {{ assessment.revision }} · {{ assessment.visionTaskId }}</p>
+        <div v-for="field in reviewFields(assessment)" :key="field.key" class="row">
+          <span class="body">
+            {{ field.name }} · 建议 {{ field.suggestion }}
+            <small v-if="field.saved"><br>{{ field.saved }}</small>
+            <small v-if="field.edited"> · {{ field.edited }}</small>
+          </span>
+          <n-select
+            v-model:value="verdicts[field.key]" :options="verdictOptions"
+            :placeholder="verdictOptions.find(v => v.value === assessment?.verdicts?.[field.key])?.label || '未评价'"
+            style="width: 162px"
+          />
         </div>
       </template>
     </n-modal>

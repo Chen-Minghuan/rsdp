@@ -166,12 +166,35 @@ class ProductAiReport {
                 WHERE a.task_id=c.task_id AND a.input_data->>'rspuId'=c.rspu_id
                   AND d.target_id=c.rspu_id AND d.state='done' AND e.task_id=:batch AND e.owner_id=:owner)
             """ : "";
+        // 每个原视觉任务独立计数。二级类型纠正和后续重识别都不能遮蔽原任务，补跑副本不重复计数。
         var quality=db.queryForList(base+"""
-            SELECT c.model,c.category_code AS category,c.field_name AS field,count(*) AS reviewed,
+            , original_advice AS (
+              SELECT p.rspu_id,p.category_code,a.completed_at,a.result_data AS result,a.task_id
+              FROM visible p %s
+              JOIN async_task a ON %s
+              WHERE coalesce(a.result_data->>'visionTaskId',a.input_data->>'previousTask',a.task_id)=a.task_id
+            """.formatted(ProductAiReview.PRIMARY_IMAGE,ProductAiReview.VISION_ON_COVER)+"""
+            ), fields AS (
+              SELECT p.*,k.field_name,v.verdict,coalesce(p.result->>'model',v.model,'unknown') AS model,
+                jsonb_exists(p.result->'fieldSuggestions',k.field_name) AS generated,
+                p.result->'fieldSaves'->k.field_name AS saved,p.result->'fieldEdits'->k.field_name->>'kind' AS edit
+              FROM original_advice p CROSS JOIN LATERAL (
+                SELECT jsonb_object_keys(p.result->'fieldSuggestions') AS field_name
+                UNION SELECT field_name FROM ai_field_review r WHERE r.task_id=p.task_id AND r.rspu_id=p.rspu_id
+                  AND r.category_code=p.category_code
+              ) k LEFT JOIN ai_field_review v ON v.task_id=p.task_id AND v.rspu_id=p.rspu_id
+                AND v.category_code=p.category_code AND v.field_name=k.field_name
+            )
+            SELECT c.model,c.category_code AS category,c.field_name AS field,count(c.verdict) AS reviewed,
               count(*) FILTER (WHERE c.verdict='correct') AS correct,
-              count(*) FILTER (WHERE c.verdict='corrected') AS corrected
-            FROM ai_field_review c JOIN visible p ON p.rspu_id=c.rspu_id WHERE true
-            """+reviewBatch+filter.replace("%s","reviewed_at")+" GROUP BY 1,2,3 ORDER BY 1,2,3",params);
+              count(*) FILTER (WHERE c.verdict='corrected') AS corrected,
+              count(*) FILTER (WHERE c.generated) AS suggested,
+              count(*) FILTER (WHERE c.generated AND c.saved IS NOT NULL) AS adopted,
+              count(*) FILTER (WHERE c.saved->>'mode'='automatic') AS automatic,
+              count(*) FILTER (WHERE c.edit='edited') AS edited,
+              count(*) FILTER (WHERE c.edit='cleared') AS cleared
+            FROM fields c WHERE true
+            """+reviewBatch+filter.replace("%s","completed_at")+" GROUP BY 1,2,3 ORDER BY 1,2,3",params);
         return new AiReport(summary,counts.subList(1,counts.size()),page,usage,quality,
             staff?ledger.budget():null,staff?ledger.spent():null);
     }
