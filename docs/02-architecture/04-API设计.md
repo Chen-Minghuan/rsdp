@@ -2563,7 +2563,7 @@ Excel 草稿新增可选 `reviewMode`。旧草稿按 `manual` 处理。`suggest`
 | /report | 必填 page（从 1 起）和 size（1–500）。factory、category 为代码，batch 为录入任务 ID，keyword 搜名称、编码或主键。state 可选 all、recognized、unrecognized、noImage、running、failed、pending、missing、vector、type、style、color、material、fabric、scene。仅限制 products 分页主键。summary 和 categories 为范围内总计和分品类快照。model、from、to 仅筛选 usage 和 quality，日期格式 YYYY-MM-DD，按北京时间含首尾。dailyBudget 和 today 仅平台可见 |
 | /preview | 仍为 ids 数组，1–500 款。新增 missingFields（可补字段白名单）、material（材质代码）、unknownDimensions、verdicts、adopted、visionTaskId 和 chatEstimate、vectorEstimate（每次请求估价，空表示未知）。历史可追溯建议要同版主图、同品类和兼容二级类型。缺少可信版本的旧结果不能直接采纳 |
 | /execute | 保留 adopt、missing、retry、recognize。vector 仅补当前版本及配置缺少的向量，用最新 taskId。fill 按商品传 suggestionTaskId 作为 taskId，另传 fields 非空子集，范围为 type、style、A–F、color、material、fabric、scene。示例 `{"action":"fill","items":[{"rspuId":"RSPU-…","taskId":"TASK-…","imageId":"IMG-…","revision":1,"fields":["material"]}]}`。只传字段名，服务端锁后重取建议、保护位、分类和原值。选中六维且需补建议二级类型时须一起确认。人工采纳沿用整组六维保护。仅投递任务的 processed 表示已提交，fill 和 adopt 表示已保存 |
-| /feedback | item 使用与 fill 相同的版本标识，verdicts 为 1–6 个有建议的维度到 correct、incorrect、corrected 的映射。示例 `{"item":{"rspuId":"RSPU-…","taskId":"TASK-…","imageId":"IMG-…","revision":1},"verdicts":{"B":"incorrect"}}`。最后一次评价生效，判错或已修正项禁止再次采纳。成功返回 true，不编辑商品 |
+| /feedback | item 使用与 fill 相同的版本标识，verdicts 为 1–12 个有建议的字段（type、style、color、material、fabric、scene、A–F）到 correct、incorrect、corrected 的映射。示例 `{"item":{"rspuId":"RSPU-…","taskId":"TASK-…","imageId":"IMG-…","revision":1},"verdicts":{"B":"incorrect"}}`。最后一次评价生效，判错或已修正项禁止再次采纳。成功返回 true，不编辑商品 |
 
 复核与补跑约定如下。
 
@@ -2573,3 +2573,25 @@ Excel 草稿新增可选 `reviewMode`。旧草稿按 `manual` 处理。`suggest`
 - 画册裁图使用单品图片建议接口时，后端从校验过的临时素材读取 `pdfTask`，按 pdf_entry 计入画册批次。单品建议只返回有 clear 或 inferred 依据的六维值，未知主色不返回。模型版本相同的旧 v2 临时建议无法区分模拟来源，不参与 v3 缓存命中。用户再次主动请求可能产生费用。
 
 指标口径见[阶段 07 记录](../05-status/阶段07识别管理与验收.md)。尚无抽检时正确率未定义。按日、模型、来源、任务展示的费用分别汇总实报、未实报部分的估算和未知次数。预算拦截单列。
+
+### 2026-12-22 阶段 07 第二批 · 画册、文字对照与字段反馈
+
+**画册**　沿用 /api/v1/products/pdf-entry。定位只接受当前解析页面引用的原图或页图，不接受缩略图或旧素材。定位标识升级为 pdf-subject-v2，用户主动重新定位时旧缓存可能需要重算。返回的 subjects 保留标签、遮挡说明、理由与置信度，box 为经清洗和边缘恢复后的归一化选框。原图 matrix 前四项是 PDF 绘制矩阵的线性部分。非正交排版保留原始像素，按版面裁剪需选择页图。手调框不做二次扩张。相同页面、来源、旋转修正及整数像素框复用未过期的临时裁图，沿用首次裁剪版本。
+
+**文字对照**　POST /api/v1/products/entry-tasks/{id}/book-text。需要平台人员同时具备 product:import 与 product:create，并通过账号、本人两份草稿、Excel 预览、PDF 授权版本、同厂及占用检查。先保存联合草稿。提交 `{"revision":3,"pdfRevision":2,"row":44,"candidates":["候选草稿UUID"]}`，原表行号为正整数，候选 1–12 个且不得重复。不可传客户资料、价格、提示词或候选正文。返回统一 Result，data 包含以下内容。
+
+| 字段 | 含义 |
+| --- | --- |
+| status | review 表示待人工复核，none 表示有效响应明确无匹配，fallback 表示试点关闭、证据不足、预算或模型失败 |
+| model、reason、cached | 配置的模型 ID、说明、是否复用本进程已校验结果 |
+| matches | 每项含 candidate（输入名单内 UUID）、confidence（0–1）、reason、conflicts 字符串数组。名单外、重复或非法结果整次降级 |
+
+画册任务的 drafts[].joined 表示候选是否已由某份工作表占用，不返回占用者标识。前端结合本批已保存的关联，排除其他工作表占用的候选、含报价或组合引用的候选及不可用草稿，再从规则排序中取前 12 项。手工核对仍展示原候选。服务端再次检查权限、版本和占用，冲突时返回业务错误，不发起模型调用。
+
+Excel 仅取明确映射到允许字段的商品列，表头相符但未映射的列不会发出。工作表和画册均过滤分段联系方式、带单位的报价等敏感内容。所有状态均需人工决定是否关联。启用配置、费用与限制见[阶段 07 记录](../05-status/阶段07识别管理与验收.md)。
+
+**AI 识别管理**　原 /api/v1/products/ai-review 权限、版本校验和字段保护继续有效。
+
+- preview 新增 fieldSuggestions（字段到建议值数组）、fieldSaves（value、mode、at）、fieldEdits（value、kind、at）。mode 为 manual 或 automatic，kind 为 edited 或 cleared。仅显示有记录的字段。已有主档值不影响查看原建议。人工反馈可重评，禁止评价未知维度或没有建议的字段。
+- feedback 最新评价为 incorrect 或 corrected 的项不可补全，整组采纳转人工。缺失且判错的二级类型也阻止补六维。评价不改主档。
+- report.quality 统计有维护权限的商品在当前主图版本、一级品类下的各次原识别任务。更正二级类型后仍保留原评价，补跑副本和模拟结果不计入。当前建议及采纳资格仍校验二级类型。日期限定建议生成时间，北京时间含首尾。按模型、一级品类、字段汇总，可指定本人原批次。suggested、adopted、automatic、edited、cleared 分别为有建议快照、已保存、智能保存、后续修改、后续清空数。reviewed、correct、corrected 取最新明确评价。没有分母显示横线。
