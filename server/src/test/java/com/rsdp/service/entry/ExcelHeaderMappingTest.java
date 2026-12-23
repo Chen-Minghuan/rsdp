@@ -1,7 +1,12 @@
 package com.rsdp.service.entry;
 
+import com.rsdp.util.ExcelHeaderNormalizer;
+import com.rsdp.util.ExcelImageExtractor;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockMultipartFile;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -9,6 +14,53 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ExcelHeaderMappingTest {
+
+    @Test
+    void publishedTemplateHasOneHeaderAndAnImageForEveryExample() throws Exception {
+        Path web = Path.of("../web");
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.isDirectory(web), "仅后端的构建镜像不含管理端静态资源");
+        Path template = web.resolve("public/templates/产品导入标准模板.xlsx");
+        byte[] bytes = Files.readAllBytes(template);
+        var empty = ExcelWorkbookReader.parseExcelRaw(bytes, 0);
+        var sections = ExcelSheetLayout.entrySections(ExcelWorkbookReader.parseExcelRaw(bytes, 1));
+        assertEquals(1, sections.size(), "说明区不可被识别为另一组表头");
+        var rows = ExcelSheetLayout.valuesOf(sections.getFirst());
+        var layout = ExcelSheetLayout.detectHeaderLayout(rows);
+        assertEquals(3, layout.dataStartIndex());
+        assertEquals(3, empty.size());
+        var headers = layout.mergedHeaders(rows);
+        assertEquals(empty.getLast().values(), headers);
+
+        var clean = new LinkedHashMap<Integer, String>();
+        headers.forEach((col, label) -> clean.put(col, ExcelHeaderNormalizer.clean(label)));
+        var mapping = ExcelHeaderMapping.postProcessMapping(Map.of(), clean, headers);
+        var data = rows.subList(layout.dataStartIndex(), rows.size());
+        ExcelHeaderMapping.refineProductColumnMappings(mapping.mapping(), clean, headers, data);
+        assertEquals("categoryCode", mapping.mapping().get(headers.get(3)));
+        assertEquals("productLevel", mapping.mapping().get(headers.get(4)));
+        assertEquals("factory", mapping.priceColumns().getFirst().getRole());
+        assertEquals(headers.size(), mapping.mapping().size() + mapping.priceColumns().size() + 1);
+
+        var pictures = ExcelImageExtractor.extract(new MockMultipartFile("file", template.getFileName().toString(),
+            "application/octet-stream", bytes));
+        assertFalse(data.isEmpty());
+        assertEquals(data.size(), pictures.size());
+        for (int i = 0; i < data.size(); i++) {
+            var images = pictures.get("1," + (i + layout.dataStartIndex()));
+            assertNotNull(images);
+            assertEquals(1, images.size());
+            assertEquals(0, images.getFirst().colIndex());
+        }
+    }
+
+    @Test
+    void standardTemplateCountsAndWarrantyKeepTheirUnits() {
+        var raw = Map.of(0, "数量（件）", 1, "保修年限（年）", 2, "数量（箱）", 3, "保修年限（月）");
+        var clean = Map.of(0, "数量", 1, "保修年限", 2, "数量", 3, "保修年限");
+        var result = ExcelHeaderMapping.postProcessMapping(Map.of(), clean, raw);
+        assertEquals(Map.of("数量（件）", "quantity", "保修年限（年）", "warrantyYears"), result.mapping());
+        assertTrue(result.priceColumns().isEmpty());
+    }
 
     @Test
     void fuzzyMatchStandardField_shouldMapPriceHeadersToPriceColumnNotReferencePriceBand() {

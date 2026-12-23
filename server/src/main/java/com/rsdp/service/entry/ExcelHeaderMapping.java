@@ -35,6 +35,14 @@ final class ExcelHeaderMapping {
             }
             String standardField = aiMapping.get(cleanHeader);
             String fallbackField = fuzzyMatchStandardField(cleanHeader);
+            // 模板的单位影响含义，按原始表头精确匹配，避免把箱数或月数当成件数、年数。
+            if (fallbackField == null) {
+                fallbackField = switch (mergedHeader) {
+                    case "数量（件）" -> "quantity";
+                    case "保修年限（年）" -> "warrantyYears";
+                    default -> null;
+                };
+            }
             if (!StringUtils.hasText(standardField)) {
                 standardField = fallbackField;
             }
