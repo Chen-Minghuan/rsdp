@@ -52,7 +52,7 @@ async function compare() {
     <n-button v-if="stale" size="small" :loading="entry.busy" @click="entry.save()">保存联合草稿后再对照</n-button>
     <n-popconfirm v-else @positive-click="compare">
       <template #trigger><n-button size="small" :loading="busy">DeepSeek 文字对照</n-button></template>
-      启用后将发送本行和候选的商品文字，可能产生费用。请确认资料允许外发。
+      将发送本行和候选的商品文字，可能产生费用。若系统配置了 66opc，文字将经该平台转发。请确认资料允许外发。
     </n-popconfirm>
     <p v-if="error">{{ error }}</p>
     <template v-if="advice">

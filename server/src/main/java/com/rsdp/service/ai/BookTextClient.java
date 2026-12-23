@@ -1,6 +1,7 @@
 package com.rsdp.service.ai;
 
 import com.fasterxml.jackson.databind.*;
+import com.rsdp.config.BookTextEndpoint;
 import com.rsdp.dto.response.BookTextAdvice;
 import com.rsdp.util.ContentHashes;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -26,21 +27,23 @@ public class BookTextClient {
     private final LinkedHashMap<String,Cached> recent=new LinkedHashMap<>();
     private record Cached(Instant until,BookTextAdvice advice) {}
 
-    @Value("${rsdp.ai.book-text.model:deepseek-flash}") private String model;
+    private final BookTextEndpoint endpoint;
+    private final String model;
     @Value("${rsdp.ai.book-text.enabled:false}") private boolean enabled;
-    @Value("${rsdp.ai.book-text.api-key:}") private String key;
     @Value("${rsdp.ai.mock.enabled:false}") private boolean mock;
 
     /** 只使用文字试点专用客户端。 */
-    public BookTextClient(@Qualifier("bookTextHttp") RestClient client,ObjectMapper json) {
+    public BookTextClient(@Qualifier("bookTextHttp") RestClient client,ObjectMapper json,BookTextEndpoint endpoint) {
         this.client=client;
         this.json=json;
+        this.endpoint=endpoint;
+        this.model=endpoint.model();
     }
 
     /** 调用前已按批次串行核验过候选。只缓存验证通过的结果，含明确无匹配。 */
     public BookTextAdvice compare(String batch,int row,Map<String,String> sheet,
                                    LinkedHashMap<UUID,Map<String,String>> candidates) {
-        if (!enabled || mock || key.isBlank() || !Set.of("deepseek-flash","deepseek-v4-pro").contains(model))
+        if (!enabled || mock || !endpoint.ready())
             return fallback("文字试点未启用");
         if (sheet.isEmpty() || candidates.isEmpty()) return fallback("缺少可用的文字证据");
         var aliases=new LinkedHashMap<String,UUID>();

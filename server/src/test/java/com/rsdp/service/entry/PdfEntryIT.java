@@ -53,6 +53,8 @@ class PdfEntryIT {
         models.start();
         props.add("rsdp.ai.base-url",models::baseUrl);
         props.add("rsdp.ai.book-text.base-url",models::baseUrl);
+        props.add("rsdp.ai.book-text.provider",()->"deepseek");
+        props.add("rsdp.ai.book-text.model",()->"deepseek-flash");
         props.add("rsdp.ai.book-text.api-key",()->"wire-only");
         props.add("rsdp.ai.book-text.enabled",()->true);
         props.add("rsdp.ai.book-text.estimate-cny",()->"0.01");

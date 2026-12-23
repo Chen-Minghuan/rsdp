@@ -81,7 +81,9 @@ rsdp:
     # 单位为元。留空表示无估价，日预算非空时未定价请求也将被拦截。
     book-text:
       enabled: ${RSDP_BOOK_TEXT_ENABLED:false}
+      provider: ${RSDP_BOOK_TEXT_PROVIDER:deepseek}
       api-key: ${RSDP_BOOK_TEXT_API_KEY:}
+      opc66-api-key: ${RSDP_BOOK_TEXT_OPC66_API_KEY:}
       model: ${RSDP_BOOK_TEXT_MODEL:deepseek-flash}
       estimate-cny: ${RSDP_BOOK_TEXT_ESTIMATE_CNY:}
       timeout: ${RSDP_BOOK_TEXT_TIMEOUT:12}
