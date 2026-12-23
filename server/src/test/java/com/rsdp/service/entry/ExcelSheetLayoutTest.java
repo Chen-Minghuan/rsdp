@@ -15,6 +15,39 @@ import static org.junit.jupiter.api.Assertions.*;
 class ExcelSheetLayoutTest {
 
     @Test
+    void pdfSummaryKeepsPhysicalCoordinatesAndSeparatesChangedPriceHeaders() {
+        var envelope = new IndexedRow(0, Map.of(0, "品牌", 1, "来源PDF", 2, "页码", 3, "表序号",
+            4, "页内行号", 5, "行类型", 6, "C1", 7, "C2", 8, "C3"), Map.of());
+        var header = new IndexedRow(1, Map.of(0, "品牌甲", 1, "价格清单.pdf", 5, "表头",
+            6, "产品型号", 7, "价格（单价）", 8, "产品规格"), Map.of());
+        var unit = new IndexedRow(2, Map.of(0, "品牌甲", 1, "价格清单.pdf", 5, "分组/标题", 8, "W*D*H(cm）"), Map.of());
+        var item = new IndexedRow(3, Map.of(0, "品牌甲", 1, "价格清单.pdf", 5, "数据",
+            6, "A01", 7, "300", 8, "50*60*80"), Map.of(7, "100+200"));
+        var other = new IndexedRow(6, Map.of(0, "品牌甲", 1, "价格清单.pdf", 5, "表头",
+            6, "产品型号", 7, "零售价", 8, "产品规格"), Map.of());
+        var parts = ExcelSheetLayout.entrySections(List.of(envelope, header, unit, item, other,
+            new IndexedRow(7, item.values(), Map.of())));
+        assertEquals(2, parts.size());
+        var values = ExcelSheetLayout.valuesOf(parts.getFirst());
+        var columns = ExcelSheetLayout.detectHeaderLayout(values).mergedHeaders(values);
+        assertEquals(Map.of(6, "产品型号", 7, "价格（单价）", 8, "产品规格"), columns);
+        assertFalse(ExcelSheetLayout.isRepeatedHeaderRow(ExcelSheetLayout.convertRowToKeyMap(values.get(1), columns)));
+        assertEquals(3, parts.getFirst().getLast().physicalRowIndex());
+        assertEquals("100+200", parts.getFirst().getLast().formulas().get(7));
+        assertEquals("价格清单.pdf", item.values().get(1));
+
+        var mixed = new IndexedRow(4, Map.of(0, "品牌甲", 1, "另一份.pdf", 5, "数据", 6, "B01"), Map.of());
+        assertEquals(envelope, ExcelSheetLayout.entrySections(List.of(envelope, header, item, mixed)).getFirst().getFirst());
+        var title = new IndexedRow(1, Map.of(0, "品牌甲", 1, "价格清单.pdf", 5, "数据", 7, "春季系列"), Map.of());
+        var titled = ExcelSheetLayout.entrySections(List.of(envelope, title,
+            new IndexedRow(2, header.values(), Map.of()), item)).getFirst();
+        assertEquals(Map.of(7, "春季系列"), titled.getFirst().values());
+        assertEquals(1, ExcelSheetLayout.detectHeaderLayout(ExcelSheetLayout.valuesOf(titled)).headerStartIndex());
+        assertEquals(envelope, ExcelSheetLayout.entrySections(List.of(envelope, unit, item)).getFirst().getFirst());
+        assertEquals(header, ExcelSheetLayout.entrySections(List.of(header, unit, item)).getFirst().getFirst());
+    }
+
+    @Test
     void localPriceHeadingsKeepModelAndPhysicalRow() {
         var rows = new ArrayList<IndexedRow>();
         for (int i = 0; i < 3; i++) {

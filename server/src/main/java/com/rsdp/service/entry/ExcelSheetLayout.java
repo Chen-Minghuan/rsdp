@@ -108,7 +108,7 @@ final class ExcelSheetLayout {
 
     /** 同结构的重复页眉仍在原任务内。改变列用途时单独确定映射和价格角色。 */
     static List<List<IndexedRow>> entrySections(List<IndexedRow> input) {
-        var rows = normalizeModelHeaders(input);
+        var rows = normalizeModelHeaders(productColumns(input));
         var values = valuesOf(rows);
         var layout = detectHeaderLayout(values);
         var sections = new ArrayList<List<IndexedRow>>();
@@ -145,6 +145,35 @@ final class ExcelSheetLayout {
             grouped.computeIfAbsent(signature, key -> new ArrayList<>()).addAll(part);
         }
         return new ArrayList<>(grouped.values());
+    }
+
+    /** PDF 转表汇总的前六列记录出处。只在单一来源且有显式商品表头时投影，保留原行列坐标。 */
+    private static List<IndexedRow> productColumns(List<IndexedRow> input) {
+        if (input.size() < 3) return input;
+        var prefix = List.of("品牌", "来源PDF", "页码", "表序号", "页内行号", "行类型");
+        var first = input.getFirst().values();
+        int start = prefix.size();
+        for (int i = 0; i < start; i++) {
+            if (!prefix.get(i).equals(first.get(i))) return input;
+        }
+        if (first.size() < start + 2) return input;
+        for (int i = start; i < first.size(); i++) {
+            if (!("C" + (i - start + 1)).equals(first.get(i))) return input;
+        }
+        var rows = input.subList(1, input.size());
+        var source = rows.getFirst().values();
+        if (!"pdf".equalsIgnoreCase(StringUtils.getFilenameExtension(source.get(1)))) return input;
+        var projected = new ArrayList<IndexedRow>(rows.size());
+        for (var row : rows) {
+            var values = row.values();
+            if (!Objects.equals(source.get(0), values.get(0)) || !source.get(1).equals(values.get(1))) return input;
+            var cells = new LinkedHashMap<>(values);
+            cells.keySet().removeIf(col -> col < start);
+            projected.add(new IndexedRow(row.physicalRowIndex(), cells, row.formulas()));
+        }
+        // 转换工具有时把封面标题标为「数据」，用实际列名与行类型交叉确认表头。
+        int header = detectHeaderLayout(valuesOf(projected)).headerStartIndex();
+        return "表头".equals(rows.get(header).values().get(5)) ? projected : input;
     }
 
     /** 局部报价表将型号放在小表头首格时，把它移到下方空格，保留价格和图片坐标。 */
