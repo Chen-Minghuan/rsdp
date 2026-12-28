@@ -2,20 +2,16 @@ import type { EntryMediaJob } from './entryTask'
 
 export type AiAction = 'adopt' | 'missing' | 'retry' | 'recognize' | 'vector' | 'fill'
 export interface ProductAiRow extends Omit<EntryMediaJob, 'draft' | 'imageId' | 'taskId' | 'status'> {
-  revision?: number
   taskId?: string
   imageId?: string
   status?: string
   legacy?: boolean
-  running?: boolean
   fillType?: boolean
   material?: string[]
-  missingFields?: string[]
   adopted?: boolean
   visionTaskId?: string
   fieldSuggestions?: Record<string, string[]>
   fieldSaves?: Record<string, { value: string | string[]; mode: 'manual' | 'automatic'; at: string }>
-  fieldEdits?: Record<string, { value?: string | string[]; kind: 'edited' | 'cleared'; at: string }>
   verdicts?: Record<string, AiVerdict>
   retryVision?: boolean
   retryVector?: boolean

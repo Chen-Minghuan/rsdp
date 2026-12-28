@@ -53,6 +53,12 @@ export interface EntryAdvice {
 
 export type ReviewMode = 'manual' | 'suggest' | 'smart'
 export interface EntryMediaJob {
+  category?: string
+  revision?: number
+  running?: boolean
+  missingFields?: string[]
+  unknownDimensions?: string[]
+  fieldEdits?: Record<string, { value?: string | string[]; kind: 'edited' | 'cleared'; at: string }>
   mode?: ReviewMode
   saved?: boolean
   automatic?: boolean

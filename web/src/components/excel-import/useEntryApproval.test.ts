@@ -12,6 +12,13 @@ function job(n: number, overrides: Partial<EntryMediaJob> = {}): EntryMediaJob {
 }
 
 describe('主图建议复核', () => {
+  it('逐款核对排除在途、旧图、模拟和已处理的建议', () => {
+    const rows = ref([{ running: true }, { autoPending: true }, { reviewBlocked: true }, { current: false },
+      { reviewReason: '已有标注' }, { reviewReason: '六维部分已填，请人工补齐' }]
+      .map((flags, n) => job(n, { canAdopt: false, ...flags })))
+    expect(useEntryApproval(rows).groups.value.check.map(j => j.taskId)).toEqual(['task5'])
+  })
+
   it('历史任务沿用人工复核，智能转人工和仅建议均不预选', () => {
     const rows = ref([job(1), job(2, { mode: 'suggest' }), job(3, { mode: 'smart' })])
     const selection = useEntryApproval(rows)

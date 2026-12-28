@@ -70,8 +70,11 @@ const visible = computed(() => list.value.slice((page.value - 1) * 25, page.valu
 const otherSelections = computed(() => entry.selected.filter(id => !visible.value.some(d => d.id === id)).length)
 watch([query, filter, () => entry.task?.id], () => { page.value = 1 })
 watch(() => list.value.length, n => { page.value = Math.min(page.value, Math.max(1, Math.ceil(n / 25))) })
+const images = ref(new Map<string, string>())
 const finished = computed(() => !!entry.done.length && !entry.missing.length && !entry.task?.active)
 const summarized = computed(() => finished.value && filter.value === 'remaining' && !query.value)
+const media = ref<InstanceType<typeof EntryMediaJobs>>()
+const followup = ref<InstanceType<typeof EntryFollowup>>()
 watch(finished, done => {
   if (done) {
     filter.value = 'remaining'
@@ -128,6 +131,12 @@ function expand(d: EntryDraft) {
         <template v-if="summarized">
           <strong class="completed">✓ 已入库 {{ counts.done }} 款</strong>
           <small v-if="counts.excluded">已排除 {{ counts.excluded }} 款</small>
+          <n-button v-if="media?.remaining" size="small" secondary type="warning" @click="media.focusReview()">
+            主图待复核 {{ media.remaining }} 款 ↓
+          </n-button>
+          <n-button v-if="followup?.remaining" size="small" secondary type="warning" @click="followup.focusReview()">
+            厂号待核对 {{ followup.remaining }} 项 ↓
+          </n-button>
           <span />
         </template>
         <template v-else>
@@ -244,10 +253,10 @@ function expand(d: EntryDraft) {
       <n-empty v-if="!matches.length && !summarized" :description="completedSearch ? '已完成，可查看本批商品' : '没有匹配项，请检查搜索词或清除筛选'" />
       <n-pagination v-if="list.length > 25" v-model:page="page" :item-count="list.length" :page-size="25" />
       <EntryMediaJobs
-        v-if="entry.done.length" :key="entry.task.id" :id="entry.task.id"
-        :revision="entry.task.revision" :categories="categories" :drafts="entry.done"
+        v-if="entry.done.length" ref="media" :key="entry.task.id" :id="entry.task.id"
+        :revision="entry.task.revision" :categories="categories" :drafts="entry.done" :finished="finished" @images="images = $event"
       />
-      <EntryFollowup v-if="entry.done.length && !entry.task.active" :key="entry.task.id" />
+      <EntryFollowup v-if="entry.done.length && !entry.task.active" ref="followup" :key="'followup-' + entry.task.id" :images="images" />
       <div class="footer" :class="{ docked: !summarized && (visible.length > 6 || expanded), settled: summarized }">
         <span v-if="finished && !entry.dirty">商品已入库，主图和厂号可分别核对。</span>
         <span v-else>

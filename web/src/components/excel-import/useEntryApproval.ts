@@ -29,7 +29,8 @@ export function useEntryApproval(jobs: Ref<EntryMediaJob[]>) {
 }
 
 export function needCheck(job: EntryMediaJob) {
-  return job.visionReady && !job.canAdopt && job.reviewReason !== '已有标注' && job.reviewReason !== '已人工修订'
+  return !!job.visionReady && job.current !== false && !job.running && !job.autoPending && !job.reviewBlocked
+    && !job.canAdopt && job.reviewReason !== '已有标注' && job.reviewReason !== '已人工修订'
 }
 
 export function failed(job: EntryMediaJob) {
