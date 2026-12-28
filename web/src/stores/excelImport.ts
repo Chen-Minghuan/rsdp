@@ -293,9 +293,9 @@ export const useExcelImportStore = defineStore('excelImport', () => {
    *
    * @return false 表示被拦截（未确定品类或物化失败），由视图展示未确定行（如开启「只看未确定商品」过滤）
    */
-  async function handleGoToConfirmStep(): Promise<boolean> {
+  async function handleGoToConfirmStep(restored: number[] = []): Promise<boolean> {
     if (skippedRows.value.size > 0 && !previewData.value.some(row =>
-      !skippedRows.value.has(row.rowIndex) && !row.systemExcluded && !systemFilteredRows.value.has(row.rowIndex)
+      !skippedRows.value.has(row.rowIndex) && (restored.includes(row.rowIndex) || (!row.systemExcluded && !systemFilteredRows.value.has(row.rowIndex)))
     )) {
       errorMessage.value = '没有可导入的商品，请至少恢复一件商品后继续'
       return false

@@ -30,6 +30,7 @@ final class ExcelRowRules {
         if (dataRow == null || dataRow.isEmpty()) {
             return true;
         }
+        if (dataRow.containsKey("__restored__") || dataRow.containsKey("__productEvidence__")) return false;
         if ("repeated_preamble".equals(dataRow.get("__sourceRowType__"))) {
             return true;
         }
@@ -252,6 +253,11 @@ final class ExcelRowRules {
             if (isNoteOrEmptyRow(row, mapping) || ExcelSheetLayout.isRepeatedHeaderRow(row)
                 || isPriceGradeHeaderRow(row) || isComboSummaryRow(row, mapping)) {
                 keys.add(null);
+                continue;
+            }
+            if (row.containsKey("__join__")) {
+                if (keys.isEmpty() || keys.getLast()==null) throw new com.rsdp.exception.BusinessException("上一款不参与录入，请核对续行归属");
+                keys.add(keys.getLast());
                 continue;
             }
             String code = ExcelRowFields.resolveRowGroupingCode(row, mapping);

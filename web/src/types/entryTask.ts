@@ -7,6 +7,8 @@ export interface EntryPicture {
 }
 
 export interface EntrySpec {
+  rowAction?: 'restore' | 'join' | 'independent'
+  missingModel?: boolean
   name?: string
   finish?: string
   sharedPrice?: boolean
@@ -93,6 +95,8 @@ export interface EntryMediaJob {
 }
 
 export interface BookMatch {
+  depthPage?: number
+  depthMm?: number
   originalQuoteVerified?: boolean
   candidate: string
   sourceRow: number
@@ -126,7 +130,19 @@ export interface EntryDraft {
   attempts: number
 }
 
+export interface EntryConflict {
+  draft: string
+  row: number
+  kind: 'source' | 'model'
+  state: 'active' | 'recycled' | 'unavailable'
+  target?: string
+  name?: string
+  code?: string
+  restore: boolean
+}
+
 export interface EntryTask {
+  conflicts?: EntryConflict[]
   id: string
   fileName: string
   revision: number
@@ -136,7 +152,19 @@ export interface EntryTask {
   active?: { token: string; requestId: string }
 }
 
+export interface EntryReviewLine {
+  variants?: number
+  row: number
+  model?: string
+  dimensions: string[]
+  parameters: string[]
+  amounts: Record<string, string>
+  revisions: Record<string, string>
+  imageSources: number[]
+}
+
 export interface EntrySummary {
+  details?: EntryReviewLine[]
   token: string
   products: number
   references?: number

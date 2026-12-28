@@ -134,6 +134,10 @@ final class ExcelImportStatus {
         PhysicalLayout physicalLayout = excelPhysicalLayout.loadPhysicalLayout(fileBytes, batch);
 
         // 型号/品名/品类列向下填充（纵向合并单元格语义），确保预览页同一型号模块行都能显示外部编码
+        if ("entry_draft".equals(batch.getStatus())) {
+            EntryAmounts.restoreFields(rawDataRows,mapping);
+            EntryRowChoices.classify(rawDataRows,mapping,null);
+        }
         ExcelRowCleaning.forwardFillKeyColumns(rawDataRows, mapping, physicalLayout);
         int sheetIndex = batch.getSheetIndex() != null ? batch.getSheetIndex() : 0;
         Set<Integer> imageColumns = physicalLayout != null ? physicalLayout.imageColumns() : Collections.emptySet();
@@ -157,6 +161,7 @@ final class ExcelImportStatus {
         // 加载用户在数据清洗页对该批次各行设置的覆盖图片（临时图片 key 列表）
         Map<Integer, List<String>> rowOverrideImages = excelPreviewEdits.loadRowOverrideImages(batchId);
 
+        if ("entry_draft".equals(batch.getStatus())) EntryRowChoices.link(rawDataRows,mapping,null,Set.of());
         var entryKeys="entry_draft".equals(batch.getStatus())?ExcelRowRules.computeLogicalGroupKeys(rawDataRows,mapping):null;
         List<PreviewDataRow> rows = new ArrayList<>();
         Map<Integer, String> groupingCodes = new HashMap<>();
@@ -178,6 +183,8 @@ final class ExcelImportStatus {
             }
             if (entryKeys!=null) {
                 row.setEntryGroup(entryKeys.get(i));
+                row.setRowHint(rawRow.get("__rowHint__"));
+                if (rawRow.containsKey("__previousRow__")) row.setPreviousRow(Integer.valueOf(rawRow.get("__previousRow__")));
                 row.setSystemExcluded(entryKeys.get(i)==null);
                 String structure=EntryAttributes.structure(rawRow,mapping);
                 row.setSuggestedStructure(structure);

@@ -308,6 +308,14 @@ export function useExcelPreview({ fileList, uploading, errorMessage, currentStep
     categoryRevisionDirty.value = true
   }
 
+  /** 恢复原值时删除覆盖项，显式 null 则表示本次清空。 */
+  function restorePreviewCell(rowIndex: number, header: string) {
+    const key = `${rowIndex}:${header}`
+    if (!previewEdits.value[key]) return
+    delete previewEdits.value[key]
+    categoryRevisionDirty.value = true
+  }
+
   /**
    * 切换某行的跳过状态。
    *
@@ -375,7 +383,7 @@ export function useExcelPreview({ fileList, uploading, errorMessage, currentStep
     defaultMaterialCode, saveAsTemplate, templateName, previewData, previewGroups, productHeaders,
     variantHeaders, previewEdits, skippedRows, rowImageOverrides, hasSelectedFile, handlePreview,
     openLinkedSource, handleSwitchSheet, switchSection, loadPreviewData, setPreviewLayout,
-    userEditedCategoryRows, updatePreviewEdit, toggleSkipRow, setRowsSkipped, isSkippedRow,
+    userEditedCategoryRows, updatePreviewEdit, restorePreviewCell, toggleSkipRow, setRowsSkipped, isSkippedRow,
     setRowCategory, setGroupCategory, setGroupsCategory, materializeCategoryRevision,
     resetRowCategoryState, classifyRowCategories, fillDefaultValue, getPreviewCellValue,
     getRowImageOverrides, uploadRowImage, setRowImageOverridesLocal, removeRowImage, cloneRowImages

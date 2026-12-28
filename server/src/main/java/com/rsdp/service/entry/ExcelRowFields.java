@@ -52,6 +52,8 @@ final class ExcelRowFields {
         }
         String externalCode = getValue(standardValues, "externalCode");
         String productName = getValue(standardValues, "productName");
+        var labelled=dataRow.containsKey("__entrySection__")?EntryAttributes.labelled(externalCode):null;
+        if (labelled!=null) return labelled.code();
         // 与 splitExternalCodeAndProductName 同语义：复合列值等于品名时拆分取型号段
         if (externalCode != null && externalCode.equals(productName)) {
             int idx = findSplitIndex(externalCode);
@@ -84,6 +86,8 @@ final class ExcelRowFields {
         String name = getValue(values, "productName");
         String code = getValue(values, "externalCode");
         if (name != null && name.equals(code)) {
+            var labelled=dataRow.containsKey("__entrySection__")?EntryAttributes.labelled(code):null;
+            if (labelled!=null) return labelled.name();
             int index = findSplitIndex(name);
             if (index > 0) {
                 return name.substring(nameStartIndex(name, index)).trim();
@@ -158,14 +162,17 @@ final class ExcelRowFields {
         row.setProductName(productName);
         row.setVariantDisplayName(StringUtils.hasText(variantDisplayName) ? variantDisplayName : productName);
 
-        // 复合表头"型号品名"的值同时包含型号和品名时，尝试拆分
-        splitExternalCodeAndProductName(row, productName);
         if (importCache!=null && importCache.specification!=null) {
+            // 录入清单、预检和写入共用同一套复合列拆分规则。
             var choice=importCache.specification;
+            row.setProductName(resolveRowProductName(dataRow,mapping));
             String suggested=EntryAttributes.name(dataRow,row.getProductName(),importCache.sourceBatch.getFileName());
             if (StringUtils.hasText(choice.name())) row.setProductName(choice.name().strip());
             else if (StringUtils.hasText(suggested)) row.setProductName(suggested);
-            if (choice.pendingModel()) row.setExternalCode(null);
+            row.setExternalCode(choice.pendingModel()?null:resolveRowExternalCode(dataRow,mapping));
+            row.setVariantDisplayName(variantDisplayName);
+        } else {
+            splitExternalCodeAndProductName(row, productName);
         }
         row.setPositioningLabel(getValue(standardValues, "positioningLabel"));
         row.setColorPrimaryName(getValue(standardValues, "colorPrimaryName"));
@@ -184,7 +191,8 @@ final class ExcelRowFields {
         row.setMaterialCode(getValue(standardValues, "materialCode"));
         row.setLeadTimeDays(parseDaysValue(getValue(standardValues, "leadTimeDays")));
         // 保留材质解析、功能配置和配置说明等长文本描述原文
-        row.setDescription(getValue(standardValues, "description"));
+        row.setDescription(importCache!=null && importCache.specification!=null
+            ? EntryAttributes.description(dataRow,mapping) : getValue(standardValues, "description"));
         row.setQuantity(parseInt(getValue(standardValues, "quantity")));
 
         // 品类兜底链：行类别列 > sheet 名归一 > 用户品类提示 > AI 品类猜测
@@ -204,7 +212,9 @@ final class ExcelRowFields {
         if (dimensions != null && dimensions.toUpperCase(java.util.Locale.ROOT).contains("DISPIMG(")) {
             dimensions = null;
         }
-        row.setDimensionsText(StringUtils.hasText(dimensions) ? dimensions : sizeFallback);
+        row.setDimensionsText(importCache!=null && importCache.specification!=null
+            ? ExcelRowRules.getMappedCellValue(dataRow,mapping,"dimensions")
+            : StringUtils.hasText(dimensions) ? dimensions : sizeFallback);
         if (StringUtils.hasText(dimensions) && !StringUtils.hasText(row.getKeySpecs())) {
             try {
                 row.setKeySpecs(objectMapper.writeValueAsString(Map.of("dimensions", dimensions)));

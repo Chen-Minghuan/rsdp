@@ -1,3 +1,4 @@
+import { sizeHint } from './entryDisplay'
 import type { EntryBook, EntryTask } from '@/types/entryTask'
 import type { Candidate, Draft, Hint, Page, Workspace } from '@/types/pdfEntry'
 import type { PriceColumnImportMode } from '@/types/product'
@@ -24,8 +25,18 @@ export function sizeInMaterial(value?: string | null) {
   return sizeTriple.test(text.replace(/\(此尺寸有误差\)$/, ''))
 }
 
+/** 只提取标签所在行，空型号不能消费下一行品名。 */
+export function labelledIdentity(raw?: string | null) {
+  const code = raw?.match(/^[^\S\r\n]*(?:厂家|产品)?型号[^\S\r\n]*[:：][^\S\r\n]*([^\s,，;；]*)/m)
+  if (!code) return
+  const name = raw?.match(/^[^\S\r\n]*(?:品名|产品名称)[^\S\r\n]*[:：][^\S\r\n]*([^\r\n]+)/m)
+  return { externalCode: code[1] || null, productName: name?.[1].trim() || null }
+}
+
 /** 联合对照只拆有明确型号前缀的复合列。编辑时仍保留同一原始单元格。 */
 export function bookIdentity(raw?: string | null): Facts {
+  const labelled = labelledIdentity(raw)
+  if (labelled) return labelled
   const value = (raw ?? '').normalize('NFKC').trim()
     .replace(/^([a-zA-Z0-9][a-zA-Z0-9_-]{1,30})[ \t]*(?:\r\n?|\n)[ \t]*([A-Za-z]{0,16}\p{Script=Han}.*)$/u, '$1 $2')
   if (/[\r\n]/.test(value)) return { externalCode: null, productName: value }
@@ -111,6 +122,19 @@ export function variantFacts(
         : (single && f.colorPrimaryName) || h?.color || null,
     }
   })
+}
+
+/** 只从有明确单位的三维主体提取深度。二轴或缺单位时保留未比对状态。 */
+export function depthMm(value?: string | null, unit?: string) {
+  const normalized = sizeHint(value || '', unit)
+  const match = normalized.match(/^\d+ × (\d+) × \d+ mm$/)
+  return match && Number(match[1]) > 0 ? Number(match[1]) : undefined
+}
+
+export function depthComparison(excel?: number, book?: number, skipped = false) {
+  if (skipped) return '未比对 · 已跳过本行'
+  if (!excel || !book) return '未比对 · 缺少有单位的三维或画册深度'
+  return (excel === book ? '深度一致' : '深度差异') + ' · Excel ' + excel + ' mm / 画册 ' + book + ' mm'
 }
 
 export function normal(value?: string | null) {

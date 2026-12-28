@@ -15,10 +15,45 @@ final class EntryAttributes {
         return row.entrySet().stream().filter(e -> !e.getKey().startsWith("__") && e.getKey().contains(keyword))
             .map(Map.Entry::getValue).filter(Objects::nonNull).map(String::strip).filter(x -> !x.isEmpty()).findFirst().orElse("");
     }
+    private static final Pattern LABELLED=Pattern.compile("(?m)^\\h*(?:厂家|产品)?型号\\h*[:：]\\h*([^\\s,，;；]*)");
+    private static final Pattern NAME=Pattern.compile("(?m)^\\h*(?:品名|产品名称)\\h*[:：]\\h*([^\\r\\n]+)");
+
+    record Labelled(String code,String name) {}
+
+    /** 先读整格标签，避免分隔符截断型号，空型号也不能取下一行的图布或品名。 */
+    static Labelled labelled(String raw) {
+        if (raw==null) return null;
+        var found=LABELLED.matcher(raw);
+        if (!found.find()) return null;
+        var name=NAME.matcher(raw);
+        return new Labelled(found.group(1).isBlank()?null:found.group(1),name.find()?name.group(1).strip():null);
+    }
+
+    static String description(Map<String,String> row, Map<String,String> mapping) {
+        var parts=new LinkedHashSet<String>();
+        mapping.forEach((h,f)->{
+            String text=Objects.toString(row.get(h),"").strip();
+            if (text.isEmpty()) return;
+            if (ExcelHeaderMapping.mapsField(f,"description") || ExcelHeaderMapping.mapsField(f,"materialTags")
+                    || ExcelHeaderMapping.mapsField(f,"externalCode") && LABELLED.matcher(text).find()
+                    || ExcelHeaderMapping.mapsField(f,"dimensions") && text.matches("(?s).*(拆装|整装|包装|装箱).*"))
+                parts.add(h+" · "+text);
+        });
+        return parts.isEmpty()?null:String.join("\n",parts);
+    }
+
     static String name(Map<String,String> row,String mapped,String file) {
         String type=field(row,"类别");
         String combined=field(row,"型号");
         boolean combinedName=row.keySet().stream().anyMatch(h->h.contains("型号") && h.contains("品名") && !h.startsWith("__"));
+        if (mapped!=null && !mapped.isBlank() && !mapped.equals(combined) && !LABELLED.matcher(mapped).find())
+            return mapped.strip().replaceAll("\\s+"," ");
+        var labelled=labelled(combined);
+        if (labelled!=null) {
+            if (labelled.name()!=null) return labelled.name();
+            String prefix=type.length()>24?"":type;
+            return (prefix+" "+Objects.toString(labelled.code(),"")).strip();
+        }
         String raw=combinedName || mapped==null || mapped.isBlank()?combined:mapped;
         if (raw.contains("\n") && model(raw)!=null) {
             String[] parts=MODEL.matcher(raw).replaceAll("").split("\\R");
@@ -27,7 +62,7 @@ final class EntryAttributes {
             }
         }
         if ("bundle".equals(row.get("__entryRole__")) && !type.isEmpty()) return type;
-        String label=MODEL.matcher(raw).replaceAll("").replaceAll("[（(][^）)]*[）)]","")
+        String label=MODEL.matcher(raw).replaceAll("")
             .replaceAll("^[\\s/|、-]+|[\\s/|、-]+$","").replaceAll("\\s+"," ");
         if (label.matches(".*[\\p{IsHan}].*") && label.length()<80 && !label.matches("^(高配|低配|标配|标准版|原版复刻)$")) return label;
         if (mapped!=null && !mapped.isBlank() && !mapped.equals(field(row,"型号")) && model(mapped)==null) return mapped;

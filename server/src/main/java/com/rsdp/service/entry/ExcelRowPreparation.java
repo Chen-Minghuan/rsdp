@@ -79,10 +79,14 @@ final class ExcelRowPreparation {
                 row.setCategoryCode(normalizedCategory);
             }
         }
-        if (importCache.specification!=null && !StringUtils.hasText(row.getProductName())) {
+        if (importCache.specification!=null && (!StringUtils.hasText(row.getProductName())
+                || !StringUtils.hasText(importCache.specification.name())
+                    && Objects.equals(row.getProductName(),row.getExternalCode())
+                    && !StringUtils.hasText(ExcelRowFields.resolveRowProductName(dataRow,mapping)))) {
             String category=row.getCategoryCode();
             dictCache.getOrDefault("category",List.of()).stream().filter(x->Objects.equals(x.getDictCode(),category))
-                .findFirst().ifPresent(x->row.setProductName(x.getDictName()));
+                .findFirst().ifPresent(x->row.setProductName(x.getDictName() +
+                    (StringUtils.hasText(row.getExternalCode()) ? " "+row.getExternalCode() : "")));
         }
         List<String> rowIssues = new ArrayList<>();
         // 风格容错（2026-11-04）：未识别的风格词不再整行失败——可解析值保留，
@@ -118,6 +122,7 @@ final class ExcelRowPreparation {
             groupKey = ExcelRowFields.mergedProductKey(dataRow, row.getProductName());
         }
         if (importCache.specification!=null && importCache.specification.pendingModel()) groupKey="pending";
+        if (dataRow.containsKey("__join__") && currentGroup!=null) groupKey=currentGroup.externalCode;
         boolean sameProduct = currentGroup != null && StringUtils.hasText(groupKey)
             && groupKey.equals(currentGroup.externalCode);
 

@@ -23,7 +23,12 @@ public record EntryTaskRequest(long revision, @Valid @NotNull ExcelAiMappingRequ
     }
     /** 正数键为工作表行，负数键为本工作簿任务内的拆款编号，关联由画册任务和候选 UUID 标识。 */
     public record Book(String task,long revision,Map<Integer,Match> rows) {}
-    public record Match(UUID candidate,int sourceRow,boolean checked,Map<UUID,Picture> pictures,boolean originalQuoteVerified) {
+    public record Match(UUID candidate,int sourceRow,boolean checked,Map<UUID,Picture> pictures,boolean originalQuoteVerified,
+                        Integer depthPage,Integer depthMm) {
+        /** 未手工测读深度的工作簿沿用原关联。 */
+        public Match(UUID candidate,int sourceRow,boolean checked,Map<UUID,Picture> pictures,boolean originalQuoteVerified) {
+            this(candidate,sourceRow,checked,pictures,originalQuoteVerified,null,null);
+        }
         /** 未明确指定时不确认拆款的原行报价。 */
         public Match(UUID candidate,int sourceRow,boolean checked,Map<UUID,Picture> pictures) {
             this(candidate,sourceRow,checked,pictures,false);
@@ -44,7 +49,15 @@ public record EntryTaskRequest(long revision, @Valid @NotNull ExcelAiMappingRequ
                                 List<Integer> shareWith, boolean primary, String kind,
                                 List<Component> components, Map<String, Picture> pictures,
                                 String name, String finish, boolean sharedPrice, boolean pendingModel,
-                                String priceTier, boolean omitQuote) {
+                                String priceTier, boolean omitQuote, String rowAction, boolean missingModel) {
+        /** 旧草稿未选择原行归属或无厂号建档。 */
+        public Specification(String structure, String direction, String unit, String imageRole,
+                             List<Integer> shareWith, boolean primary, String kind, List<Component> components,
+                             Map<String, Picture> pictures, String name, String finish, boolean sharedPrice,
+                             boolean pendingModel, String priceTier, boolean omitQuote) {
+            this(structure,direction,unit,imageRole,shareWith,primary,kind,components,pictures,name,finish,
+                sharedPrice,pendingModel,priceTier,omitQuote,null,false);
+        }
         /** 兼容旧版逐图配置请求。 */
         public Specification(String structure, String direction, String unit, String imageRole,
                              List<Integer> shareWith, boolean primary, String kind,

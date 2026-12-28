@@ -431,9 +431,12 @@ public class ExcelAiImportService {
         EntryColumns.requireUniqueModel(mapping);
         if (mapping.isEmpty() || request.getCategoryMode() == null) throw new BusinessException("请确认字段映射与品类方式");
         var rows = excelBatchCodec.loadRawDataRows(batch);
+        EntryAmounts.restoreFields(rows,mapping);
+        EntryRowChoices.classify(rows,mapping,form.specifications());
         var layout = excelPhysicalLayout.loadPhysicalLayout(batch);
         ExcelRowCleaning.forwardFillKeyColumns(rows, mapping, layout);
         ExcelRowCleaning.applyPreviewEdits(rows, request.getPreviewEdits());
+        EntryRowChoices.link(rows,mapping,form.specifications(),request.getSkipRows()==null?List.of():request.getSkipRows());
         ExcelRowCleaning.propagateGroupFields(rows, mapping, layout);
         var keys = ExcelRowRules.computeLogicalGroupKeys(rows, mapping);
         var locations=new HashMap<String,Map<String,Integer>>();
@@ -489,6 +492,7 @@ public class ExcelAiImportService {
                 } catch (BusinessException ex) { issues.add("第 "+index+" 行"+ex.getMessage()); }
                 if ("total".equals(row.get("__entryRole__"))) issues.add("第 "+index+" 行是合计，仅用于核对，请排除或修改类别");
                 String model = ExcelRowFields.trim(ExcelRowFields.resolveRowExternalCode(row,mapping));
+                EntryRowChoices.check(row,specification,model,issues,index);
                 boolean pending=specification!=null && specification.pendingModel();
                 if (EntryAttributes.conditional(row) && (specification==null || !specification.omitQuote()))
                     issues.add("第 "+index+" 行含面积、长度或条件价，请核实整件含税价或暂不采用报价");
@@ -606,6 +610,11 @@ public class ExcelAiImportService {
                 if (prior != null && !"preview_placeholder".equals(prior.getRowType()))
                     throw new BusinessException("该行已执行，请核对历史入库记录");
                 var selected = rowPrices.stream().map(PriceColumnInfo::getHeader).toList();
+                var missing = EntryAmounts.missing(row, selected);
+                boolean byComponents=EntryAmounts.byComponents(row,selected,cache.specification);
+                if (missing!=null && !byComponents) throw new BusinessException("第 " + number + " 行" + missing);
+                EntryRowChoices.verify(row,mapping,cache.specification,number);
+                var planned=EntryVariantPlan.evaluate(row,mapping,cache.specification,selected);
                 // 旧版草稿也必须通过本次报价检查。
                 for (String header : selected) {
                     String issue = ExcelPriceRules.entryPriceIssue(row, header);
@@ -620,6 +629,10 @@ public class ExcelAiImportService {
                 RowResult result = excelRowWriter.processRowInTransaction(rowInput);
                 if (result.skipped() || result.rspuId()==null) throw new BusinessException("第 "+number+" 行："+result.skipReason());
                 if (!result.issues().isEmpty()) throw new BusinessException("第 "+number+" 行："+String.join("，",result.issues()));
+                if (cache.entryVariants.size()!=planned.products().size())
+                    throw new BusinessException("第 "+number+" 行实际规格数和预检不同，请核对尺寸和结构");
+                if (!selected.isEmpty() && !byComponents && result.rskuIds().isEmpty())
+                    throw new BusinessException("第 "+number+" 行未生成供应报价，请核实出厂价或选择仅建档");
                 if (group==null) {
                     group = new ProductGroup();
                     group.externalCode = result.groupKey();

@@ -406,7 +406,12 @@ final class ExcelWorkbookPreview {
                         batch.setPriceColumns(objectMapper.writeValueAsString(mappingResult.priceColumns));
                     }
                 }
-                for (var row : keyedRows) row.put("__entryRole__",EntrySheetFacts.role(row));
+                for (var row : keyedRows) {
+                    row.put("__entryRole__",EntrySheetFacts.role(row));
+                    if (mappingResult.priceColumns.stream().anyMatch(c -> ExcelPriceRules.parseEntryPrice(row.get(c.getHeader()))!=null))
+                        row.put("__hasQuote__","true");
+                }
+                EntryRowChoices.classify(keyedRows,mappingResult.mapping,null);
             }
             batch.setPreviewRows(objectMapper.writeValueAsString(keyedRows));
             batch.setFailures("[]");
