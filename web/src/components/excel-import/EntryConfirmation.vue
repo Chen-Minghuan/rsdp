@@ -4,12 +4,13 @@ import {
   NPagination, NRadioButton, NRadioGroup, NSelect, NSpace, NText
 } from 'naive-ui'
 import { entryIdentity, entrySearchText } from '@/utils/entryIdentity'
-import { rowNumbers, unitConflict } from '@/utils/entryDisplay'
-import { computed, ref, watch } from 'vue'
+import { rowNumbers } from '@/utils/entryDisplay'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useEntryTask } from '@/stores/entryTask'
 import { useExcelImportStore } from '@/stores/excelImport'
 import EntryBookReview from './EntryBookReview.vue'
 import EntryConflictLinks from './EntryConflictLinks.vue'
+import EntryReviewPanel from './EntryReviewPanel.vue'
 import EntryMediaJobs from './EntryMediaJobs.vue'
 import type { DictItem } from '@/types/dict'
 import EntryFollowup from './EntryFollowup.vue'
@@ -18,9 +19,19 @@ import EntrySpecificationEditor from './EntrySpecificationEditor.vue'
 import type { EntryDraft } from '@/types/entryTask'
 
 defineProps<{ categories: DictItem[] }>()
+defineEmits<{ clean: [row: number]; settings: [] }>()
 const entry = useEntryTask()
 const excel = useExcelImportStore()
 const bookPanel = ref<InstanceType<typeof EntryBookReview>>()
+const relations = ref<InstanceType<typeof EntryRelationReview>>()
+const relationArea = ref<HTMLElement>()
+function reviewRelations() {
+  void relations.value?.refresh()
+  relationArea.value?.scrollIntoView({ block: 'center' })
+}
+function reviewBook(d: EntryDraft) {
+  bookPanel.value?.launch(bookRow(d), d.rows[0] < 0 ? entry.book?.rows[d.rows[0]]?.candidate : undefined)
+}
 function bookRow(d: EntryDraft) {
   const rows = d.rows.filter(n => !excel.skippedRows.has(n))
   const linked = rows.map(n => entry.book?.rows[n]).filter(m => !!m)
@@ -30,15 +41,18 @@ const quoted = computed(() => (entry.summary?.details ?? []).map(r => Object.key
 const query = ref('')
 const page = ref(1)
 const filter = ref('remaining')
-const labels = { ready: '可入库', blocked: '待核实', done: '已入库', failed: '写入失败', excluded: '已排除' }
-const names = computed(() => new Map(excel.previewData.map(row => {
+const labels = { ready: '可入库', blocked: '待复核', done: '已入库', failed: '写入失败', excluded: '已排除' }
+const identities = computed(() => new Map(excel.previewData.map(row => {
   const identity = entryIdentity(excel, row)
   const name = entry.specs[row.rowIndex]?.name || identity.productName || row.suggestedName
-  return [row.rowIndex, [...new Set([identity.externalCode, name].filter(Boolean))].join(' · ')] as const
+  return [row.rowIndex, { code: identity.externalCode, name }] as const
 })))
+function productLabel(row: number, model = identities.value.get(row)?.code) {
+  return [...new Set([model, identities.value.get(row)?.name].filter(Boolean))].join(' · ')
+}
 const title = (draft: EntryDraft) => draft.rows[0] < 0
   ? '画册拆款 #' + -draft.rows[0] + ' · 仅建档'
-  : names.value.get(draft.rows.find(n => !excel.skippedRows.has(n)) ?? draft.rows[0]) || '第 ' + draft.rows[0] + ' 行'
+  : productLabel(draft.rows.find(n => !excel.skippedRows.has(n)) ?? draft.rows[0]) || '第 ' + draft.rows[0] + ' 行'
 const index = computed(() => new Map(excel.previewData.map(r => [r.rowIndex, entrySearchText(excel, r, entry.specs[r.rowIndex])])))
 const keyword = computed(() => query.value.normalize('NFKC').trim().toLowerCase())
 function matchesSearch(d: EntryDraft) {
@@ -49,11 +63,21 @@ function matchesSearch(d: EntryDraft) {
 const matches = computed(() => (entry.task?.drafts ?? []).filter(d =>
   (filter.value === 'all' || (filter.value === 'remaining' ? !['done', 'excluded'].includes(d.state) : d.state === filter.value))
   && matchesSearch(d)))
-const available = computed(() => matches.value.filter(d => ['ready', 'failed'].includes(d.state)))
-const visible = computed(() => matches.value.slice((page.value - 1) * 25, page.value * 25))
+const reviewing = computed(() => !entry.task?.active && matches.value.some(d => d.state === 'blocked'))
+const list = computed(() => reviewing.value ? matches.value.filter(d => d.state !== 'blocked') : matches.value)
+const available = computed(() => list.value.filter(d => ['ready', 'failed'].includes(d.state)))
+const visible = computed(() => list.value.slice((page.value - 1) * 25, page.value * 25))
 const otherSelections = computed(() => entry.selected.filter(id => !visible.value.some(d => d.id === id)).length)
 watch([query, filter, () => entry.task?.id], () => { page.value = 1 })
-watch(() => matches.value.length, n => { page.value = Math.min(page.value, Math.max(1, Math.ceil(n / 25))) })
+watch(() => list.value.length, n => { page.value = Math.min(page.value, Math.max(1, Math.ceil(n / 25))) })
+const finished = computed(() => !!entry.done.length && !entry.missing.length && !entry.task?.active)
+const summarized = computed(() => finished.value && filter.value === 'remaining' && !query.value)
+watch(finished, done => {
+  if (done) {
+    filter.value = 'remaining'
+    query.value = ''
+  }
+})
 const completedSearch = computed(() => {
   const results = entry.task?.drafts.filter(d => d.state !== 'excluded' && matchesSearch(d)) ?? []
   return results.length > 0 && results.every(d => d.state === 'done')
@@ -69,19 +93,26 @@ const counts = computed(() => {
   for (const d of entry.task?.drafts ?? []) result[d.state]++
   return result
 })
-function unitRows(d: EntryDraft) {
-  if (d.state !== 'blocked' || entry.task?.active) return []
-  const rows = unitConflict(d.note)
-  return rows.every(n => d.rows.includes(n) && !excel.skippedRows.has(n) && !entry.specs[n]?.unit) ? rows : []
-}
-async function markMillimeters(d: EntryDraft) {
-  const rows = unitRows(d)
-  if (!rows.length) return
-  for (const row of rows) {
-    entry.specs[row] ??= { imageRole: 'variant', primary: false, shareWith: [] }
-    entry.specs[row].unit = 'mm'
+async function afterReview() {
+  if (!reviewing.value) {
+    query.value = ''
+    filter.value = 'remaining'
   }
-  await entry.save()
+  await nextTick()
+  if (!counts.value.blocked && !counts.value.failed && counts.value.ready === entry.selected.length &&
+    entry.selected.length && !entry.dirty && !entry.busy && !excel.unconfirmedPriceColumns.length) await entry.preview()
+}
+watch(() => counts.value.done, (n, previous) => {
+  if (n > previous && counts.value.blocked && !reviewing.value) {
+    query.value = ''
+    filter.value = 'remaining'
+  }
+})
+function readyNote(d: EntryDraft) {
+  const rules = d.rows.filter(n => !excel.skippedRows.has(n)).map(n => entry.specs[n])
+  return [rules.some(r => r?.pendingModel) && '独立建档，厂号待校正',
+    rules.some(r => r?.missingModel) && '厂号待补', rules.some(r => r?.omitQuote) && '含不采用报价的行',
+    rules.some(r => r?.sharedPrice) && '可选尺寸共价'].filter(Boolean).join(' · ')
 }
 const expanded = ref('')
 function expand(d: EntryDraft) {
@@ -94,11 +125,29 @@ function expand(d: EntryDraft) {
     <EntryBookReview v-if="entry.book" ref="bookPanel" compact />
     <div class="checklist">
       <div class="heading">
-        <strong>入库清单 · {{ entry.task.drafts.length }} 款</strong>
-        <span>{{ entry.dirty ? '修改待保存' : entry.savedAt ? '草稿已保存 ' + entry.savedAt : entry.task.fileName }}</span>
+        <template v-if="summarized">
+          <strong class="completed">✓ 已入库 {{ counts.done }} 款</strong>
+          <small v-if="counts.excluded">已排除 {{ counts.excluded }} 款</small>
+          <span />
+        </template>
+        <template v-else>
+          <strong>入库清单 · {{ entry.task.drafts.length }} 款</strong>
+          <span>{{ entry.dirty ? '修改待保存' : entry.done.length ? '已入库 ' + counts.done + ' / ' + entry.task.drafts.length + ' 款' : entry.savedAt ? '草稿已保存 ' + entry.savedAt : entry.task.fileName }}</span>
+          <n-input v-model:value="query" style="width: min(254px, 75vw)" clearable placeholder="搜索型号、商品名、行号或规格" />
+          <n-select
+            v-model:value="filter" style="width: 140px" :options="[
+              { label: '未完成', value: 'remaining' }, { label: '全部', value: 'all' },
+              ...Object.entries(labels).map(([value, label]) => ({ label, value }))
+            ]"
+          />
+        </template>
+        <n-button v-if="finished" size="small" @click="query = ''; filter = summarized ? 'all' : 'remaining'">
+          {{ summarized ? '展开入库清单' : '收起入库清单' }}
+        </n-button>
+        <n-button v-if="entry.done.length" size="small" text @click="$router.push({ name: 'ProductList', query: { entryBatch: entry.task.id } })">查看本批商品 →</n-button>
         <n-button v-if="!entry.task.active && entry.done.length < entry.task.drafts.length" size="small" @click="excel.currentStep = 3">返回数据清洗</n-button>
       </div>
-      <div class="status">
+      <div v-if="!summarized" class="status">
         <button
           v-for="(count, key) in counts" :key="key" type="button" :aria-pressed="filter === key"
           :class="{ attention: count && (key === 'blocked' || key === 'failed') }"
@@ -111,58 +160,48 @@ function expand(d: EntryDraft) {
         上次提交尚未结束。继续执行只处理原清单内没有结果的商品。
         <n-button :loading="entry.busy" @click="entry.confirm">继续原提交</n-button>
       </n-alert>
-      <n-space v-if="entry.missing.length && !entry.task.active" vertical class="options">
-        <n-space align="center">
-          <strong>入库后处理主图</strong>
-          <n-checkbox v-model:checked="entry.recognize" :disabled="entry.busy">千问识别六维、风格与二级类型</n-checkbox>
-          <n-checkbox v-model:checked="entry.vectorize" :disabled="entry.busy">生成以图搜图向量</n-checkbox>
-        </n-space>
-        <n-space v-if="entry.recognize" align="center">
-          <span>识别后</span>
-          <n-radio-group v-model:value="entry.reviewMode" size="small">
-            <n-radio-button value="manual">人工复核</n-radio-button>
-            <n-radio-button value="smart">智能采纳</n-radio-button>
-            <n-radio-button value="suggest">仅生成建议</n-radio-button>
-          </n-radio-group>
+      <div v-if="entry.missing.length && !entry.task.active" ref="relationArea" class="relations">
+        <EntryRelationReview ref="relations" :key="entry.task.id" />
+      </div>
+      <EntryReviewPanel
+        v-if="!entry.task.active" :key="'review-' + entry.task.id" :matches="matches"
+        @clean="$emit('clean', $event)" @settings="$emit('settings')" @relations="reviewRelations"
+        @book="reviewBook" @passed="afterReview" @restored="query = ''; filter = 'remaining'"
+      />
+      <details v-if="entry.missing.length && !entry.task.active" class="options" :open="!counts.blocked && !entry.done.length">
+        <summary>
+          入库后处理主图 · {{ [entry.recognize && '千问识别', entry.vectorize && '生成向量'].filter(Boolean).join('、') || '已关闭' }}
+          <span v-if="entry.recognize || entry.vectorize">外部调用可能产生费用</span>
+        </summary>
+        <n-space vertical>
+          <n-space align="center">
+            <strong>入库后处理主图</strong>
+            <n-checkbox v-model:checked="entry.recognize" :disabled="entry.busy">千问识别六维、风格与二级类型</n-checkbox>
+            <n-checkbox v-model:checked="entry.vectorize" :disabled="entry.busy">生成以图搜图向量</n-checkbox>
+          </n-space>
+          <n-space v-if="entry.recognize" align="center">
+            <span>识别后</span>
+            <n-radio-group v-model:value="entry.reviewMode" size="small">
+              <n-radio-button value="manual">人工复核</n-radio-button>
+              <n-radio-button value="smart">智能采纳</n-radio-button>
+              <n-radio-button value="suggest">仅生成建议</n-radio-button>
+            </n-radio-group>
+            <n-text depth="3">
+              {{ entry.reviewMode === 'smart' ? '仅对已验收的模型和品类自动补齐高置信度、无推测的完整建议，其他转人工。'
+                : entry.reviewMode === 'suggest' ? '保存建议，不预选、不自动写入。' : '完整建议默认勾选，核对后需点击通过复核并保存。' }}
+            </n-text>
+          </n-space>
           <n-text depth="3">
-            {{ entry.reviewMode === 'smart' ? '仅对已验收的模型和品类自动补齐高置信度、无推测的完整建议，其他转人工。'
-              : entry.reviewMode === 'suggest' ? '保存建议，不预选、不自动写入。' : '完整建议默认勾选，核对后需点击通过复核并保存。' }}
+            默认处理新建商品的主图，可取消勾选。调用外部接口可能产生费用。
           </n-text>
         </n-space>
-        <n-text depth="3">
-          默认处理新建商品的主图，可取消勾选。调用外部接口可能产生费用。
-        </n-text>
+      </details>
+      <n-space v-if="available.length || entry.selected.length || query || filter !== 'remaining'" align="center">
+        <n-button v-if="available.length" @click="selectAvailable">选择可入库的 {{ available.length }} 款</n-button>
+        <n-button v-if="entry.selected.length" text @click="entry.selected = []">清空选择</n-button>
+        <n-button v-if="query || filter !== 'all'" text @click="query = ''; filter = 'all'">清除筛选</n-button>
       </n-space>
-      <n-space v-if="entry.done.length" align="center">
-        <strong>本次录入结果</strong>
-        <span>已入库 {{ counts.done }} / {{ entry.task.drafts.length }} 款</span>
-        <n-button v-if="counts.blocked" size="small" secondary type="warning" @click="query = ''; filter = 'blocked'">
-          待核实 {{ counts.blocked }}
-        </n-button>
-        <n-button v-if="counts.failed" size="small" secondary type="error" @click="query = ''; filter = 'failed'">
-          写入失败 {{ counts.failed }}
-        </n-button>
-        <n-button size="small" @click="$router.push({ name: 'ProductList', query: { entryBatch: entry.task.id } })">查看本批商品</n-button>
-      </n-space>
-      <EntryMediaJobs
-        v-if="entry.done.length" :key="entry.task.id" :id="entry.task.id"
-        :revision="entry.task.revision" :categories="categories" :drafts="entry.done"
-      />
-      <EntryFollowup v-if="entry.done.length && !entry.task.active" :key="entry.task.id" />
-      <EntryRelationReview v-if="entry.missing.length && !entry.task.active" :key="entry.task.id" />
-      <n-space align="center">
-        <n-input v-model:value="query" clearable placeholder="搜索型号、商品名、行号或规格" />
-        <n-select
-          v-model:value="filter" style="width: 140px" :options="[
-            { label: '未完成', value: 'remaining' }, { label: '全部', value: 'all' },
-            ...Object.entries(labels).map(([value, label]) => ({ label, value }))
-          ]"
-        />
-        <n-button :disabled="!available.length" @click="selectAvailable">选择结果中可入库的 {{ available.length }} 件</n-button>
-        <n-button text :disabled="!entry.selected.length" @click="entry.selected = []">清空选择</n-button>
-        <n-button text :disabled="!query && filter === 'all'" @click="query = ''; filter = 'all'">清除筛选</n-button>
-      </n-space>
-      <div>
+      <div v-if="visible.length">
         <div v-for="d in visible" :key="d.id" class="product">
           <div class="line">
             <n-checkbox
@@ -175,11 +214,7 @@ function expand(d: EntryDraft) {
             <n-text v-else depth="3">第 {{ rowNumbers(d.rows) }} 行{{ d.rows.some(n => entry.book?.rows[n]) ? ' · 含画册证据' : '' }}</n-text>
             <n-text :type="d.state === 'failed' ? 'error' : d.state === 'blocked' ? 'warning' : d.state === 'done' ? 'success' : 'default'">
               {{ labels[d.state] }}
-              <template v-if="unitRows(d).length">
-                · 第 {{ rowNumbers(unitRows(d)) }} 行按厘米换算后尺寸异常
-                <n-button size="tiny" secondary type="warning" @click="markMillimeters(d)">按毫米保存</n-button>
-              </template>
-              <template v-else>{{ d.note }}</template>
+              {{ d.state === 'ready' ? readyNote(d) || d.note : d.note }}
             </n-text>
             <n-button
               v-if="!d.target && entry.references[d.rows[0]]" text type="warning"
@@ -196,48 +231,60 @@ function expand(d: EntryDraft) {
           <EntryConflictLinks v-if="d.state === 'blocked'" :draft="d.id" />
           <n-button
             v-if="entry.book && !d.target && d.state !== 'excluded' && !entry.task.active" size="small" secondary
-            :disabled="entry.busy" @click="bookPanel?.launch(bookRow(d), d.rows[0] < 0 ? entry.book?.rows[d.rows[0]]?.candidate : undefined)"
-          >去核对画册 · 第 {{ bookRow(d) }} 行</n-button>
+            :disabled="entry.busy" @click="reviewBook(d)"
+          >
+            去核对画册 · 第 {{ bookRow(d) }} 行
+          </n-button>
           <EntrySpecificationEditor
             v-if="expanded === d.id && !d.target" :key="d.id"
             :rows="d.rows.filter(n => !excel.skippedRows.has(n))"
           />
         </div>
       </div>
-      <n-empty v-if="!matches.length" :description="completedSearch ? '已完成，可查看本批商品' : '没有匹配项，请检查搜索词或清除筛选'" />
-      <n-pagination v-if="matches.length > 25" v-model:page="page" :item-count="matches.length" :page-size="25" />
-      <div class="footer" :class="{ docked: visible.length > 6 || expanded }">
-        <span>
-          已选 <strong>{{ entry.selected.length }}</strong> 款
+      <n-empty v-if="!matches.length && !summarized" :description="completedSearch ? '已完成，可查看本批商品' : '没有匹配项，请检查搜索词或清除筛选'" />
+      <n-pagination v-if="list.length > 25" v-model:page="page" :item-count="list.length" :page-size="25" />
+      <EntryMediaJobs
+        v-if="entry.done.length" :key="entry.task.id" :id="entry.task.id"
+        :revision="entry.task.revision" :categories="categories" :drafts="entry.done"
+      />
+      <EntryFollowup v-if="entry.done.length && !entry.task.active" :key="entry.task.id" />
+      <div class="footer" :class="{ docked: !summarized && (visible.length > 6 || expanded), settled: summarized }">
+        <span v-if="finished && !entry.dirty">商品已入库，主图和厂号可分别核对。</span>
+        <span v-else>
+          <template v-if="!entry.selected.length && reviewing">请先复核上方商品，通过后自动勾选</template>
+          <template v-else>已选 <strong>{{ entry.selected.length }}</strong> 款</template>
           <template v-if="otherSelections"> · 其中 {{ otherSelections }} 款不在当前页</template>
           <template v-if="entry.dirty"> · 请保存以刷新状态</template>
         </span>
         <n-button :disabled="entry.busy || entry.dirty" @click="excel.clearAll()">返回录入记录</n-button>
-        <n-button :loading="entry.busy" :disabled="!!entry.task.active" @click="entry.save">保存并刷新清单</n-button>
+        <n-button v-if="entry.dirty || (!reviewing && !finished)" :loading="entry.busy" :disabled="!!entry.task.active" @click="entry.save">保存并刷新清单</n-button>
         <n-button
-          type="primary" :loading="entry.busy" :disabled="!entry.selected.length || !!entry.task.active || !!excel.unconfirmedPriceColumns.length"
+          v-if="entry.selected.length" type="primary" :loading="entry.busy" :disabled="!!entry.task.active || !!excel.unconfirmedPriceColumns.length"
           @click="entry.preview"
         >
-          查看 {{ entry.selected.length }} 件摘要
+          查看 {{ entry.selected.length }} 款入库摘要
         </n-button>
       </div>
     </div>
     <n-modal
-      :show="!!entry.summary" preset="dialog" title="确认入库" :closable="!entry.busy" :mask-closable="false"
+      :show="!!entry.summary" preset="dialog" :title="'确认入库 · ' + entry.selected.length + ' 款'"
+      style="width: min(620px, 94vw)" :closable="!entry.busy" :mask-closable="false"
       @close="entry.summary = undefined"
     >
-      <template v-if="entry.summary">
-        <p v-if="entry.recognize || entry.vectorize">
-          入库后将发送新建商品的主图，用于{{ [entry.recognize && '千问识别', entry.vectorize && '生成向量'].filter(Boolean).join('、') }}。外部调用可能产生费用，无主图的商品会跳过。
-        </p>
-        <p>工厂 {{ entry.summary.factory }}，本次新建 {{ entry.summary.products }} 款，复用 {{ entry.summary.references ?? 0 }} 项，涉及 {{ entry.summary.rows }} 行资料。</p>
+      <div v-if="entry.summary" class="summary-body">
+        <strong>工厂 {{ entry.summary.factory }} · 新建 {{ entry.summary.products }} 款 · 复用 {{ entry.summary.references ?? 0 }} 项 · 原表 {{ entry.summary.rows }} 行</strong>
+        <div v-if="entry.scope.pending || entry.scope.missingModel || entry.scope.omitted" class="decisions">
+          <p v-if="entry.scope.pending">{{ entry.scope.pending }} 行分别按款建档，原厂号保留待校正，不关联已有商品。</p>
+          <p v-if="entry.scope.missingModel">{{ entry.scope.missingModel }} 行未提供厂号，建档后待补号。</p>
+          <p v-if="entry.scope.omitted">{{ entry.scope.omitted }} 行不采用原表报价。</p>
+        </div>
         <p v-if="quoted.length">预计采用 {{ quoted.reduce((sum,n) => sum + n, 0) }} 格含税出厂价，涉及 {{ quoted.length }} 行。</p>
         <n-alert v-else-if="entry.summary.details" type="warning">本次仅建档或复用，不新增供应报价。</n-alert>
         <details v-if="entry.summary.details?.length" open>
-          <summary>按原表行核实型号、尺寸、含税价与共图</summary>
+          <summary>核对商品、尺寸、含税价与共图</summary>
           <div class="review-lines">
             <div v-for="item in entry.summary.details" :key="item.row">
-              <strong>第 {{ item.row }} 行 · {{ item.model || '无型号' }}<template v-if="item.variants"> · {{ item.variants }} 个规格</template></strong>
+              <strong>第 {{ item.row }} 行 · {{ productLabel(item.row, item.model || '无型号') }}<template v-if="item.variants"> · {{ item.variants }} 个规格</template></strong>
               <div>{{ item.dimensions?.join('、') || '无主体尺寸' }} {{ item.parameters?.join('、') }}</div>
               <div v-for="(amount,h) in item.amounts" :key="h">{{ h }} · {{ amount }} 元 {{ item.revisions?.[h] }}</div>
               <div v-if="!Object.keys(item.amounts ?? {}).length">仅建档，不采用报价</div>
@@ -254,12 +301,15 @@ function expand(d: EntryDraft) {
         <p v-if="entry.scope.pictures">
           单独指定 {{ entry.scope.pictures }} 张图，其中共用 {{ entry.scope.shared }} 张，仅留来源 {{ entry.scope.evidence }} 张。
         </p>
+        <details>
+          <summary>查看含税出厂价列</summary>
+          {{ Object.keys(excel.priceColumnRoles).filter(k => excel.priceColumnRoles[k] === 'factory').join('、') || '无' }}
+        </details>
+        <p v-if="entry.recognize || entry.vectorize">
+          入库后将发送新建商品的主图，用于{{ [entry.recognize && '千问识别', entry.vectorize && '生成向量'].filter(Boolean).join('、') }}。外部调用可能产生费用，无主图的商品会跳过。
+        </p>
         <p>仅提交本次勾选商品。已有型号不会自动更新，未完成项保留在原任务。</p>
-        <p v-if="entry.scope.missingModel">未提供厂家型号，独立建档后待补号 {{ entry.scope.missingModel }} 行</p>
-        <p v-if="entry.scope.pending">将独立建档并保留厂号待校正的来源行 {{ entry.scope.pending }} 条</p>
-        <p v-if="entry.scope.omitted">不采用来源报价的行 {{ entry.scope.omitted }} 条</p>
-        <p>含税出厂价列 {{ Object.keys(excel.priceColumnRoles).filter(k => excel.priceColumnRoles[k] === 'factory').join('、') || '无' }}</p>
-      </template>
+      </div>
       <template #action>
         <n-button :disabled="entry.busy" @click="entry.summary = undefined">返回修改</n-button>
         <n-button type="primary" :loading="entry.busy" @click="entry.confirm">确认入库</n-button>
@@ -269,18 +319,29 @@ function expand(d: EntryDraft) {
 </template>
 
 <style scoped>
+.summary-body { display: grid; gap: 9px; max-height: 66vh; overflow: auto; overflow-wrap: anywhere; }
+.summary-body p { margin: 0; }
+.summary-body summary { cursor: pointer; font-weight: 500; }
+.decisions { background: var(--rsdp-warning-bg); padding: 9px 12px; border-radius: var(--rsdp-radius); }
 .review-lines { max-height: 30vh; overflow: auto; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .review-lines > div { padding: 7px 0; border-bottom: 1px solid var(--rsdp-border); }
 .confirm { padding: clamp(14px,2vw,24px); background: var(--rsdp-card-bg); border: 1px solid var(--rsdp-border); border-radius: var(--rsdp-radius-lg); }
 .checklist { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .heading, .footer, .status { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.completed { color: var(--rsdp-success); }
+.footer.settled { position: static; padding-bottom: 0; }
 .heading strong { font-size: 18px; }
 .heading span, .footer span { flex: 1; color: var(--rsdp-text-secondary); font-size: 13px; }
 .status button { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 12px; background: var(--rsdp-bg); border: 1px solid transparent; color: inherit; font-size: 14px; padding: 10px 16px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
 .status b { font-size: 20px; font-weight: 600; }
 .status .attention { color: var(--rsdp-warning); background: var(--rsdp-warning-bg); }
 .status button:hover, .status button[aria-pressed=true] { border-color: currentColor; }
-.options { padding: 14px 16px; border: 1px solid var(--rsdp-border); border-radius: 8px; }
+.heading :deep(.n-input), .heading :deep(.n-select) { flex-shrink: 0; }
+.relations:not(:has(.n-space)) { display: none; }
+.options { font-size: 13px; }
+.options > summary { cursor: pointer; }
+.options > summary span { color: var(--rsdp-text-secondary); margin-left: 8px; }
+.options[open] > summary { margin-bottom: 8px; }
 .draft-name { color: var(--rsdp-text); }
 .product { border-top: 1px solid var(--rsdp-border); padding: 12px 6px; }
 .line { display: grid; grid-template-columns: minmax(200px,1.2fr) minmax(95px,.55fr) minmax(180px,1.7fr) minmax(110px,auto); align-items: center; gap: 12px; overflow-wrap: anywhere; }
@@ -290,6 +351,12 @@ function expand(d: EntryDraft) {
   .footer.docked { position: fixed; inset: auto 0 0; margin: auto; width: min(calc(100% - 80px), 1576px); box-sizing: border-box; padding-left: 24px; border: 1px solid var(--rsdp-border); border-radius: 10px 10px 0 0; box-shadow: 0 -4px 16px rgb(0 0 0 / 4%); }
 }
 @media(max-width: 820px) {
+  .heading span { flex: 1 0 auto; }
+  .heading :deep(.n-input) { order: 1; flex: 1 1 120px; }
+  .heading :deep(.n-select) { order: 2; }
+  .status { gap: 4px; }
+  .status button { flex-direction: column; padding: 5px; gap: 0; font-size: 12px; }
+  .status b { font-size: 16px; }
   .line { grid-template-columns: minmax(0,1fr) auto; }
   .footer span { flex: 100%; }
   .footer { gap: 6px; padding-right: 0; position: static; }

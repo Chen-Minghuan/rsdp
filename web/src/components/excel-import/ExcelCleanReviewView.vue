@@ -34,6 +34,7 @@ interface Props {
 const props = defineProps<Props>()
 const entry = useEntryTask()
 const excel = useExcelImportStore()
+defineExpose({ locate })
 function model(g: PreviewDataGroup) {
   return entryIdentity(excel, byRow.value.get(g.representativeRowIndex)).externalCode ?? g.externalCode
 }

@@ -278,6 +278,16 @@ class EntryExcelIT extends CatalogPriceChecks {
     }
 
     @Test
+    void reviewRepeatedModelsAfterImportingUnrelatedProducts() throws Exception {
+        login();
+        try {
+            EntryReviewChecks.repeatedModels(this);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
     void sharedCoverAndRoundedPriceRequireIndependentConfirmation() throws Exception {
         login();
         try {

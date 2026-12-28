@@ -22,6 +22,7 @@ import ExcelSourcePreview from '@/components/excel-import/ExcelSourcePreview.vue
 import EntrySourceRows from '@/components/excel-import/EntrySourceRows.vue'
 import EntryPriceReview from '@/components/excel-import/EntryPriceReview.vue'
 import EntryBookReview from '@/components/excel-import/EntryBookReview.vue'
+import { useEntryNavigation } from '@/components/excel-import/useEntryNavigation'
 import EntryConfirmation from '@/components/excel-import/EntryConfirmation.vue'
 
 const entry = useEntryTask()
@@ -281,10 +282,7 @@ const { standardFieldOptions, mappingColumns, categoryMappingColumns, mappingRow
 const steps = ['上传报价表', '字段映射', '数据清洗', '确认入库']
 
 // ===== 数据清洗（步骤 3） =====
-/** 只看「商品品类未确定」的行（Step 3→4 被拦截时自动开启） */
-const showOnlyUndetermined = ref(false)
-/** 失败重导：只看失败行过滤（行号来自上次导入失败明细） */
-const showOnlyFailed = ref(false)
+const { showOnlyUndetermined, showOnlyFailed, cleaner, settingsPanel, priceSummary, editSource, openSettings } = useEntryNavigation()
 const failedRowIndexes = computed(() =>
   importFailures.value.map(f => f.rowIndex).filter(n => n > 0)
 )
@@ -296,10 +294,6 @@ function handleFixFailedRows() {
   updateIfExists.value = true
   currentStep.value = 3
 }
-
-watch(() => currentStep.value, (step) => {
-  if (step === 1) showOnlyFailed.value = false
-})
 
 /** 图片预览弹窗状态 */
 const imagePreviewVisible = ref(false)
@@ -546,7 +540,7 @@ async function goToConfirmStep() {
           </template>
           <n-data-table
             :columns="mappingColumns"
-             :data="mappingRows" :scroll-x="870" :bordered="false"
+            :data="mappingRows" :scroll-x="870" :bordered="false"
           />
 
           <n-card v-if="mappingResponse?.categoryMappings && mappingResponse.categoryMappings.length > 0" title="品类名归一" size="small">
@@ -578,6 +572,7 @@ async function goToConfirmStep() {
           <EntrySourceRows v-if="mappingResponse?.entryTask" />
           <EntryBookReview v-if="mappingResponse?.entryTask" :key="mappingResponse.batchId" />
           <ExcelCleanReviewView
+            ref="cleaner"
             :key="mappingResponse?.batchId"
             v-model:show-only-undetermined="showOnlyUndetermined"
             v-model:show-only-failed="showOnlyFailed"
@@ -624,8 +619,8 @@ async function goToConfirmStep() {
     <!-- 步骤 4：价格/工厂配置与导入 -->
     <section v-if="currentStep === 4 && !importResult && !batchRecovering" :inert="entry.busy">
       <n-space vertical :size="16">
-        <details class="panel settings" :open="!!unconfirmedPriceColumns.length || !!(missingProductLevelRowCount && !defaultProductLevel) || !defaultFactoryCode || !mappingResponse?.entryTask">
-          <summary>工厂 {{ defaultFactoryCode || '待选择' }} · 含税出厂价 {{ Object.keys(priceColumnRoles).filter(k => priceColumnRoles[k] === 'factory').join('、') || '未指定' }} · {{ defaultProductLevel || '按原表等级' }} <span>核对价格、默认值和模板</span></summary>
+        <details ref="settingsPanel" class="panel settings" :open="!!unconfirmedPriceColumns.length || !!(missingProductLevelRowCount && !defaultProductLevel) || !defaultFactoryCode || !mappingResponse?.entryTask">
+          <summary>工厂 {{ defaultFactoryCode || '待选择' }} · {{ priceSummary }} · {{ defaultProductLevel || '按原表等级' }} <span>核对价格、默认值和模板</span></summary>
           <div class="settings-body">
             <n-card v-if="displayedPrices.length" title="含税出厂价" size="small">
               <n-space vertical :size="12">
@@ -742,7 +737,7 @@ async function goToConfirmStep() {
           </n-button>
         </n-space>
         <EntryPriceReview v-if="mappingResponse?.entryTask" />
-        <EntryConfirmation v-if="mappingResponse?.entryTask" :categories="categoryOptions" />
+        <EntryConfirmation v-if="mappingResponse?.entryTask" :categories="categoryOptions" @clean="editSource" @settings="openSettings" />
       </n-space>
     </section>
 

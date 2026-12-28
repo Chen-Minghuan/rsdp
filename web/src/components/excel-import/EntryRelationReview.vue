@@ -12,6 +12,7 @@ import { useExcelImportStore } from '@/stores/excelImport'
 const entry = useEntryTask()
 const excel = useExcelImportStore()
 const toast = useMessage()
+defineExpose({ refresh })
 const list = ref<EntryAdvice[]>([])
 const checked = ref<number[]>([])
 const loading = ref(false)

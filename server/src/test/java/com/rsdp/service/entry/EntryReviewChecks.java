@@ -12,6 +12,65 @@ import static org.junit.jupiter.api.Assertions.*;
 final class EntryReviewChecks {
     private EntryReviewChecks() {}
 
+    static void repeatedModels(EntryExcelIT t) throws Exception {
+        var buffer=new ByteArrayOutputStream();
+        String prefix="REVIEW-"+System.nanoTime();
+        try (var book=new XSSFWorkbook()) {
+            var sheet=book.createSheet();
+            var headers=sheet.createRow(0);
+            int col=0;
+            for (String h:List.of("型号","品名","尺寸(mm)","出厂价")) headers.createCell(col++).setCellValue(h);
+            var names=List.of("柯克床","餐椅","单椅","普拉达床","餐椅");
+            for (int i=0;i<names.size();i++) {
+                var row=sheet.createRow(i+1);
+                row.createCell(0).setCellValue(prefix+"-"+i%3);
+                row.createCell(1).setCellValue(names.get(i));
+                row.createCell(2).setCellValue((800+i*10)+"*800*900");
+                row.createCell(3).setCellValue(900+i);
+            }
+            book.write(buffer);
+        }
+        var upload=t.service.upload(new MockMultipartFile("file","分组复核.xlsx","application/octet-stream",buffer.toByteArray()),0);
+        var r=new ExcelAiMappingRequest();
+        String id=upload.getBatchId();
+        r.setBatchId(id);
+        r.setExpectedRevision(upload.getPreviewRevision());
+        r.setDefaultFactoryCode("T001");
+        r.setDefaultProductLevel("A");
+        r.setDefaultMaterialCode("MT");
+        r.setMapping(Map.of("型号","externalCode","品名","productName","尺寸(mm)","dimensions"));
+        r.setCategoryMode(CategoryMode.SINGLE);
+        r.setCategoryHint("FS");
+        r.setPriceColumnSelections(List.of(new PriceColumnSelection("出厂价","factory")));
+        var initial=t.service.save(new EntryTaskRequest(0,r,Map.of()));
+        assertEquals(5,initial.drafts().size());
+        var other=initial.drafts().get(2).id();
+        var first=t.service.preview(id,new EntryTaskRequest.Selection(initial.revision(),List.of(other)));
+        var partial=t.service.confirm(id,new EntryTaskRequest.Confirm(first.token(),UUID.randomUUID()));
+        var original=partial.drafts().get(2);
+        assertEquals("done",original.state(),original.note());
+        var specs=new HashMap<Integer,EntryTaskRequest.Specification>();
+        var pending=new EntryTaskRequest.Specification(null,null,null,"variant",List.of(),false,null,null,null,
+            null,null,false,true,null,false);
+        for (int n:List.of(2,3)) {
+            String issue="同一厂号分属多组，原表行 ["+n+", "+(n+3)+"]，请比对图片、尺寸和材质，核实厂号";
+            for (int row:List.of(n,n+3)) {
+                assertEquals(issue,partial.drafts().get(row-2).note());
+                specs.put(row,pending);
+            }
+            partial=t.service.save(new EntryTaskRequest(partial.revision(),r,Map.copyOf(specs)));
+            assertEquals(specs.size(),partial.drafts().stream().filter(d -> "ready".equals(d.state())).count());
+        }
+        var ids=partial.drafts().stream().filter(d -> "ready".equals(d.state())).map(ProductEntryLedger.Draft::id).toList();
+        var summary=t.service.preview(id,new EntryTaskRequest.Selection(partial.revision(),ids));
+        assertEquals(4,summary.details().size());
+        var done=t.service.confirm(id,new EntryTaskRequest.Confirm(summary.token(),UUID.randomUUID()));
+        assertEquals(original,done.drafts().get(2));
+        assertTrue(done.drafts().stream().allMatch(d -> "done".equals(d.state())),done.drafts().toString());
+        assertEquals(5,done.drafts().stream().map(ProductEntryLedger.Draft::target).distinct().count());
+        assertEquals(4,t.service.reviews(id).size());
+    }
+
     static void verify(EntryExcelIT t) throws Exception {
         var buffer=new ByteArrayOutputStream();
         String model="SC"+System.nanoTime();
