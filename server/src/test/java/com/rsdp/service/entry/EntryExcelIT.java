@@ -268,6 +268,16 @@ class EntryExcelIT extends CatalogPriceChecks {
     }
 
     @Test
+    void sharedCoverAndRoundedPriceRequireIndependentConfirmation() throws Exception {
+        login();
+        try {
+            EntryReviewChecks.verify(this);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
     void verifyPricesUnitsAndImageLifecycle() throws Exception {
         login();
         try (var book = new XSSFWorkbook()) {

@@ -132,8 +132,21 @@ final class ExcelPreviewEdits {
     }
 
     PreviewImageContent loadPreviewImage(String batchId, String tempImageKey) {
-        excelWorkbookFiles.getAccessibleBatch(batchId);
+        var batch=excelWorkbookFiles.getAccessibleBatch(batchId);
         if (!StringUtils.hasText(tempImageKey)) {
+            return null;
+        }
+        // 原格放大查看只接受当前批次、当前工作表实际存在的四段物理定位键。
+        if (tempImageKey.matches("[0-9]{1,7}(,[0-9]{1,7}){3}")) {
+            if (!"entry_draft".equals(batch.getStatus())) return null;
+            String[] index=tempImageKey.split(",");
+            int sheet=Integer.parseInt(index[0]), row=Integer.parseInt(index[1]);
+            if (sheet!=(batch.getSheetIndex()==null?0:batch.getSheetIndex())) return null;
+            for (var ref:previewImages.list(batchId,sheet,row)) {
+                if (!tempImageKey.equals(ref.imageKey())) continue;
+                byte[] bytes=previewImages.read(batchId,ref.imageKey());
+                return bytes==null?null:new PreviewImageContent(bytes,previewImageContentType(ref.extension()));
+            }
             return null;
         }
         // 临时图片扩展名在存储时已规范化为 web 格式；按 key 反查文件，

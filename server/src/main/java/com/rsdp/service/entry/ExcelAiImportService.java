@@ -339,6 +339,10 @@ public class ExcelAiImportService {
             bytes=previewImages.read(batch.getBatchId(),key);
             type=ExcelPreviewEdits.previewImageContentType(ref.extension());
         }
+        return storeEntryImage(row,hash,product,bytes,type);
+    }
+
+    private String storeEntryImage(int row,String hash,String product,byte[] bytes,String type) {
         if (bytes==null || !hash.equals(ExcelPreviewImages.contentHash(bytes)) || ImageDimensions.read(bytes)==null)
             throw new BusinessException("原图失效或无法解码");
         var stored=excelRowImages.storeImages(List.of(new DownloadedImage("entry:"+row,bytes,type,false,false,hash)),new ArrayList<>());
@@ -412,7 +416,9 @@ public class ExcelAiImportService {
         return ExcelRowValidation.matchPositioning(row, value, dictCache);
     }
 
-    record EntryRows(List<Map<String,String>> values) {}
+    record EntryRows(List<Map<String,String>> values, Map<String,Integer> sharedPhotos) {
+        EntryRows(List<Map<String,String>> values) { this(values,Map.of()); }
+    }
 
     record EntryLine(int row, List<String> variants, List<String> supplies, List<String> hashes,
                      String dimensions, List<EntryDimensions.Fact> measurements, List<String> colors,
@@ -458,6 +464,7 @@ public class ExcelAiImportService {
         var skipped = request.getSkipRows() == null ? Set.<Integer>of() : new HashSet<>(request.getSkipRows());
         var selections = request.getRowCategorySelections() == null ? Map.<Integer,String>of() : request.getRowCategorySelections();
         List<ProductEntryLedger.Input> result = new ArrayList<>();
+        var sharedPhotos=new EntrySharedPhotos(excelWorkbookFiles,batch,layout);
         for (var group : groups.values()) {
             var numbers = group.stream().map(r -> ExcelRowRules.resolveDisplayRowIndex(r,-1)).toList();
             var included = group.stream().filter(r -> !skipped.contains(ExcelRowRules.resolveDisplayRowIndex(r,-1))).toList();
@@ -539,7 +546,8 @@ public class ExcelAiImportService {
             if (included.stream().map(row->form.specifications()==null?null:form.specifications().get(ExcelRowRules.resolveDisplayRowIndex(row,-1)))
                     .map(spec->spec!=null && spec.pendingModel()).distinct().count()>1)
                 issues.add("同款各行需统一确认厂号是否待校正");
-            result.add(new ProductEntryLedger.Input(numbers,new EntryRows(included),
+            var sources = sharedPhotos.resolve(numbers,skipped,form,issues);
+            result.add(new ProductEntryLedger.Input(numbers,new EntryRows(included,sources),
                 issues.isEmpty() ? null : String.join("、",issues),included.isEmpty()));
         }
         return result;
@@ -567,6 +575,14 @@ public class ExcelAiImportService {
             sheet = new ExcelRowInput.Sheet(batch, request, mapping,
                 excelSnapshotGroups.computeMappingHash(mapping, request.getCategoryMapping()),
                 embedded.images(), excelBatchData.preloadDicts(), excelPhysicalLayout.loadPhysicalLayout(bytes, batch));
+        }
+
+        String sharedImage(int row,String hash,String product) {
+            var image=sheet.embeddedImages().getOrDefault(sheet.sheetIndex()+","+(row-1), List.of()).stream()
+                .filter(img -> sheet.physicalLayout()!=null && sheet.physicalLayout().imageColumns().contains(img.colIndex()))
+                .filter(img -> hash.equals(ExcelPreviewImages.contentHash(img.bytes())))
+                .findFirst().orElseThrow(() -> new BusinessException("来源款图已变化，请重新核对"));
+            return storeEntryImage(row,hash,product,image.bytes(),ExcelPreviewEdits.previewImageContentType(image.extension()));
         }
 
         EntryResult write(EntryRows input, Map<Integer,com.rsdp.dto.request.EntryTaskRequest.Specification> specs) {

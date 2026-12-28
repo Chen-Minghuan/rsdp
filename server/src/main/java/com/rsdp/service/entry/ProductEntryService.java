@@ -47,10 +47,10 @@ public class ProductEntryService {
 
     public record Task(String id, String fileName, long revision, List<com.rsdp.dto.response.PriceColumnInfo> prices, EntryTaskRequest form,
                        List<ProductEntryLedger.Draft> drafts, ProductEntryLedger.Receipt active) {}
-    public record Summary(UUID token, int products, int rows, String factory, int references) {
+    public record Summary(UUID token, int products, int rows, String factory, int references, List<EntryReview> details) {
         /** 兼容此前不包含复用行的确认摘要。 */
         public Summary(UUID token,int products,int rows,String factory) {
-            this(token,products,rows,factory,0);
+            this(token,products,rows,factory,0,List.of());
         }
     }
     private record Frozen(long preview, Map<Integer,List<String>> images) {}
@@ -427,7 +427,7 @@ public class ProductEntryService {
             if (reference(form,group.rows())==null) return group;
             int row=group.rows().getFirst();
             var spec=spec(form,row);
-            if (spec.pendingModel() || spec.primary() || !"single".equals(spec.kind())
+            if (spec.pendingModel() || spec.missingModel() || spec.rowAction()!=null || spec.primary() || !"single".equals(spec.kind())
                 || spec.pictures()!=null && !spec.pictures().isEmpty()
                 || request.getPreviewEdits()!=null && request.getPreviewEdits().stream().anyMatch(v->v.getRowIndex()==row))
                 throw new BusinessException("第 "+row+" 行引用与独立编辑冲突，请先撤销其中一项");
@@ -459,6 +459,7 @@ public class ProductEntryService {
         var token = ledger.preview(id,owner(),selection.revision(),selection.ids(),frozen(batch,form));
         var selected = new HashSet<>(selection.ids());
         int count = 0, reused = 0;
+        var reviewed=new LinkedHashSet<UUID>();
         for (var draft : ledger.drafts(id)) {
             if (!selected.contains(draft.id())) continue;
             var included = new HashSet<>(draft.rows());
@@ -475,6 +476,7 @@ public class ProductEntryService {
                 reused++;
                 continue;
             }
+            reviewed.add(draft.id());
             var specs = specifications(form,included);
             EntryComposition.validate(specs);
             composition.verifyReferences(batch.getFactoryCode(),specs);
@@ -505,7 +507,17 @@ public class ProductEntryService {
             }
             books.check(form,included,primaries);
         }
-        return new Summary(token,selected.size()-reused,count,batch.getFactoryCode(),reused);
+        var details=new ArrayList<EntryReview>();
+        if (!reviewed.isEmpty()) {
+            var prices=excel.entryPrices(batch,form.settings(),false);
+            db.query("SELECT payload_cipher FROM product_entry_draft WHERE task_id=? AND draft_id=ANY(?)",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+                    var input=ledger.open(rs.getString(1),ExcelAiImportService.EntryRows.class);
+                    details.addAll(EntryReview.describe(input,form,prices));
+                },id,reviewed.toArray(UUID[]::new));
+            details.sort(Comparator.comparingInt(EntryReview::row));
+        }
+        return new Summary(token,selected.size()-reused,count,batch.getFactoryCode(),reused,details);
     }
 
     private int operatorVersion() {
@@ -549,7 +561,7 @@ public class ProductEntryService {
             composition.verifyReferences(batch.getFactoryCode(),specs);
             var result = writer.write(input,specs);
             composition.save(batch.getFactoryCode(),specs,result.lines());
-            bind(work.id(),batch,form,result,joint);
+            bind(work.id(),batch,form,result,joint,input.sharedPhotos(),writer);
             books.complete(joint,result.target());
             String note=result.note();
             if (!media.finish(work.id(),result.target(),form) && (form.recognize() || form.vectorize()))
@@ -571,7 +583,8 @@ public class ProductEntryService {
         return value==null ? new Specification(null,null,null,"variant",List.of(),false) : value;
     }
 
-    private void bind(UUID draft, ExcelImportBatch batch, EntryTaskRequest form, ExcelAiImportService.EntryResult result, EntryBook.Source joint) {
+    private void bind(UUID draft, ExcelImportBatch batch, EntryTaskRequest form, ExcelAiImportService.EntryResult result, EntryBook.Source joint,
+                      Map<String,Integer> sharedPhotos, ExcelAiImportService.EntryWriter writer) {
         var specs = specifications(form,result.lines().stream().map(ExcelAiImportService.EntryLine::row).toList());
         var decisions = pictures(specs);
         var found = new HashSet<String>();
@@ -643,21 +656,38 @@ public class ProductEntryService {
                 }
             }
         }
+        if (sharedPhotos!=null) for (var source:sharedPhotos.entrySet()) {
+            String hash=source.getKey();
+            var decision=decisions.get(hash);
+            if (decision==null) throw new BusinessException("共用图片选择已变化，请重新核对");
+            if (!found.add(hash) || (!"style".equals(decision.role()) && decision.targets().isEmpty())) continue;
+            String id=writer.sharedImage(source.getValue(),hash,result.target());
+            var locator=mapper.createObjectNode().put("batch",batch.getBatchId()).put("sheet",batch.getSheetIndex())
+                .put("row",source.getValue()).put("revision",batch.getPreviewRevision()).put("shared",true);
+            db.update("INSERT INTO image_occurrence VALUES(?,?,?,?::jsonb)",UUID.randomUUID(),draft,id,locator.toString());
+            bindSelectedImage(id,result.target(),decision,variants);
+        }
         if (joint!=null) for (int row:variants.keySet()) {
             var match=form.book().rows().get(row);
             if (match==null || match.pictures()==null) continue;
             for (var item:match.pictures().entrySet()) {
                 var pic=item.getValue();
                 String image=books.image(result.target(),item.getKey(),draft);
-                if ("style".equals(pic.role())) {
-                    bindImage(image,result.target(),null,pic.role(),pic.primary());
-                    if (pic.primary()) db.update("UPDATE image_assets SET is_primary=(image_id=?) WHERE rspu_id=? AND deleted_at IS NULL",
-                        image,result.target());
-                } else for (int target:pic.targets()) for (String variant:variants.get(target))
-                    bindImage(image,result.target(),variant,pic.role(),pic.primary());
+                bindSelectedImage(image,result.target(),pic,variants);
             }
         }
         if (!found.containsAll(decisions.keySet())) throw new BusinessException("来源图片已变更，请重新核对选图");
+    }
+
+    private void bindSelectedImage(String image,String product,EntryTaskRequest.Picture pic,Map<Integer,List<String>> variants) {
+        if ("style".equals(pic.role())) {
+            bindImage(image,product,null,pic.role(),pic.primary());
+            if (pic.primary()) db.update("UPDATE image_assets SET is_primary=(image_id=?) WHERE rspu_id=? AND deleted_at IS NULL",
+                image,product);
+        } else for (int target:pic.targets()) {
+            if (!variants.containsKey(target)) throw new BusinessException("图片目标不属于本款");
+            for (String variant:variants.get(target)) bindImage(image,product,variant,pic.role(),pic.primary());
+        }
     }
 
     private void bindImage(String image,String target,String variant,String role,boolean primary) {
