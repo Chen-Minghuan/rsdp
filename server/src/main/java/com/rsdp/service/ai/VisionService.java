@@ -177,7 +177,7 @@ public class VisionService {
 
     // 旧缓存没有标明模拟来源，不能在切回真实模型后复用。
     /** 返回单品建议的模型和规则版本。 */
-    public String suggestionVersion() { return model+"/single-suggest-v3"; }
+    public String suggestionVersion() { return model+"/single-suggest-v4"; }
 
     /** 判断是否使用模拟模型。 */
     public boolean simulated() { return mockEnabled; }

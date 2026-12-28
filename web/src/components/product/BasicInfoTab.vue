@@ -6,9 +6,12 @@ import { getSixDimSchema, sixDimValues } from '@/utils/sixDimLabels'
 import { SIX_DIM_KEYS, useSixDimCatalog } from '@/composables/useSixDimCatalog'
 import { categoryPathText, colorSwatch, dictLabel, dimensionLabel, productTypeLabel } from '@/utils/productDetail'
 import { entryTermHint, entryTypeHint } from '@/utils/sixDimGuidance'
+import { needsArmCheck } from '@/utils/seatEvidence'
+import SeatSideReview from './SeatSideReview.vue'
 
 const props = defineProps<{
   detail: ProductDetail
+  canEdit?: boolean
   styleOptions: DictItem[]
   materialOptions: DictItem[]
   fabricOptions: DictItem[]
@@ -16,6 +19,7 @@ const props = defineProps<{
   colorOptions: DictItem[]
   priceBandOptions: DictItem[]
 }>()
+const emit = defineEmits<{ saved: [] }>()
 
 const rspu = computed(() => props.detail.rspu)
 const category = computed(() => rspu.value.categoryCode)
@@ -97,6 +101,11 @@ const dimensions = computed(() => {
       <dd :class="{ missing: !dim.value }">{{ dim.value || '未标注' }}</dd>
     </div>
   </dl>
+  <SeatSideReview
+    v-if="canEdit && category === 'FS' && type === 'ARMCHAIR' && needsArmCheck(rspu.sixDimTags?.C)"
+    :master="rspu" :dining="types.some(t => t.code === 'DINING_CHAIR') && dicts.C?.some(d => d.dictCode === 'FS-无扶手' && d.status !== 'disabled')"
+    @saved="emit('saved')"
+  />
   <p v-if="error" role="alert">部分字典加载失败，已保留原始编码。{{ error }}</p>
   <div v-if="expanded" class="definitions">
     <p v-if="selectedType?.aliases?.length">类型别名 · {{ selectedType.aliases.join('、') }}</p>

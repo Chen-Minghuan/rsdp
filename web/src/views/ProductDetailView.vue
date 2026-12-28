@@ -784,6 +784,7 @@ onBeforeUnmount(() => confirmation?.destroy())
               </div>
               <BasicInfoTab
                 :key="rspuId" :detail="detail"
+                :can-edit="canUpdateProduct && canManageProduct && detail.rspu.status !== 'processing'" @saved="loadDetail"
                 :style-options="positioningOptions" :material-options="materialOptions"
                 :fabric-options="fabricOptions" :scene-options="sceneOptions"
                 :color-options="colorOptions" :price-band-options="priceBandOptions"

@@ -333,8 +333,14 @@ public class ProductAiReview {
                 }
                 missing.retainAll(suggestions.keySet());
                 missing.removeAll(rejected);
+                // 旧任务也要复核，泛称和兜底词不能作为扶手椅的独立依据。
+                boolean verifyArms=SeatEvidence.needsReview(result,tags.get("C"));
+                if (verifyArms) {
+                    missing.remove("C");
+                    if ("ARMCHAIR".equals(row.get("typeCode"))) missing.remove("type");
+                }
                 row.put("missingFields",missing);
-                boolean complete=dimensions.stream().allMatch(key->!tags.getOrDefault(key,List.of()).isEmpty()
+                boolean complete=!verifyArms && dimensions.stream().allMatch(key->!tags.getOrDefault(key,List.of()).isEmpty()
                     && ("clear".equals(levels.path(key).asText()) || inferred.contains(key)));
                 if (Boolean.TRUE.equals(row.get("running"))) row.put("reviewReason","新任务处理中");
                 else if (!rejected.isEmpty()) row.put("reviewReason","抽检判错 "+String.join("、",rejected));

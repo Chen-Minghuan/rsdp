@@ -267,6 +267,7 @@ class VisionServiceTest {
         assertThat(prediction.productType()).isEqualTo("WRITING_DESK");
         verify(postRequestedFor(urlEqualTo("/chat/completions"))
             .withRequestBody(matchingJsonPath("$.messages[1].content[1].text", containing("DK(书桌/写字台)")))
+            .withRequestBody(matchingJsonPath("$.messages[1].content[1].text", containing("座下横档")))
             .withRequestBody(matchingJsonPath("$.messages[1].content[1].text", containing("WRITING_DESK"))));
     }
 

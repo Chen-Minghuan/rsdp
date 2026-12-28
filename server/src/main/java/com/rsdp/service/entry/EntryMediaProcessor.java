@@ -188,16 +188,26 @@ public class EntryMediaProcessor {
                 log.warn("二级类型建议不可用，沿用一级品类 task={}",id);
             }
         }
-        var labels=vision.recognizeTypedImage(new ByteArrayInputStream(bytes),null,category,type);
+        // 首轮猜测的扶手椅会把“无扶手”从词表中排除。先独立识别两侧，再用已证实的类型做本地校验。
+        boolean verifyArms="FS".equals(category) && "ARMCHAIR".equals(type) && !result.hasNonNull("knownType");
+        var labels=vision.recognizeTypedImage(new ByteArrayInputStream(bytes),null,category,verifyArms ? null : type);
         // 在独立对象上校验建议，避免变更已保存的分类或六维。
         var scope=new RspuMaster();
         scope.setCategoryCode(category);
-        scope.setProductTypeCode(type);
+        scope.setProductTypeCode(verifyArms ? null : type);
         var prediction=persistence.reviewSuggestions(scope,labels);
+        if (verifyArms) {
+            if (SeatEvidence.specificArms(prediction.tags().get("C"),prediction.certainty().get("C"))) {
+                scope.setProductTypeCode(type);
+                prediction=persistence.reviewSuggestions(scope,labels);
+            } else {
+                result.remove(java.util.List.of("suggestedType","suggestedTypeName","typeConfidence"));
+            }
+        }
         // 缺少逐维自评时保留已通过词表的候选供追溯，禁止把它当作有依据的推测采纳。
         var levels=new java.util.LinkedHashMap<>(prediction.certainty());
         levels.replaceAll((axis,level)->labels.getSixDimCertainty().containsKey(axis)?level:"unknown");
-        result.put("promptVersion","product-v2");
+        result.put("promptVersion","product-v3");
         result.put("categoryCode",category).put("style",labels.getStyle()).put("imageRevision",revision);
         result.put("suggestedStyle",dicts.resolveCodeByName("style",labels.getStyle()));
         result.put("confidence",labels.getConfidence());
