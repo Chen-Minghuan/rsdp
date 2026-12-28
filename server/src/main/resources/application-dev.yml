@@ -16,7 +16,7 @@ rsdp:
     key: ${RSDP_ENCRYPTION_KEY}
 
   ai:
-    api-key: ${DASHSCOPE_API_KEY}
+    api-key: ${DASHSCOPE_API_KEY:}
     # 本机无真实 DashScope Key 时可启用 AI Mock，避免外部 AI 调用失败。
     mock:
       enabled: ${RSDP_AI_MOCK_ENABLED:false}
