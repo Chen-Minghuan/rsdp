@@ -3,10 +3,13 @@ import {
   NAlert, NButton, NCheckbox, NEmpty, NInput, NModal,
   NPagination, NRadioButton, NRadioGroup, NSelect, NSpace, NText
 } from 'naive-ui'
+import { entryIdentity, entrySearchText } from '@/utils/entryIdentity'
 import { rowNumbers, unitConflict } from '@/utils/entryDisplay'
 import { computed, ref, watch } from 'vue'
 import { useEntryTask } from '@/stores/entryTask'
 import { useExcelImportStore } from '@/stores/excelImport'
+import EntryBookReview from './EntryBookReview.vue'
+import EntryConflictLinks from './EntryConflictLinks.vue'
 import EntryMediaJobs from './EntryMediaJobs.vue'
 import type { DictItem } from '@/types/dict'
 import EntryFollowup from './EntryFollowup.vue'
@@ -17,22 +20,44 @@ import type { EntryDraft } from '@/types/entryTask'
 defineProps<{ categories: DictItem[] }>()
 const entry = useEntryTask()
 const excel = useExcelImportStore()
+const bookPanel = ref<InstanceType<typeof EntryBookReview>>()
+function bookRow(d: EntryDraft) {
+  const rows = d.rows.filter(n => !excel.skippedRows.has(n))
+  const linked = rows.map(n => entry.book?.rows[n]).filter(m => !!m)
+  return linked.find(m => !m.checked)?.sourceRow ?? linked[0]?.sourceRow ?? rows[0]
+}
+const quoted = computed(() => (entry.summary?.details ?? []).map(r => Object.keys(r.amounts ?? {}).length).filter(Boolean))
 const query = ref('')
 const page = ref(1)
 const filter = ref('remaining')
 const labels = { ready: '可入库', blocked: '待核实', done: '已入库', failed: '写入失败', excluded: '已排除' }
-const names = computed(() => new Map(excel.previewGroups.flatMap(group =>
-  group.variants.map(row => [row.rowIndex, [group.externalCode, group.productName].filter(Boolean).join(' · ')] as const))))
+const names = computed(() => new Map(excel.previewData.map(row => {
+  const identity = entryIdentity(excel, row)
+  const name = entry.specs[row.rowIndex]?.name || identity.productName || row.suggestedName
+  return [row.rowIndex, [...new Set([identity.externalCode, name].filter(Boolean))].join(' · ')] as const
+})))
 const title = (draft: EntryDraft) => draft.rows[0] < 0
   ? '画册拆款 #' + -draft.rows[0] + ' · 仅建档'
-  : entry.specs[draft.rows[0]]?.name || names.value.get(draft.rows[0]) || '第 ' + draft.rows[0] + ' 行'
+  : names.value.get(draft.rows.find(n => !excel.skippedRows.has(n)) ?? draft.rows[0]) || '第 ' + draft.rows[0] + ' 行'
+const index = computed(() => new Map(excel.previewData.map(r => [r.rowIndex, entrySearchText(excel, r, entry.specs[r.rowIndex])])))
+const keyword = computed(() => query.value.normalize('NFKC').trim().toLowerCase())
+function matchesSearch(d: EntryDraft) {
+  const text = keyword.value
+  return !text || title(d).toLowerCase().includes(text) || d.rows.some(n =>
+    String(n) === text || index.value.get(entry.book?.rows[n]?.sourceRow ?? n)?.includes(text))
+}
 const matches = computed(() => (entry.task?.drafts ?? []).filter(d =>
   (filter.value === 'all' || (filter.value === 'remaining' ? !['done', 'excluded'].includes(d.state) : d.state === filter.value))
-  && (title(d) + ' ' + d.rows.join(' ')).toLowerCase().includes(query.value.toLowerCase().trim())))
+  && matchesSearch(d)))
 const available = computed(() => matches.value.filter(d => ['ready', 'failed'].includes(d.state)))
 const visible = computed(() => matches.value.slice((page.value - 1) * 25, page.value * 25))
 const otherSelections = computed(() => entry.selected.filter(id => !visible.value.some(d => d.id === id)).length)
-watch([query, filter, () => entry.task?.revision], () => { page.value = 1 })
+watch([query, filter, () => entry.task?.id], () => { page.value = 1 })
+watch(() => matches.value.length, n => { page.value = Math.min(page.value, Math.max(1, Math.ceil(n / 25))) })
+const completedSearch = computed(() => {
+  const results = entry.task?.drafts.filter(d => d.state !== 'excluded' && matchesSearch(d)) ?? []
+  return results.length > 0 && results.every(d => d.state === 'done')
+})
 function toggle(id: string, value: boolean) {
   entry.selected = value ? Array.from(new Set([...entry.selected, id])) : entry.selected.filter(v => v !== id)
 }
@@ -60,23 +85,13 @@ async function markMillimeters(d: EntryDraft) {
 }
 const expanded = ref('')
 function expand(d: EntryDraft) {
-  if (expanded.value === d.id) {
-    expanded.value = ''
-    return
-  }
-  for (const row of d.rows) {
-    const source = excel.previewData.find(r => r.rowIndex === row)
-    entry.specs[row] ??= { imageRole: 'variant', primary: false, shareWith: [] }
-    entry.specs[row].name ??= source?.suggestedName
-    entry.specs[row].structure ??= source?.suggestedStructure || undefined
-    entry.specs[row].finish ??= source?.suggestedFinish
-  }
-  expanded.value = d.id
+  expanded.value = expanded.value === d.id ? '' : d.id
 }
 </script>
 
 <template>
   <section v-if="entry.task" class="confirm">
+    <EntryBookReview v-if="entry.book" ref="bookPanel" compact />
     <div class="checklist">
       <div class="heading">
         <strong>入库清单 · {{ entry.task.drafts.length }} 款</strong>
@@ -121,11 +136,11 @@ function expand(d: EntryDraft) {
       <n-space v-if="entry.done.length" align="center">
         <strong>本次录入结果</strong>
         <span>已入库 {{ counts.done }} / {{ entry.task.drafts.length }} 款</span>
-        <n-button
-          v-if="counts.blocked || counts.failed" size="small" secondary type="warning"
-          @click="query = ''; filter = counts.blocked ? 'blocked' : 'failed'"
-        >
-          处理异常 · 待核实 {{ counts.blocked }} / 写入失败 {{ counts.failed }}
+        <n-button v-if="counts.blocked" size="small" secondary type="warning" @click="query = ''; filter = 'blocked'">
+          待核实 {{ counts.blocked }}
+        </n-button>
+        <n-button v-if="counts.failed" size="small" secondary type="error" @click="query = ''; filter = 'failed'">
+          写入失败 {{ counts.failed }}
         </n-button>
         <n-button size="small" @click="$router.push({ name: 'ProductList', query: { entryBatch: entry.task.id } })">查看本批商品</n-button>
       </n-space>
@@ -136,7 +151,7 @@ function expand(d: EntryDraft) {
       <EntryFollowup v-if="entry.done.length && !entry.task.active" :key="entry.task.id" />
       <EntryRelationReview v-if="entry.missing.length && !entry.task.active" :key="entry.task.id" />
       <n-space align="center">
-        <n-input v-model:value="query" clearable placeholder="搜索型号、商品名或行号" />
+        <n-input v-model:value="query" clearable placeholder="搜索型号、商品名、行号或规格" />
         <n-select
           v-model:value="filter" style="width: 140px" :options="[
             { label: '未完成', value: 'remaining' }, { label: '全部', value: 'all' },
@@ -144,7 +159,8 @@ function expand(d: EntryDraft) {
           ]"
         />
         <n-button :disabled="!available.length" @click="selectAvailable">选择结果中可入库的 {{ available.length }} 件</n-button>
-        <n-button text @click="entry.selected = []">清空选择</n-button>
+        <n-button text :disabled="!entry.selected.length" @click="entry.selected = []">清空选择</n-button>
+        <n-button text :disabled="!query && filter === 'all'" @click="query = ''; filter = 'all'">清除筛选</n-button>
       </n-space>
       <div>
         <div v-for="d in visible" :key="d.id" class="product">
@@ -174,13 +190,21 @@ function expand(d: EntryDraft) {
             <n-button v-else-if="d.rows[0] > 0 && !d.target && d.state !== 'excluded'" text @click="expand(d)">{{ expanded === d.id ? '收起 ↑' : '核对规格与图片 ↓' }}</n-button>
             <n-text v-else depth="3">{{ d.target }}</n-text>
           </div>
+          <div v-for="n in d.rows.filter(n => entry.bookWarnings[n] && entry.book?.rows[n] && !entry.book.rows[n].checked)" :key="n">
+            <n-text type="warning">{{ entry.bookWarnings[n] }}</n-text>
+          </div>
+          <EntryConflictLinks v-if="d.state === 'blocked'" :draft="d.id" />
+          <n-button
+            v-if="entry.book && !d.target && d.state !== 'excluded' && !entry.task.active" size="small" secondary
+            :disabled="entry.busy" @click="bookPanel?.launch(bookRow(d), d.rows[0] < 0 ? entry.book?.rows[d.rows[0]]?.candidate : undefined)"
+          >去核对画册 · 第 {{ bookRow(d) }} 行</n-button>
           <EntrySpecificationEditor
             v-if="expanded === d.id && !d.target" :key="d.id"
             :rows="d.rows.filter(n => !excel.skippedRows.has(n))"
           />
         </div>
       </div>
-      <n-empty v-if="!matches.length" :description="entry.missing.length ? '无匹配商品' : '没有待处理商品'" />
+      <n-empty v-if="!matches.length" :description="completedSearch ? '已完成，可查看本批商品' : '没有匹配项，请检查搜索词或清除筛选'" />
       <n-pagination v-if="matches.length > 25" v-model:page="page" :item-count="matches.length" :page-size="25" />
       <div class="footer" :class="{ docked: visible.length > 6 || expanded }">
         <span>
@@ -207,6 +231,21 @@ function expand(d: EntryDraft) {
           入库后将发送新建商品的主图，用于{{ [entry.recognize && '千问识别', entry.vectorize && '生成向量'].filter(Boolean).join('、') }}。外部调用可能产生费用，无主图的商品会跳过。
         </p>
         <p>工厂 {{ entry.summary.factory }}，本次新建 {{ entry.summary.products }} 款，复用 {{ entry.summary.references ?? 0 }} 项，涉及 {{ entry.summary.rows }} 行资料。</p>
+        <p v-if="quoted.length">预计采用 {{ quoted.reduce((sum,n) => sum + n, 0) }} 格含税出厂价，涉及 {{ quoted.length }} 行。</p>
+        <n-alert v-else-if="entry.summary.details" type="warning">本次仅建档或复用，不新增供应报价。</n-alert>
+        <details v-if="entry.summary.details?.length" open>
+          <summary>按原表行核实型号、尺寸、含税价与共图</summary>
+          <div class="review-lines">
+            <div v-for="item in entry.summary.details" :key="item.row">
+              <strong>第 {{ item.row }} 行 · {{ item.model || '无型号' }}<template v-if="item.variants"> · {{ item.variants }} 个规格</template></strong>
+              <div>{{ item.dimensions?.join('、') || '无主体尺寸' }} {{ item.parameters?.join('、') }}</div>
+              <div v-for="(amount,h) in item.amounts" :key="h">{{ h }} · {{ amount }} 元 {{ item.revisions?.[h] }}</div>
+              <div v-if="!Object.keys(item.amounts ?? {}).length">仅建档，不采用报价</div>
+              <div v-if="item.imageSources?.length">采用第 {{ rowNumbers(item.imageSources) }} 行共图</div>
+            </div>
+          </div>
+        </details>
+        <p v-if="entry.scope.covers">已明确选定 {{ entry.scope.covers }} 张主图。</p>
         <p v-if="entry.scope.modules || entry.scope.bundles">
           模块 {{ entry.scope.modules }} 行，整套 {{ entry.scope.bundles }} 行。有整套报价时不叠加模块价格。
         </p>
@@ -216,6 +255,7 @@ function expand(d: EntryDraft) {
           单独指定 {{ entry.scope.pictures }} 张图，其中共用 {{ entry.scope.shared }} 张，仅留来源 {{ entry.scope.evidence }} 张。
         </p>
         <p>仅提交本次勾选商品。已有型号不会自动更新，未完成项保留在原任务。</p>
+        <p v-if="entry.scope.missingModel">未提供厂家型号，独立建档后待补号 {{ entry.scope.missingModel }} 行</p>
         <p v-if="entry.scope.pending">将独立建档并保留厂号待校正的来源行 {{ entry.scope.pending }} 条</p>
         <p v-if="entry.scope.omitted">不采用来源报价的行 {{ entry.scope.omitted }} 条</p>
         <p>含税出厂价列 {{ Object.keys(excel.priceColumnRoles).filter(k => excel.priceColumnRoles[k] === 'factory').join('、') || '无' }}</p>
@@ -229,6 +269,8 @@ function expand(d: EntryDraft) {
 </template>
 
 <style scoped>
+.review-lines { max-height: 30vh; overflow: auto; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.review-lines > div { padding: 7px 0; border-bottom: 1px solid var(--rsdp-border); }
 .confirm { padding: clamp(14px,2vw,24px); background: var(--rsdp-card-bg); border: 1px solid var(--rsdp-border); border-radius: var(--rsdp-radius-lg); }
 .checklist { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .heading, .footer, .status { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }

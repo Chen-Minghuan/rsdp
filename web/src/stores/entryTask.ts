@@ -26,6 +26,7 @@ export const useEntryTask = defineStore('entryTask', () => {
   const summary = ref<EntrySummary>()
   const references = ref<Record<number, EntryComponent>>({})
   const book = ref<EntryForm['book']>()
+  const bookWarnings = ref<Record<number, string>>({})
   const specs = ref<Record<number, EntrySpec>>({})
   const missing = computed(() => task.value?.drafts.filter(d => d.state !== 'done' && d.state !== 'excluded') ?? [])
   const done = computed(() => task.value?.drafts.filter(d => d.state === 'done') ?? [])
@@ -40,6 +41,7 @@ export const useEntryTask = defineStore('entryTask', () => {
     task.value = undefined
     specs.value = {}
     book.value = undefined
+    bookWarnings.value = {}
     reviewMode.value = 'manual'
     recognize.value = true
     vectorize.value = true
@@ -72,6 +74,8 @@ export const useEntryTask = defineStore('entryTask', () => {
     const associated = rows.flatMap(n => Object.values(book.value?.rows[n]?.pictures ?? {}))
     const pictures = rules.flatMap(s => Object.values(s.pictures ?? {})).concat(associated)
     return {
+      covers: pictures.filter(p => p.primary).length,
+      missingModel: rules.filter(s => s.missingModel).length,
       pending: rules.filter(s => s.pendingModel).length,
       omitted: rules.filter(s => s.omitQuote).length,
       modules: rules.filter(s => s.kind === 'module').length,
@@ -155,13 +159,19 @@ export const useEntryTask = defineStore('entryTask', () => {
       edits.set(e.rowIndex, row)
     }
     const prices = Object.keys(excel.priceColumnRoles).sort()
+    const sources = new Map(excel.previewData.map(r => [r.rowIndex, r.rawValues]))
     for (const { sourceRow: row } of Object.values(book.value.rows)) {
       if (snapshots.has(row)) continue
       const values = edits.get(row) ?? {}
+      const raw = sources.get(row)
+      const spec = specs.value[row]
+      const affected = prices.filter(h => !raw || Object.hasOwn(values, h) || raw[h]?.trim())
       snapshots.set(row, {
-        fields: JSON.stringify(values),
-        prices: JSON.stringify(prices.map(h => [h, excel.priceColumnRoles[h], Object.hasOwn(values, h), values[h]])),
-        images: JSON.stringify(excel.rowImageOverrides[row] ?? [])
+        fields: JSON.stringify([!!spec?.omitQuote, spec?.unit, Object.entries(excel.confirmedMapping).filter(([, f]) =>
+          f?.split(',').some(key => ['externalCode', 'dimensions'].includes(key.trim()))), values]),
+        prices: JSON.stringify(affected.map(h => [h, excel.priceColumnRoles[h], Object.hasOwn(values, h), values[h]])),
+        images: JSON.stringify([excel.rowImageOverrides[row] ?? [], spec?.imageRole ?? 'variant',
+          !!spec?.primary, spec?.shareWith ?? [], spec?.pictures ?? {}])
       })
     }
     return snapshots
@@ -172,8 +182,12 @@ export const useEntryTask = defineStore('entryTask', () => {
       const next = after.get(match.sourceRow)
       if (!prev || !next || locked.value.has(match.sourceRow)) continue
       if (prev.prices !== next.prices && +key < 0) match.originalQuoteVerified = false
-      if (!locked.value.has(+key) &&
-        (prev.fields !== next.fields || prev.images !== next.images || prev.prices !== next.prices)) match.checked = false
+      const reason = prev.prices !== next.prices ? '报价或用途' : prev.images !== next.images ? '图片'
+        : prev.fields !== next.fields ? '型号、尺寸或原表字段' : ''
+      if (!locked.value.has(+key) && reason && match.checked) {
+        bookWarnings.value[+key] = '第 ' + match.sourceRow + ' 行' + reason + '已变，已保留选图，请重新核对'
+        match.checked = false
+      }
     }
   })
 
@@ -268,6 +282,7 @@ export const useEntryTask = defineStore('entryTask', () => {
       excel.rowImageOverrides = Object.fromEntries(data.rows.map(row => [row.rowIndex, row.overrideImageAssetIds ?? []]))
       task.value = saved
       // 保留服务端分组快照，撤回后再选择同一候选仍能找到原拆款编号。
+      bookWarnings.value = {}
       book.value = saved.form.book ? structuredClone(saved.form.book) : undefined
       specs.value = saved.form.specifications ?? {}
       reviewMode.value = saved.form.reviewMode ?? 'manual'
@@ -352,6 +367,6 @@ export const useEntryTask = defineStore('entryTask', () => {
     return changed
   }
 
-  return { task, records, book, reviewMode, recognize, vectorize, selected, specs, references, adopt, scope, busy, summary, missing, done, locked, eligible, dirty, savedAt,
+  return { task, records, book, bookWarnings, reviewMode, recognize, vectorize, selected, specs, references, adopt, scope, busy, summary, missing, done, locked, eligible, dirty, savedAt,
     removeRecord, resume, preview, confirm, save: () => run(persist), refresh: () => run(loadRecords), reset }
 })

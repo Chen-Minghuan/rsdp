@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { NSelect, NTag, NInput, NButton, NPopover } from 'naive-ui'
+import EntrySharedPhotos from './EntrySharedPhotos.vue'
+import EntryBookPhotos from './EntryBookPhotos.vue'
 import EntryPhotos from './EntryPhotos.vue'
 import { displayField, rowNumbers, sizeHint, sourceUnit } from '@/utils/entryDisplay'
+import { entryIdentity } from '@/utils/entryIdentity'
 import { sizeInMaterial } from '@/utils/entryBook'
 import { useEntryTask } from '@/stores/entryTask'
 import { useExcelImportStore } from '@/stores/excelImport'
@@ -47,6 +50,8 @@ const entry = useEntryTask()
 const excel = useExcelImportStore()
 const rows = computed(() => props.group?.variants.map(v => v.rowIndex) ?? [])
 const sourceRows = computed(() => new Map(excel.previewData.map(r => [r.rowIndex, r])))
+const currentModel = computed(() => props.group && (entryIdentity(excel,
+  sourceRows.value.get(props.group.representativeRowIndex)).externalCode ?? props.group.externalCode))
 const showFinish = computed(() => props.mappingResponse?.entryTask && rows.value.some(row =>
   entry.specs[row]?.finish != null || sourceRows.value.get(row)?.suggestedFinish))
 function specification(row: number) {
@@ -68,14 +73,22 @@ const commonUnit = computed(() => {
 function changeUnit(unit: string) {
   for (const n of activeRows.value) specification(n).unit = unit || undefined
 }
-const priceHeaders = computed(() => new Set(props.mappingResponse?.priceColumns.map(p => p.header)))
-const columns = computed(() => props.variantHeaders.filter(header => {
+const priceHeaders = computed(() => new Set(props.mappingResponse?.priceColumns
+  .filter(p => !p.manualOnly || excel.priceColumnRoles[p.header] === 'factory').map(p => p.header)))
+const columns = computed(() => [...new Set([...props.variantHeaders, ...priceHeaders.value])].filter(header => {
   const mapped = props.group?.variants.some(v => v.mappedFieldByHeader[header])
   return mapped || priceHeaders.value.has(header)
 }))
+const rawNotes = computed(() => rows.value.flatMap(n => {
+  const values = sourceRows.value.get(n)?.rawValues
+  return Object.entries(excel.confirmedMapping)
+    .filter(([h,f]) => values?.[h] && f?.split(',').some(k => ['description','materialTags'].includes(k.trim())))
+    .map(([h]) => '第 ' + n + ' 行 · ' + h + ' · ' + values?.[h])
+}))
 function fieldName(header: string, field?: string | null) {
   if (!field) return header
-  return displayField(field, props.standardFieldOptions.find(o => o.value === field)?.label)
+  const label = displayField(field, props.standardFieldOptions.find(o => o.value === field)?.label)
+  return field === 'description' || field === 'materialTags' ? label + '（原表 ' + header + '）' : label
 }
 const dimensions = computed(() => columns.value.find(h => props.group?.variants.some(v => v.mappedFieldByHeader[h] === 'dimensions')))
 function preview(row: number, header: string) {
@@ -113,8 +126,8 @@ function onFieldBlur(rowIndex: number, header: string) {
   const edited = editedValues.value[key]
   if (edited === undefined) return
   const original = props.group?.variants.find(v => v.rowIndex === rowIndex)?.rawValues[header] ?? ''
-  if (edited === original) {
-    emit('update:previewEdit', { rowIndex, header, value: null })
+  if (edited === original && !priceHeaders.value.has(header)) {
+    excel.restorePreviewCell(rowIndex, header)
   } else {
     emit('update:previewEdit', { rowIndex, header, value: edited })
   }
@@ -158,11 +171,10 @@ function onProductFieldBlur(group: PreviewDataGroup, header: string) {
   const key = `${rowIndex}:${header}`
   const edited = editedValues.value[key]
   if (edited === undefined) return
-  const original = group.productRawValues[header] ?? ''
   emit('update:previewEdit', {
     rowIndex,
     header,
-    value: edited === original ? null : edited
+    value: edited
   })
   delete editedValues.value[key]
 }
@@ -214,8 +226,13 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
 
 <template>
   <article v-if="group" :class="{ focused: collapsed }">
+    <EntrySharedPhotos
+      v-if="mappingResponse?.entryTask && activeRows.length && skippedRows.has(group.imageRowIndex)"
+      :batch="mappingResponse.batchId" :source="group.imageRowIndex" :rows="activeRows" :images="getRowImages(group.representativeRowIndex, true)"
+    />
     <div v-show="!collapsed" class="overview">
       <div>
+        <strong v-if="entry.book">Excel 原表图</strong>
         <EntryPhotos
           :batch="mappingResponse?.batchId ?? ''" :images="getRowImages(group!.representativeRowIndex, true)"
           :overrides="getOverrideKeys(group!.representativeRowIndex)" :copyable="hasRowImages(group!.representativeRowIndex, true)"
@@ -224,6 +241,7 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
           @paste="$emit('pasteRowImages', group!.representativeRowIndex)" @upload="$emit('uploadRowImage', group!.representativeRowIndex, $event)"
           @remove="$emit('deleteRowImage', group!.representativeRowIndex, $event)"
         />
+        <EntryBookPhotos v-if="entry.book" :rows="rows" />
       </div>
       <div>
         <div class="headline">
@@ -259,11 +277,15 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
       </div>
     </div>
 
+    <details v-if="rawNotes.length">
+      <summary>查看材质与描述原文</summary>
+      <p v-for="line in rawNotes" :key="line" style="white-space: pre-wrap; overflow-wrap: anywhere">{{ line }}</p>
+    </details>
     <div class="table-bar">
       <n-button size="small" secondary :aria-expanded="!collapsed" @click="collapsed = !collapsed">
         {{ collapsed ? '展开商品信息' : '专注报价' }}
       </n-button>
-      <h3><template v-if="collapsed">{{ group.externalCode || group.productName }} · </template>规格与报价 <small>{{ activeRows.length }} / {{ rows.length }} 行</small></h3>
+      <h3><template v-if="collapsed">{{ currentModel || group.productName }} · </template>规格与报价 <small>{{ activeRows.length }} / {{ rows.length }} 行</small></h3>
       <template v-if="dimensions && mappingResponse?.entryTask">
         <span>本款原始单位</span>
         <n-select
@@ -277,6 +299,12 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
       >
         {{ isGroupSkipped(group) ? '恢复整款' : '跳过整款' }}
       </n-button>
+    </div>
+    <div v-if="mappingResponse?.entryTask" class="notice">
+      “查看图片”显示本行图片，“沿用款图”来自第 {{ group.imageRowIndex || group.representativeRowIndex }} 行的商品图。
+      <template v-if="Object.values(excel.priceColumnRoles).filter(role => role === 'factory').length === 1 && !excel.unconfirmedPriceColumns.length">
+        已选 1 列含税出厂价，无需再选其他列。金额差异仍需核实。
+      </template>
     </div>
     <div v-if="shiftedRows.length" class="notice">
       原表第 {{ rowNumbers(shiftedRows) }} 行的材质列出现尺寸，后续报价可能错列。请按原页核对单位、材质和各档报价，未核实的行可先跳过。
@@ -322,6 +350,9 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
                 @update:value="(value: string) => onVariantFieldInput(item.rowIndex,h,value)"
                 @blur="onVariantFieldBlur(item.rowIndex,h)"
               />
+              <small v-if="sourceRows.get(item.rowIndex)?.priceDisplays?.[h] != null && priceHeaders.has(h)">
+                原表显示 {{ sourceRows.get(item.rowIndex)?.priceDisplays?.[h] || '空白' }} · {{ previewEdits[item.rowIndex + ':' + h]?.value ? '已核实' : '待核实' }}
+              </small>
               <small v-if="h === dimensions && preview(item.rowIndex,h)" :class="{ warn: oversized.includes(item.rowIndex) }">
                 {{ preview(item.rowIndex,h) }}
               </small>

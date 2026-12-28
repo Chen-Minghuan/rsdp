@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { rowNumbers } from '@/utils/entryDisplay'
+import EntryDepthReview from './EntryDepthReview.vue'
+import PdfPageImages from '@/components/product/PdfPageImages.vue'
+import { entryIdentity } from '@/utils/entryIdentity'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { NButton, NSelect, NModal, NAlert, NCheckbox } from 'naive-ui'
 import { useEntryTask } from '@/stores/entryTask'
@@ -30,6 +34,8 @@ import type { EntryPicture } from '@/types/entryTask'
 import BookTextComparison from './BookTextComparison.vue'
 import PdfSubjectCanvas from '@/components/product/PdfSubjectCanvas.vue'
 
+defineProps<{ compact?: boolean }>()
+defineExpose({ launch })
 const entry = useEntryTask(),
   excel = useExcelImportStore()
 const open = ref(false),
@@ -58,13 +64,14 @@ onBeforeUnmount(() => {
 const rows = computed(() =>
   excel.previewData.filter(
     (r) =>
-      !r.systemExcluded &&
+      (!r.systemExcluded || entry.specs[r.rowIndex]?.rowAction === 'restore') &&
       (!entry.locked.has(r.rowIndex) ||
         Object.entries(entry.book?.rows || {}).some(
           ([k, m]) => +k < 0 && !entry.locked.has(+k) && m.sourceRow === r.rowIndex,
         )),
   ),
 )
+const continuation = computed(() => rows.value.find(r => r.previousRow === current.value))
 const row = computed(() => rows.value.find((r) => r.rowIndex === current.value))
 const group = computed(() => excel.previewGroups.find((g) => g.variants.some((v) => v.rowIndex === current.value)))
 const siblings = computed(
@@ -99,6 +106,7 @@ const sheet = computed<Facts>(() => ({
 const rowOptions = computed(() =>
   rows.value.map((r) => {
     const m = entry.book?.rows[r.rowIndex]
+    const identity = entryIdentity(excel, r)
     return {
       value: r.rowIndex,
       label:
@@ -106,7 +114,7 @@ const rowOptions = computed(() =>
         '第 ' +
         r.rowIndex +
         ' 行 · ' +
-        [r.rawValues[header('externalCode') || ''], r.suggestedName || r.rawValues[header('productName') || '']]
+        [identity.externalCode, entry.specs[r.rowIndex]?.name || identity.productName || r.suggestedName]
           .filter(Boolean)
           .join(' '),
     }
@@ -116,11 +124,13 @@ const match = computed(() => (current.value && entry.book?.rows[current.value]) 
 const linked = computed(() => new Set(Object.values(entry.book?.rows || {}).map((m) => m.candidate)))
 const pending = computed(() => task.value?.drafts.filter((d) => !d.target && !d.item.excluded) || [])
 const unused = computed(() => pending.value.filter((d) => !linked.value.has(d.id)))
+const readPages = computed(() => (task.value?.book.pages ?? []).map(p => p.number).sort((a,b) => a-b))
 const pages = computed(() => new Map(task.value?.book.pages.map((p) => [p.number, p])))
 const dict = ref({ color: new Map<string, string>(), material: new Map<string, string>() })
 const page = computed(() => pages.value.get(pageNo.value))
+const wholePage = computed(() => !chosen.value?.d.item.model || chosen.value?.manual || !page.value?.text.trim())
 const asset = computed(() => page.value?.images.find((a) => a.id === source.value) ||
-  (!source.value && preferredOriginal(page.value)) || page.value?.preview)
+  (!source.value && !wholePage.value && preferredOriginal(page.value)) || page.value?.preview)
 const candidates = computed(() =>
   pending.value
     .map((d) => {
@@ -181,14 +191,19 @@ const prices = computed(() => {
   )
 })
 // 拆出的字段仅用于排序和提示，不据此代替操作员选择或关联。
-const automatic = computed(() => combined.value ? undefined : suggestedBook(candidates.value))
+// 唯一的纯图片候选可直接打开整页。只给出裁剪画布，不做关联和选图。
+const automatic = computed(() => {
+  const only = pending.value.length === 1 ? pending.value[0] : undefined
+  if (only && !only.item.model && !only.item.form.productName && only.item.pages.length === 1) return only.id
+  return combined.value ? undefined : suggestedBook(candidates.value)
+})
 const roles = ['variant', 'style', 'scene', 'dimension', 'module', 'bundle', 'detail'].map((value, i) => ({
   value,
   label: ['规格图', '整款图', '场景证据', '尺寸证据', '模块图', '组合图', '细节图'][i],
 }))
 function pick(id?: string) {
   choice.value = id
-  pageNo.value = chosen.value?.d.item.pages[0] || 1
+  pageNo.value = attached.value?.depthPage || chosen.value?.d.item.pages[0] || readPages.value[0] || 1
   source.value = ''
   boxes.value = []
 }
@@ -238,14 +253,17 @@ function show(t: Task) {
   const saved = entry.task?.form.book
   occupied.value = occupiedByOthers(t.drafts, saved?.task === t.task ? saved : undefined)
   task.value = t
-  end.value = Math.min(t.book.count, 20)
-  start.value = 1
+  const last = readPages.value.at(-1)
+  end.value = last ?? Math.min(t.book.count, 20)
+  start.value = last ?? 1
+  while (start.value > 1 && pages.value.has(start.value - 1)) start.value--
   scores.value = {}
   pick(match.value?.candidate || automatic.value)
 }
-function launch() {
+function launch(rowIndex?: number, candidateId?: string) {
   open.value = true
-  current.value ??= rows.value[0]?.rowIndex
+  unmatched.value = false
+  current.value = rowIndex ?? current.value ?? rows.value[0]?.rowIndex
   run('载入任务', async () => {
     const [recordsList, colors, materials] = await Promise.all([pdf.list(), listDicts('color'), listDicts('material')])
     records.value = recordsList
@@ -253,7 +271,10 @@ function launch() {
       color: new Map(colors.map((d) => [d.dictCode, d.dictName])),
       material: new Map(materials.map((d) => [d.dictCode, d.dictName])),
     }
-    if (entry.book) show(await pdf.resume(entry.book.task))
+    if (entry.book) {
+      show(await pdf.resume(entry.book.task))
+      if (candidateId && current.value === rowIndex) pick(candidateId)
+    }
   })
 }
 function upload(event: Event) {
@@ -343,11 +364,17 @@ function edited(key: Field) {
 function changeField(key: Field, value?: string) {
   if (!sharedCell(key)) changeCell(header(key), value)
 }
+function recordDepth(value: number | null) {
+  const target = attached.value
+  if (!target || unavailable.value || value === target.depthMm) return
+  target.depthMm = value ?? undefined
+  target.depthPage = value == null ? undefined : pageNo.value
+  target.checked = false
+}
 function changeCell(h: string | undefined, value?: string) {
   if (!h || !current.value || !attached.value || unavailable.value) return
   if (value == null) {
-    delete excel.previewEdits[current.value + ':' + h]
-    excel.categoryRevisionDirty = true
+    excel.restorePreviewCell(current.value, h)
   } else excel.updatePreviewEdit(current.value, h, value)
   attached.value.checked = false
 }
@@ -460,14 +487,14 @@ function similar() {
 }
 </script>
 <template>
-  <div class="bar intro">
+  <div v-if="!compact" class="bar intro">
     <strong>Excel + PDF 联合录入</strong>
     <span>{{
       entry.book
         ? '已关联 ' + Object.keys(entry.book.rows).length + ' 项，保存草稿后生效'
         : '可选 · 从同厂画册补图、核对规格或拆款'
     }}</span>
-    <n-button size="small" @click="launch">{{ entry.book ? '继续核对' : '选择画册' }}</n-button>
+    <n-button size="small" @click="launch()">{{ entry.book ? '继续核对' : '选择画册' }}</n-button>
   </div>
   <n-modal
     v-model:show="open"
@@ -519,10 +546,10 @@ function similar() {
       </div>
       <template v-if="task && !isStale">
         <div class="bar">
-          解析页码 <input v-model.number="start" aria-label="起始页" type="number" min="1" :max="task.book.count"> 至
+          准备解析范围 <input v-model.number="start" aria-label="起始页" type="number" min="1" :max="task.book.count"> 至
           <input v-model.number="end" aria-label="结束页" type="number" min="1" :max="task.book.count">
           <n-button size="small" @click="parse">解析选页并保存画册草稿</n-button>
-          已读 {{ task.book.pages.length }} 页 · 未关联 {{ unused.length }} 款
+          {{ readPages.length ? '已读取第 ' + rowNumbers(readPages) + ' 页' : '尚未解析' }} · 未关联 {{ unused.length }} 款
           <span class="warn" v-if="task.book.pages.some((p) => p.failure)">失败页
             {{
               task.book.pages
@@ -535,6 +562,11 @@ function similar() {
           <section>
             <h3>工作表 · {{ rows.length }} 行待处理</h3>
             <n-select v-model:value="current" filterable :options="rowOptions" placeholder="选择原表行" />
+            <div class="bar" v-if="continuation">
+              <n-button text @click="current = continuation.rowIndex">查看第 {{ continuation.rowIndex }} 行 · {{ continuation.rowHint === 'accessory' ? '附件' : '可能的续行' }}</n-button>
+              <span v-if="excel.skippedRows.has(continuation.rowIndex)">已跳过，未比对</span>
+            </div>
+            <n-button v-if="row?.previousRow" text @click="current = row.previousRow">返回第 {{ row.previousRow }} 行</n-button>
             <p v-if="unavailable" class="warn">已完成、排除或复用的行不能新增关联</p>
             <div class="photos">
               <div v-for="(img, i) in images" :key="i">
@@ -626,6 +658,12 @@ function similar() {
                 </tr>
               </tbody>
             </table>
+            <EntryDepthReview
+              v-if="current && (chosen || excel.skippedRows.has(current))" :key="current + '-' + choice + '-' + pageNo"
+              :sheet="sheet.dimensions" :header="header('dimensions')" :unit="entry.specs[current]?.unit"
+              :book="chosen?.facts.dimensions" :page="pageNo" :match="attached"
+              :skipped="excel.skippedRows.has(current)" :disabled="unavailable" @record="recordDepth"
+            />
             <table v-if="prices.length" class="prices" aria-label="原行报价核对">
               <thead>
                 <tr>
@@ -682,6 +720,7 @@ function similar() {
               <p v-if="Object.keys(attached.pictures).length">
                 选用图片默认作场景证据。确认主体清晰、无遮挡且颜色相符后，再改为整款图或规格图。
               </p>
+              <span v-if="current && !attached.checked && entry.bookWarnings[current]" class="warn">{{ entry.bookWarnings[current] }}</span>
               <n-checkbox v-model:checked="attached.checked">
                 已核对型号、差异、报价与图文归属，保留表格当前值
               </n-checkbox>
@@ -716,7 +755,7 @@ function similar() {
               placeholder="按型号、品名或页码搜索候选"
               @update:value="pick"
             />
-            <p v-if="!chosen">未匹配的画册商品不会入库。可先解析选页，或在画册工作台整理后刷新。</p>
+            <p v-if="!chosen">{{ readPages.length ? '请选择候选商品，核对型号、图片和报价后勾选确认。' : '请先在上方指定页码并解析选页。' }}未关联的候选不会入库。</p>
             <template v-else>
               <n-alert v-if="quoteConflict" type="warning">
                 画册含独立报价或组合引用，请先在画册工作台核对并移除冲突，或换用其他候选。不会自动覆盖或平摊表格价格。
@@ -758,6 +797,8 @@ function similar() {
                   {{ currentFrame ? '保存选框' : '保存整图' }}到候选
                 </n-button>
               </div>
+              <PdfPageImages v-if="page?.preview && asset" :task="task" :page="page" :current="asset.id" :disabled="!!busy" @choose="source = $event" />
+              <small v-if="wholePage && asset === page?.preview">请在整页上拖动框选单件，再保存选框并核实用途。候选不代表主图已确认。</small>
               <div v-if="asset" class="stage">
                 <PdfSubjectCanvas
                   v-model="selected"
@@ -769,7 +810,7 @@ function similar() {
                   @add="boxes = [$event]"
                 />
               </div>
-              <p class="excerpt">{{ page?.text || '本页无文字层，请手工核对' }}</p>
+              <p class="excerpt">{{ page?.text.trim() || '本页无文字层，请手工核对' }}</p>
               <div class="photos" v-if="chosen.d.item.form.pictures.length">
                 <button
                   v-for="p in chosen.d.item.form.pictures"
@@ -788,7 +829,7 @@ function similar() {
         </div>
       </template>
       <div class="bar foot">
-        <span>关联修改会随 Excel 草稿保存。画册选页与裁剪单独保存。</span><n-button type="primary" @click="open = false">返回清洗</n-button>
+        <span>关联修改会随 Excel 草稿保存。画册选页与裁剪单独保存。</span><n-button type="primary" @click="open = false">{{ compact ? '返回入库清单' : '返回清洗' }}</n-button>
       </div>
     </div>
   </n-modal>

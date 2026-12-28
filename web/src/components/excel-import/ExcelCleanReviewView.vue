@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onUnmounted } from 'vue'
 import { NButton, NCheckbox, NEmpty, NInput, NSelect, NSpace, NTag } from 'naive-ui'
+import { entryIdentity, entrySearchText } from '@/utils/entryIdentity'
+import { useExcelImportStore } from '@/stores/excelImport'
 import { useEntryTask } from '@/stores/entryTask'
+import EntryRowChoices from './EntryRowChoices.vue'
 import ExcelRowInspector from './ExcelRowInspector.vue'
 import { getExcelAiPreviewImageUrl } from '@/api/product'
 import type { PreviewDataGroup, PreviewDataRow, PreviewRowImage } from '@/types/product'
@@ -30,12 +33,37 @@ interface Props {
 
 const props = defineProps<Props>()
 const entry = useEntryTask()
+const excel = useExcelImportStore()
+function model(g: PreviewDataGroup) {
+  return entryIdentity(excel, byRow.value.get(g.representativeRowIndex)).externalCode ?? g.externalCode
+}
 const byRow = computed(() => new Map(props.previewData.map(r => [r.rowIndex, r])))
 function productTitle(group: PreviewDataGroup) {
   if (!props.mappingResponse?.entryTask) return group.productName
   const row = group.representativeRowIndex
-  return entry.specs[row]?.name ?? byRow.value.get(row)?.suggestedName ?? group.productName ??
-    props.categorySelectOptions.find(o => o.value === props.rowCategorySelections[row])?.label
+  return entry.specs[row]?.name ?? byRow.value.get(row)?.suggestedName ?? group.productName ?? ''
+}
+function suggestedTitle(group: PreviewDataGroup) {
+  const row = group.representativeRowIndex
+  const category = props.categorySelectOptions.find(o => o.value === (props.rowCategorySelections[row] || excel.categoryHint))?.label
+  return [category, model(group)].filter(Boolean).join(' ')
+}
+function currentName(group: PreviewDataGroup) {
+  const title = productTitle(group)
+  if (entry.specs[group.representativeRowIndex]?.name == null && title === model(group)) return ''
+  return title ?? ''
+}
+function locate(row: number) {
+  const group = props.previewGroups.find(g => g.variants.some(v => v.rowIndex === row))
+  if (!group) return
+  searchKeyword.value = ''
+  currentGroupRowIndex.value = groupKey(group)
+}
+function editName(group: PreviewDataGroup) {
+  const task = props.mappingResponse?.batchId
+  return (name: string) => {
+    if (task === props.mappingResponse?.batchId && currentGroup.value === group) setProductName(group, name)
+  }
 }
 function setProductName(group: PreviewDataGroup, name: string) {
   for (const item of group.variants) {
@@ -115,6 +143,7 @@ function setCheckedGroupsSkipped(skipped: boolean) {
   clearCheckedGroups()
 }
 
+const searchRows = computed(() => new Map(props.previewData.map(r => [r.rowIndex, entrySearchText(excel, r, entry.specs[r.rowIndex])])))
 const filteredGroups = computed(() => {
   let groups = props.previewGroups
   if (props.showOnlyFailed && props.failedRowIndexes.length > 0) {
@@ -127,13 +156,13 @@ const filteredGroups = computed(() => {
       g.variants.some(v => props.undeterminedCategoryRowIndexes.includes(v.rowIndex))
     )
   }
-  const kw = searchKeyword.value.trim().toLowerCase()
+  const kw = searchKeyword.value.normalize('NFKC').trim().toLowerCase()
   if (!kw) return groups
   return groups.filter(g => {
-    const externalMatch = (g.externalCode ?? '').toLowerCase().includes(kw)
+    const externalMatch = (model(g) ?? '').toLowerCase().includes(kw)
     const nameMatch = productTitle(g)?.toLowerCase().includes(kw)
     const variantMatch = g.variants.some(v =>
-      Object.values(v.rawValues).some(val => String(val).toLowerCase().includes(kw))
+      searchRows.value.get(v.rowIndex)?.includes(kw) || Object.values(v.rawValues).some(val => String(val).toLowerCase().includes(kw))
     )
     return externalMatch || nameMatch || variantMatch || g.variants.some(v => String(v.rowIndex) === kw)
   })
@@ -362,7 +391,7 @@ watch(currentGroupRowIndex, async () => {
           <span v-else class="blank">{{ group.images?.length ? '图像预览' : '待补图' }}</span>
           <span class="meta">
             <b>{{ productTitle(group) || '第 ' + groupKey(group) + ' 行' }}</b>
-            <small>{{ group.externalCode || categoryLabel(rowCategorySelections[group.representativeRowIndex]) }} · {{ group.variants.length }} 行</small>
+            <small>{{ model(group) || categoryLabel(rowCategorySelections[group.representativeRowIndex]) }} · {{ group.variants.length }} 行</small>
           </span>
           <n-tag v-if="groupStatus(group).type !== 'success'" :type="groupStatus(group).type" :bordered="false" size="small">{{ groupStatus(group).text }}</n-tag>
         </button>
@@ -370,7 +399,9 @@ watch(currentGroupRowIndex, async () => {
     </aside>
     <div ref="detail" class="detail">
       <n-empty v-if="!currentGroup" description="请调整筛选条件" />
+      <EntryRowChoices v-if="mappingResponse?.entryTask && currentGroup" :group="currentGroup" :rows="previewData" @locate="locate" />
       <ExcelRowInspector
+        v-if="currentGroup" :key="(mappingResponse?.batchId ?? '') + ':' + groupKey(currentGroup)"
         :group="currentGroup"
         :thumbnails="thumbnails"
         :product-headers="productHeaders"
@@ -394,14 +425,15 @@ watch(currentGroupRowIndex, async () => {
         @delete-row-image="onDeleteRowImage"
         @copy-row-images="$emit('copyRowImages', $event)"
         @paste-row-images="$emit('pasteRowImages', $event)"
-        v-else
       >
         <template v-if="mappingResponse?.entryTask" #name>
           <div>
-            商品名称 <small v-if="!entry.specs[currentGroup.representativeRowIndex]?.name">{{ productTitle(currentGroup) ? '可直接修改' : '待补名称' }}</small>
+            商品名称 <small v-if="entry.specs[currentGroup.representativeRowIndex]?.name == null">
+              {{ currentName(currentGroup) ? '建议名称，可修改' : suggestedTitle(currentGroup) ? '建议使用 ' + suggestedTitle(currentGroup) : '待补名称' }}
+            </small>
             <n-input
-              :value="productTitle(currentGroup)" placeholder="填写商品名称" :maxlength="96"
-              @update:value="value => currentGroup && setProductName(currentGroup, value)" @keyup.enter="goNext"
+              :value="currentName(currentGroup)" placeholder="填写商品名称" :maxlength="96"
+              :on-update:value="editName(currentGroup)" @keyup.enter="goNext"
             />
           </div>
         </template>

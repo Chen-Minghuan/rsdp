@@ -19,6 +19,8 @@ import { useImportTaskColumns } from '@/composables/useImportTaskColumns'
 import ExcelImportResultPanel from '@/components/excel-import/ExcelImportResultPanel.vue'
 import ExcelCleanReviewView from '@/components/excel-import/ExcelCleanReviewView.vue'
 import ExcelSourcePreview from '@/components/excel-import/ExcelSourcePreview.vue'
+import EntrySourceRows from '@/components/excel-import/EntrySourceRows.vue'
+import EntryPriceReview from '@/components/excel-import/EntryPriceReview.vue'
 import EntryBookReview from '@/components/excel-import/EntryBookReview.vue'
 import EntryConfirmation from '@/components/excel-import/EntryConfirmation.vue'
 
@@ -169,6 +171,8 @@ watch(confirmedCategoryMapping, () => {
 }, { deep: true })
 
 /** 存在「出厂价」角色的价格列时，默认工厂编码必填（与后端 confirmAndImport 校验一致） */
+const displayedPrices = computed(() => (mappingResponse.value?.priceColumns ?? []).filter(c =>
+  !c.manualOnly || priceColumnRoles.value[c.header] === 'factory'))
 const factoryRequired = computed(() =>
   (mappingResponse.value?.priceColumns ?? []).some(
     col => (priceColumnRoles.value[col.header] ?? 'factory') === 'factory'
@@ -311,7 +315,19 @@ function handleUpdatePreviewEdit(payload: { rowIndex: number; header: string; va
 }
 
 const confirmingCleanReview = ref(false)
-const cleanGroups = computed(() => previewGroups.value.filter(g => !entry.locked.has(g.representativeRowIndex)))
+const descriptions = computed(() => Object.entries(confirmedMapping.value)
+  .filter(([, f]) => f?.split(',').includes('description')).map(([h]) => h))
+const cleanGroups = computed(() => {
+  const groups = previewGroups.value.filter(g => !entry.locked.has(g.representativeRowIndex))
+  for (const r of previewData.value) {
+    if (r.rowHint !== 'note' || entry.specs[r.rowIndex]?.rowAction !== 'restore' || entry.locked.has(r.rowIndex)) continue
+    groups.push({ representativeRowIndex: r.rowIndex, externalCode: '', productName: r.suggestedName,
+      productRawValues: r.rawValues, productMappedFieldByHeader: r.mappedFieldByHeader,
+      images: r.images.filter(i => i.primaryCandidate), imageRowIndex: r.rowIndex,
+      variants: [{ ...r, images: r.images.filter(i => !i.primaryCandidate) }] })
+  }
+  return groups.sort((a,b) => a.representativeRowIndex - b.representativeRowIndex)
+})
 const cleanIndexes = computed(() => new Set(cleanGroups.value.flatMap(g => g.variants.map(r => r.rowIndex))))
 const cleanRows = computed(() => previewData.value.filter(r => cleanIndexes.value.has(r.rowIndex)))
 watch(currentStep, step => { if (step === 1) void entry.refresh() })
@@ -325,7 +341,7 @@ async function goToConfirmStep() {
   confirmingCleanReview.value = true
   try {
     if (mappingResponse.value?.entryTask) {
-      if (!await handleGoToConfirmStep()) return
+      if (!await handleGoToConfirmStep(cleanRows.value.filter(r => r.rowHint === 'note').map(r => r.rowIndex))) return
       await entry.save()
       if (errorMessage.value) currentStep.value = 3
     } else if (!(await handleGoToConfirmStep()) && undeterminedCategoryRowIndexes.value.length > 0) {
@@ -495,7 +511,7 @@ async function goToConfirmStep() {
           <n-space align="center">
             <strong>工作表 · {{ currentSheetName }}</strong>
             <n-tag v-if="mappingResponse?.templateHit" size="small" type="success">{{ mappingResponse.templateName }}</n-tag>
-            <span>已识别 {{ mappingResponse?.priceColumns.length || 0 }} 个价格列，确认入库时核对。忽略的文字列不会入库。</span>
+            <span>已识别 {{ displayedPrices.length }} 个价格列，确认入库时核对。忽略的文字列不会入库。</span>
           </n-space>
           <n-collapse v-if="mappingResponse?.previewRows?.length">
             <n-collapse-item title="查看原表与内嵌图片" name="source-preview">
@@ -509,9 +525,28 @@ async function goToConfirmStep() {
             关闭 = 跳过已存在的产品；开启 = 更新已存在的产品信息与工厂报价。
           </p>
 
+          <template v-if="mappingResponse?.entryTask">
+            <n-alert v-if="descriptions.length > 1" type="info">
+              {{ descriptions.join('、') }} 均映射为描述。保留多列将按原列名合并，可在下方选择“忽略此列”。
+            </n-alert>
+            <n-alert v-if="!factoryRequired && !unconfirmedPriceColumns.length" type="warning">
+              当前仅建档，不生成供应报价。如需带价，请选择含税出厂价，或从下方可选的数字列中指定。
+            </n-alert>
+            <n-space v-for="col in displayedPrices.filter(c => c.role !== 'none')" :key="col.header" align="center">
+              <n-select
+                :value="priceColumnRoles[col.header] === 'review' ? null : priceColumnRoles[col.header]"
+                :options="priceRoleOptions" placeholder="请选择价格用途"
+                @update:value="(v: PriceColumnImportMode) => priceColumnRoles[col.header] = v"
+                style="width: 190px"
+              />
+              <strong>{{ col.header }}</strong>
+              <span>{{ col.role === 'review' ? '待核报价列 · ' : '' }}{{ mappingResponse.previewRows.map(r => r[col.header]).filter(Boolean).slice(0, 3).join(' / ') }}</span>
+            </n-space>
+            <n-text depth="3">材质档位沿用原表列名。下方可将未识别的数字列指定为含税出厂价。厂内型号只能选一列。</n-text>
+          </template>
           <n-data-table
             :columns="mappingColumns"
-            :data="mappingRows" :scroll-x="760" :bordered="false"
+             :data="mappingRows" :scroll-x="870" :bordered="false"
           />
 
           <n-card v-if="mappingResponse?.categoryMappings && mappingResponse.categoryMappings.length > 0" title="品类名归一" size="small">
@@ -539,6 +574,8 @@ async function goToConfirmStep() {
     <section v-if="currentStep === 3" class="panel">
       <n-spin :show="uploading || confirmingCleanReview">
         <div :inert="uploading || confirmingCleanReview || entry.busy">
+          <EntryPriceReview v-if="mappingResponse?.entryTask" />
+          <EntrySourceRows v-if="mappingResponse?.entryTask" />
           <EntryBookReview v-if="mappingResponse?.entryTask" :key="mappingResponse.batchId" />
           <ExcelCleanReviewView
             :key="mappingResponse?.batchId"
@@ -590,7 +627,7 @@ async function goToConfirmStep() {
         <details class="panel settings" :open="!!unconfirmedPriceColumns.length || !!(missingProductLevelRowCount && !defaultProductLevel) || !defaultFactoryCode || !mappingResponse?.entryTask">
           <summary>工厂 {{ defaultFactoryCode || '待选择' }} · 含税出厂价 {{ Object.keys(priceColumnRoles).filter(k => priceColumnRoles[k] === 'factory').join('、') || '未指定' }} · {{ defaultProductLevel || '按原表等级' }} <span>核对价格、默认值和模板</span></summary>
           <div class="settings-body">
-            <n-card v-if="mappingResponse?.priceColumns && mappingResponse.priceColumns.length > 0" title="含税出厂价" size="small">
+            <n-card v-if="displayedPrices.length" title="含税出厂价" size="small">
               <n-space vertical :size="12">
                 <n-alert type="info" :show-icon="false">
                   仅录入含税出厂价。单价列默认按含税出厂价处理，销售价由品类或全局倍率计算。
@@ -599,7 +636,7 @@ async function goToConfirmStep() {
                   请确认 {{ unconfirmedPriceColumns.join('、') }} 是否为含税出厂价，其余价格列请选择不导入。
                 </n-alert>
                 <n-space
-                  v-for="col in mappingResponse.priceColumns"
+                  v-for="col in displayedPrices"
                   :key="col.header"
                   align="center"
                   justify="space-between"
@@ -608,7 +645,7 @@ async function goToConfirmStep() {
                   <n-select
                     :value="priceColumnRoles[col.header] === 'review' ? null : priceColumnRoles[col.header] ?? 'factory'"
                     :options="priceRoleOptions"
-                    :disabled="col.role === 'none'"
+                    :disabled="col.role === 'none' && !col.manualOnly"
                     placeholder="请选择价格用途"
                     style="width: 260px;"
                     @update:value="(value: PriceColumnImportMode) => priceColumnRoles[col.header] = value"
@@ -704,6 +741,7 @@ async function goToConfirmStep() {
             开始导入
           </n-button>
         </n-space>
+        <EntryPriceReview v-if="mappingResponse?.entryTask" />
         <EntryConfirmation v-if="mappingResponse?.entryTask" :categories="categoryOptions" />
       </n-space>
     </section>

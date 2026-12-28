@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import { useEntryTask, suggestEntryKind } from './entryTask'
 import { useExcelImportStore } from './excelImport'
+import { entryIdentity, entrySearchText } from '@/utils/entryIdentity'
 import { useUserStore } from './user'
 import { deleteEntry, openEntry, saveEntry, previewEntry, confirmEntry, joinEntries, reopenMapping } from '@/api/entryTask'
 import { getExcelAiPreviewData, previewWorkbookSection, previewExcelAiImport } from '@/api/product'
@@ -83,6 +84,96 @@ it('工作表和区段切换沿用服务端原件，每次使用新的预览批�
   expect(previewWorkbookSection).toHaveBeenNthCalledWith(2, 'second', 1, 2, expect.anything())
   expect(previewExcelAiImport).not.toHaveBeenCalled()
   expect(excel.mappingResponse?.batchId).toBe('third')
+})
+
+it('厂号按映射和人工编辑更新，续办保留报价选择和确认，换列后摘要失效', async () => {
+  const entry = useEntryTask()
+  const excel = useExcelImportStore()
+  const prices = [{ header: '冬款', materialName: '冬款', suggestedField: '__PRICE__:冬款', manualOnly: true, role: 'none' as const }]
+  const settings = { ...saved.form.settings,
+    priceColumnSelections: [{ header: '冬款', role: 'factory' as const }],
+    previewEdits: [...saved.form.settings.previewEdits!, { header: '冬款', rowIndex: 3, value: '108.85' }]
+  }
+  vi.mocked(openEntry).mockResolvedValueOnce({ ...saved, prices, form: { ...saved.form, settings } })
+  await entry.resume('batch')
+  const row = { rowIndex: 3, rawValues: { 编号: '1', 型号: 'PC-4201' }, images: [], mappedFieldByHeader: {} }
+  expect(entryIdentity(excel, row).externalCode).toEqual('A3')
+  expect(excel.priceColumnRoles['冬款']).toBe('factory')
+  expect(excel.previewEdits['3:冬款'].value).toBe('108.85')
+  entry.summary = { token: 't', products: 1, rows: 1, factory: 'T001' }
+  excel.priceColumnRoles['冬款'] = 'none'
+  await nextTick()
+  expect(entry.summary).toBeUndefined()
+  excel.confirmedMapping = { 编号: 'externalCode' }
+  expect(entryIdentity(excel, row).externalCode).toEqual('1')
+})
+
+it('型号标签优先于空格和斜杠，空型号不能借用下一行品名', () => {
+  const excel = useExcelImportStore()
+  excel.confirmedMapping = { 型号品名: 'externalCode,productName' }
+  const row = { rowIndex: 3, rawValues: { 型号品名: '型号： SA793/2\n品名： 四人沙发' }, images: [], mappedFieldByHeader: {} }
+  expect(entryIdentity(excel, row)).toEqual({ externalCode: 'SA793/2', productName: '四人沙发' })
+  row.rawValues.型号品名 = '型号：\n品名： 文件柜'
+  expect(entryIdentity(excel, row)).toEqual({ externalCode: null, productName: '文件柜' })
+})
+
+it('清空单元格和恢复原值分别传递空值和移除编辑项', () => {
+  const excel = useExcelImportStore()
+  const row = { rowIndex: 3, rawValues: { 出厂价: '380' }, images: [], mappedFieldByHeader: {} }
+  excel.updatePreviewEdit(3, '出厂价', null)
+  expect(excel.getPreviewCellValue(row, '出厂价')).toBeNull()
+  expect(excel.previewEdits['3:出厂价'].value).toBeNull()
+  excel.categoryRevisionDirty = false
+  excel.restorePreviewCell(3, '出厂价')
+  expect(excel.getPreviewCellValue(row, '出厂价')).toBe('380')
+  expect(excel.previewEdits['3:出厂价']).toBeUndefined()
+  expect(excel.categoryRevisionDirty).toBe(true)
+})
+
+it('清单保留原型号、原名和修改后的规格及名称', () => {
+  const excel = useExcelImportStore()
+  excel.confirmedMapping = { 型号品名: 'externalCode,productName', 尺寸: 'dimensions' }
+  const row = { rowIndex: 139, rawValues: { 型号品名: 'MJ-S69 月牙沙发', 尺寸: '3300×1800×670' }, images: [], mappedFieldByHeader: {} }
+  excel.updatePreviewEdit(139, '型号品名', 'MJ-S70 弧形沙发')
+  const text = entrySearchText(excel, row, { name: '新名称', structure: '左贵妃', imageRole: 'style', primary: false, shareWith: [] })
+  for (const value of ['mj-s69', 'mj-s70', '月牙', '弧形', '新名称', '左贵妃', '139', '1800']) expect(text).toContain(value)
+})
+
+it('复合型号只取型号行，图布和备注留在原表', () => {
+  const excel = useExcelImportStore()
+  excel.confirmedMapping = { 型号图: 'externalCode' }
+  const rawValues = { 型号图: '型号：SA793\n图布：KA17202-11' }
+  const row = { rowIndex: 4, rawValues, images: [], mappedFieldByHeader: {} }
+  expect(entryIdentity(excel, row).externalCode).toBe('SA793')
+  expect(row.rawValues.型号图).toContain('图布')
+})
+
+it('更换有值的报价列仅撤销相关原行，图片和其他商品的核实保留', async () => {
+  const entry = useEntryTask()
+  const excel = useExcelImportStore()
+  await entry.resume('batch')
+  excel.priceColumnRoles = { 布: 'factory', 皮: 'none' }
+  excel.previewData = [3, 4].map(rowIndex => ({
+    rowIndex, images: [], mappedFieldByHeader: {}, rawValues: { 布: '222', 皮: rowIndex === 3 ? '300' : '' }
+  }))
+  const match = (sourceRow: number) => ({ sourceRow, checked: true, candidate: 'id-' + sourceRow,
+    pictures: { image: { primary: true, role: 'style', targets: [] } } })
+  entry.book = { task: 'pdf', revision: 1, rows: { 3: match(3), 4: match(4) } }
+  await nextTick()
+  excel.priceColumnRoles.皮 = 'factory'
+  await nextTick()
+  expect(entry.book.rows[3].checked).toBe(false)
+  expect(entry.bookWarnings[3]).toContain('报价')
+  expect(entry.book.rows[3].pictures.image.primary).toBe(true)
+  expect(entry.book.rows[4].checked).toBe(true)
+  expect(entry.bookWarnings[4]).toBeUndefined()
+  entry.specs[4] = { imageRole: 'variant', shareWith: [], primary: false }
+  await nextTick()
+  expect(entry.book.rows[4].checked).toBe(true)
+  entry.specs[4].primary = true
+  await nextTick()
+  expect(entry.book.rows[4].checked).toBe(false)
+  expect(entry.bookWarnings[4]).toContain('图片')
 })
 
 it('跨会话重开恢复工厂与人工修改，只选择未完成商品', async () => {
@@ -300,4 +391,7 @@ it('清洗改色、换图和改价只撤销相应来源行的核实，拆款报�
   await nextTick()
   expect(rows[-5].originalQuoteVerified).toBe(false)
   expect(rows[4].checked).toBe(true)
+  excel.confirmedMapping = { 产品型号: 'externalCode' }
+  await nextTick()
+  expect(rows[4].checked).toBe(false)
 })

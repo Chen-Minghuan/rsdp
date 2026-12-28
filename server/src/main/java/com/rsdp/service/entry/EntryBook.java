@@ -172,6 +172,7 @@ class EntryBook {
                 AND state IN ('ready','failed') AND joined_by IS NULL
                 """,id,link.task(),m.candidate())!=1)
                 throw new BusinessException(409,"画册候选已占用、已完成或已变化，请重新核对");
+            checkDepth(m,row,null);
             String issue=m.checked()?null:"请核实画册归属与字段冲突";
             if (row<0) {
                 if (!m.originalQuoteVerified()) unverified.add(m.sourceRow());
@@ -228,6 +229,7 @@ class EntryBook {
                 if (payload.isEmpty()) throw new BusinessException(409,"请重新核对画册关联");
                 return ledger.open(payload.getFirst(),PdfEntry.Candidate.class);
             });
+            checkDepth(m,row,c.pages());
             var f=c.form();
             writer.checkScope(f,null,null);
             if (f.variants().stream().anyMatch(v->!v.quotes().isEmpty() || !v.bundles().isEmpty() || !v.parts().isEmpty()))
@@ -268,12 +270,20 @@ class EntryBook {
             throw new BusinessException("选图不属于当前商品的来源页或已过期");
     }
 
+    static void checkDepth(Match m,int row,List<Integer> pages) {
+        if (m.depthMm()==null && m.depthPage()==null) return;
+        if (row<=0 || m.depthMm()==null || m.depthPage()==null || m.depthMm()<=0 || m.depthMm()>100000
+            || m.depthPage()<1 || pages!=null && !pages.contains(m.depthPage()))
+            throw new BusinessException("第 "+m.sourceRow()+" 行请核对画册来源页及深度（1–100000 毫米）");
+    }
+
     void evidence(ObjectNode facts,Source source,Match m) {
         var c=source.candidates().get(m.candidate());
         var book=facts.putObject("book").put("pdfHash",source.book().hash()).put("model",c.model())
             .put("name",c.form().productName()).put("candidate",m.candidate().toString())
             .put("ruleVersion",1).put("checked",true).put("operator",owner());
         book.set("pages",json.valueToTree(c.pages()));
+        if (m.depthMm()!=null) book.put("manualDepthMm",m.depthMm()).put("depthPage",m.depthPage());
         var hints=book.putArray("pageHints");
         for (var page:source.book().pages()) if (c.pages().contains(page.number()))
             for (var h:page.hints()) if (Objects.equals(h.model(),c.model()) && Objects.equals(h.name(),c.form().productName()))

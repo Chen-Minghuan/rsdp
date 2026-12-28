@@ -128,6 +128,13 @@ class PdfBookParserTest {
         assertEquals("圆桌",hints.getLast().name());
     }
 
+    @Test void manualDepthIsBoundToTheCandidatePageAndSourceRow() {
+        var match=new com.rsdp.dto.request.EntryTaskRequest.Match(java.util.UUID.randomUUID(),140,true,java.util.Map.of(),false,21,1360);
+        assertDoesNotThrow(()->EntryBook.checkDepth(match,140,List.of(21)));
+        assertThrows(BusinessException.class,()->EntryBook.checkDepth(match,-1,List.of(21)));
+        assertThrows(BusinessException.class,()->EntryBook.checkDepth(match,140,List.of(22)));
+    }
+
     @Test void coordinateMappingUsesExactPixelEdges() {
         assertArrayEquals(new int[]{100,120,200,240},
             PdfBookParser.rectangle(new ProductBoundingBox(.1,.2,.2,.4),1000,600));

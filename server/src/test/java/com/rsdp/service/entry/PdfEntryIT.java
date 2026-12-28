@@ -213,7 +213,7 @@ class PdfEntryIT {
         var unused=pdf.drafts().getLast().id();
         var scene=new EntryTaskRequest.Picture("scene",List.of(3),false);
         var decisions=new HashMap<Integer,EntryTaskRequest.Match>();
-        decisions.put(3,new EntryTaskRequest.Match(a,3,true,Map.of(round.id(),scene)));
+        decisions.put(3,new EntryTaskRequest.Match(a,3,true,Map.of(round.id(),scene),false,1,1360));
         decisions.put(-2,new EntryTaskRequest.Match(b,3,true,Map.of()));
         var link=new EntryTaskRequest.Book(id,pdf.revision(),decisions);
         var t=entries.save(new EntryTaskRequest(0,first,Map.of(),null,false,false,link));
@@ -249,6 +249,11 @@ class PdfEntryIT {
         var result=entries.confirm(t.id(),new EntryTaskRequest.Confirm(next.token(),UUID.randomUUID())).drafts().getLast();
         assertEquals("done",result.state(),result.note());
         assertNotEquals(split.target(),result.target());
+        assertEquals(1360,entries.get(t.id()).form().book().rows().get(3).depthMm());
+        assertEquals(1,db.queryForObject("""
+            SELECT count(*) FROM rspu_variant WHERE rspu_id=? AND plan_evidence->0->'book'->>'manualDepthMm'='1360'
+            AND plan_evidence->0->'book'->>'depthPage'='1'
+            """,Integer.class,result.target()));
         assertEquals(round.hash(),db.queryForObject("SELECT content_hash FROM image_assets WHERE rspu_id=? AND NOT is_primary",
             String.class,result.target()));
         assertEquals("scene",db.queryForObject("SELECT role FROM product_image_binding WHERE rspu_id=?",String.class,result.target()));
