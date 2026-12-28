@@ -129,12 +129,11 @@ final class ExcelWorkbookReader {
      * @return 工作表列表（至少含一个元素）
      */
     static List<ExcelSheetInfo> listSheets(byte[] fileBytes, String fileName) {
-        if (isXlsxContent(fileBytes)) {
-            List<ExcelSheetInfo> sheets = listXlsxSheets(fileBytes, fileName);
-            if (sheets != null) {
-                return sheets;
-            }
-        }
+        return listSheets(fileBytes,fileName,0);
+    }
+
+    static List<ExcelSheetInfo> listSheets(byte[] fileBytes,String fileName,int sheetIndex) {
+        if (isXlsxContent(fileBytes)) return listXlsxSheets(fileBytes, sheetIndex);
         try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(fileBytes))) {
             List<ExcelSheetInfo> sheets = new ArrayList<>();
             for (int i = 0; i < workbook.getNumberOfSheets(); i++) {
@@ -144,6 +143,7 @@ final class ExcelWorkbookReader {
             }
             return sheets.isEmpty() ? List.of(new ExcelSheetInfo(0, "Sheet1", 0)) : sheets;
         } catch (Exception e) {
+            if (!isCsvContent(fileBytes,fileName)) throw new BusinessException("无法打开工作簿，请核实文件格式或加密状态",e);
             // CSV 等非 POI 可解析内容：无工作表概念，按单表处理
             log.debug("枚举工作表失败（按单工作表处理），file={}", fileName, e);
             return List.of(new ExcelSheetInfo(0, "Sheet1", 0));
@@ -163,13 +163,13 @@ final class ExcelWorkbookReader {
     /**
      * 用 OPCPackage + XSSFReader 只读枚举 xlsx 工作表：名称直接读取，
      * 行数用 SAX 流式统计 sheet XML 的 row 元素，不做 XSSF 全量加载。
-     * 失败返回 null，由调用方回退 WorkbookFactory 方式。
+     * 识别为 XLSX 后枚举失败须提示，不能伪造单工作表。
      *
      * @param fileBytes 文件字节
-     * @param fileName  原始文件名（日志用）
-     * @return 工作表列表；解析失败为 null
+     * @param sheetIndex 当前选择的工作表索引
+     * @return 工作表列表
      */
-    private static List<ExcelSheetInfo> listXlsxSheets(byte[] fileBytes, String fileName) {
+    private static List<ExcelSheetInfo> listXlsxSheets(byte[] fileBytes, int sheetIndex) {
         List<ExcelSheetInfo> sheets = new ArrayList<>();
         try (OPCPackage pkg = OPCPackage.open(new ByteArrayInputStream(fileBytes))) {
             XSSFReader reader = new XSSFReader(pkg);
@@ -181,10 +181,10 @@ final class ExcelWorkbookReader {
                         countSheetRows(sheetStream)));
                 }
             }
-            return sheets.isEmpty() ? List.of(new ExcelSheetInfo(0, "Sheet1", 0)) : sheets;
+            if (sheets.isEmpty()) throw new IllegalArgumentException("空工作簿");
+            return sheets;
         } catch (Exception e) {
-            log.debug("XSSFReader 枚举工作表失败（回退 WorkbookFactory），file={}", fileName, e);
-            return null;
+            throw EntryWorkbookCheck.openFailure(fileBytes,sheetIndex,e);
         }
     }
 

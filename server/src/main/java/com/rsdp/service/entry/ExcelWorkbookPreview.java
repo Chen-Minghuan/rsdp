@@ -119,7 +119,7 @@ final class ExcelWorkbookPreview {
 
     ExcelAiMappingResponse previewWorkbook(byte[] fileBytes, String fileName, int sheetIndex,
                                                     boolean entryTask, int sectionIndex) {
-        List<ExcelSheetInfo> sheets = ExcelWorkbookReader.listSheets(fileBytes, fileName);
+        List<ExcelSheetInfo> sheets = ExcelWorkbookReader.listSheets(fileBytes, fileName,sheetIndex);
         if (sheetIndex < 0 || sheetIndex >= sheets.size()) {
             throw new BusinessException("工作表不存在: sheetIndex=" + sheetIndex);
         }
@@ -182,6 +182,9 @@ final class ExcelWorkbookPreview {
         String batchId = IdGenerator.batchId();
         if (entryTask) {
             mappingResult.entry = true;
+            if (!ExcelWorkbookReader.isCsvContent(fileBytes,fileName))
+                mappingResult.pictureRows=EntryWorkbookCheck.imageRows(
+                    excelWorkbookFiles.loadEmbeddedImages(fileBytes,fileName,batchId),sheetIndex,"上传预检");
             mappingResult.mapping=new LinkedHashMap<>(mappingResult.mapping);
             for (var h:mergedHeaders.values()) {
                 String cleaned=h.replaceAll("\\s+","");
@@ -369,6 +372,7 @@ final class ExcelWorkbookPreview {
                             .contains(ExcelHeaderNormalizer.clean(e.getValue())));
                     }
                     keyedRow.put("__entrySection__",String.valueOf(section));
+                    if (mappingResult.pictureRows.contains(physicalIndex+1)) keyedRow.put("__hasPicture__","true");
                     if (changedHeader) keyedRow.put("__entryHeaderChanged__","true");
                     mappingResult.rawRows.get(i).formulas().forEach((col,formula) -> {
                         if (headerMap.containsKey(col)) keyedRow.put("__formula__"+headerMap.get(col),formula);

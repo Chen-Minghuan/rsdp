@@ -557,7 +557,7 @@ public class ExcelAiImportService {
             byte[] bytes = excelWorkbookFiles.readBatchFileBytes(batch);
             if (bytes==null || !ContentHashes.sha256Hex(bytes).equals(batch.getEntryFileHash())) throw new BusinessException("原件已不可用，请恢复来源文件");
             var embedded = excelWorkbookFiles.loadEmbeddedImages(bytes, batch.getFileName(), batch.getBatchId());
-            if (embedded.errorMessage()!=null || embedded.truncated()) throw new BusinessException("图片提取不完整，请检查原件");
+            EntryWorkbookCheck.imageRows(embedded,batch.getSheetIndex(),"正式提交");
             sheet = new ExcelRowInput.Sheet(batch, request, mapping,
                 excelSnapshotGroups.computeMappingHash(mapping, request.getCategoryMapping()),
                 embedded.images(), excelBatchData.preloadDicts(), excelPhysicalLayout.loadPhysicalLayout(bytes, batch));

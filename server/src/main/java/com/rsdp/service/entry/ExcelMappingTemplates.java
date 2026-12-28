@@ -306,6 +306,7 @@ final class ExcelMappingTemplates {
         boolean entry;
         String fileHash;
         List<IndexedRow> rawRows;
+        Set<Integer> pictureRows = Set.of();
         String factory;
         Map<String, String> mapping;
         List<PriceColumnInfo> priceColumns = new ArrayList<>();
