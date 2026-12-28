@@ -16,12 +16,17 @@ import java.util.Map;
 @Data
 public class PreviewDataRow {
 
+    /** 价格数值和显示金额不同时保留显示文本，原始数值在 rawValues。 */
+    private Map<String,String> priceDisplays;
+
     /**
      * Excel 物理行号（1-based），与导入失败明细中的 rowIndex 口径一致。
      */
     private int rowIndex;
     private String entryGroup;
     private String entryRole;
+    private String rowHint;
+    private Integer previousRow;
     private String suggestedName;
     private String suggestedFinish;
     private String suggestedStructure;

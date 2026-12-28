@@ -186,6 +186,7 @@ final class ExcelWorkbookPreview {
                 mappingResult.pictureRows=EntryWorkbookCheck.imageRows(
                     excelWorkbookFiles.loadEmbeddedImages(fileBytes,fileName,batchId),sheetIndex,"上传预检");
             mappingResult.mapping=new LinkedHashMap<>(mappingResult.mapping);
+            if (mappingTemplate == null) EntryColumns.suggestModel(mappingResult.mapping);
             for (var h:mergedHeaders.values()) {
                 String cleaned=h.replaceAll("\\s+","");
                 if (cleaned.startsWith("配置")) mappingResult.mapping.putIfAbsent(h,"description");
@@ -220,6 +221,9 @@ final class ExcelWorkbookPreview {
                         || header.matches(".*(级布|级皮|全皮|半皮|进口布|面料|布艺|真皮).*"))
                     column.setRole(ExcelPriceRules.PRICE_ROLE_FACTORY);
             }
+            // 仅建议的档位不能经过上面的自动选用逻辑。模板中的人工列按本次数据重新检查。
+            mappingResult.priceColumns.removeIf(p -> Boolean.TRUE.equals(p.getManualOnly()));
+            EntryColumns.addPriceOptions(mergedHeaders, dataRows, mappingResult.mapping, mappingResult.priceColumns);
             mappingResult.rawRows = rawRows.subList(headerLayout.dataStartIndex(), rawRows.size());
             mappingResult.fileHash = ContentHashes.sha256Hex(fileBytes);
             mappingResult.factory = EntryFactoryMatcher.match(workbookValues, ExcelSheetLayout.detectHeaderLayout(workbookValues).headerStartIndex(),
@@ -389,7 +393,7 @@ final class ExcelWorkbookPreview {
             }
             if (mappingResult.entry) {
                 if (!ExcelWorkbookReader.isCsvContent(fileBytes,fileName)) {
-                    var hidden=EntrySheetFacts.inspect(fileBytes,sheetIndex,headerMap,keyedRows);
+                    var hidden=EntrySheetFacts.inspect(fileBytes,sheetIndex,headerMap,keyedRows,mappingResult.priceColumns);
                     if (!hidden.isEmpty()) {
                         // 隐藏列只留作公式依赖与原件证据，不默认采用隐藏的历史单价或数量。
                         mappingResult.priceColumns.removeIf(col->hidden.contains(col.getHeader()));

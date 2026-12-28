@@ -90,6 +90,8 @@ final class ExcelPriceRules {
                 && !row.containsKey("__manual__" + header)) {
             return "「" + header + "」含公式报价，请单独核价";
         }
+        if (EntryAmounts.differs(row, header) && !row.containsKey("__manual__"+header))
+            return "「" + header + "」显示金额与原始数值不同，请在数据清洗中核实原值或手工修订";
         String raw = row.get(header);
         if (StringUtils.hasText(raw) && parseEntryPrice(raw) == null) {
             return "「" + header + "」请填写单一正数金额，最多两位小数";
@@ -109,7 +111,8 @@ final class ExcelPriceRules {
         String h = header.toLowerCase(java.util.Locale.ROOT);
         boolean factory = h.contains("出厂") || h.contains("工厂") || h.contains("供货") || h.contains("采购")
             || h.contains("批发") || h.contains("成本") || h.contains("exw") || h.contains("factory price") || h.contains("wholesale");
-        if (h.contains("销售价") || h.contains("零售价") || h.contains("市场价") || h.contains("售价")
+        if (h.replaceAll("\\s+","").matches(".*(面价|附加费|加价|另行报价|另询|另议|销售价|零售价|未税|不含税).*")
+            || h.contains("销售价") || h.contains("零售价") || h.contains("市场价") || h.contains("售价")
             || h.contains("retail price") || h.contains("selling price") || h.contains("未税")
             || h.contains("不含税") || h.contains("税前")) return PRICE_ROLE_NONE;
         return factory || h.contains("含税价") ? PRICE_ROLE_FACTORY : PRICE_ROLE_REVIEW;
@@ -168,6 +171,9 @@ final class ExcelPriceRules {
                 if (!PRICE_ROLE_FACTORY.equals(role) || PRICE_ROLE_NONE.equals(resolvePriceRole(column.getHeader()))) {
                     continue;
                 }
+                if (Boolean.TRUE.equals(column.getManualOnly()) && request.getMapping()!=null
+                        && StringUtils.hasText(request.getMapping().get(column.getHeader())))
+                    throw new BusinessException("人工报价列不能同时映射为普通字段：" + column.getHeader());
                 column.setRole(role);
                 result.add(column);
             }

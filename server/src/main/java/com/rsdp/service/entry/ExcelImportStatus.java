@@ -187,6 +187,7 @@ final class ExcelImportStatus {
                 row.setColorOptions(EntryAttributes.colors(rawRow));
                 row.setInherited(EntryAttributes.inherited(rawRow));
                 row.setFormulaStatus(EntryAttributes.formulas(rawRow));
+                row.setPriceDisplays(EntryAmounts.displays(rawRow));
             }
             String groupingCode = ExcelRowFields.resolveRowGroupingCode(rawRow, mapping);
             if (StringUtils.hasText(groupingCode)) {

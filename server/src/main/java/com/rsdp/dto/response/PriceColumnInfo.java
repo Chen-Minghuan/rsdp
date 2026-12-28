@@ -34,4 +34,8 @@ public class PriceColumnInfo {
     /** 映射模板从明确提交的逐列选择保存此标记。 */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private Boolean roleConfirmed;
+
+    /** 只在人工明确指定后才可作为报价列，默认仍是普通列。 */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Boolean manualOnly;
 }

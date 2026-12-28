@@ -428,6 +428,7 @@ public class ExcelAiImportService {
                                                EntryCollection.Checks checks,Set<String> pendingModels) {
         var request=form.settings();
         var mapping = ExcelHeaderMapping.sanitizeMapping(request.getMapping());
+        EntryColumns.requireUniqueModel(mapping);
         if (mapping.isEmpty() || request.getCategoryMode() == null) throw new BusinessException("请确认字段映射与品类方式");
         var rows = excelBatchCodec.loadRawDataRows(batch);
         var layout = excelPhysicalLayout.loadPhysicalLayout(batch);
@@ -445,8 +446,7 @@ public class ExcelAiImportService {
         Set<String> modelCodes = rows.stream().map(r -> ExcelRowFields.resolveRowExternalCode(r,mapping))
             .filter(StringUtils::hasText).collect(Collectors.toSet());
         var existing = supplierIdentityResolutionService.resolveBatch(request.getDefaultFactoryCode(),null,modelCodes);
-        var priceHeaders = ExcelPriceRules.resolveSelectedPriceColumns(excelBatchCodec.loadPriceColumns(batch), request, true)
-            .stream().map(PriceColumnInfo::getHeader).toList();
+        var priceHeaders = entryPrices(batch,request,true);
         Map<String,List<Map<String,String>>> groups = new LinkedHashMap<>();
         for (int i=0; i<rows.size(); i++) {
             if (keys.get(i) != null) groups.computeIfAbsent(keys.get(i), k -> new ArrayList<>()).add(rows.get(i));
@@ -516,6 +516,10 @@ public class ExcelAiImportService {
                     issues.add("第 "+index+" 行为套装，请选择整套并确认计价或排除合计");
                 if (row.containsKey("__entryHeaderChanged__"))
                     issues.add("第 " + index + " 行所在区段表头变化，请核对并单独映射");
+                if (specification==null || !specification.omitQuote()) {
+                    var missing = EntryAmounts.missing(row, priceHeaders);
+                    if (missing!=null && !EntryAmounts.byComponents(row,priceHeaders,specification)) issues.add("第 " + index + " 行" + missing);
+                }
                 for (String header : priceHeaders) {
                     if (specification!=null && specification.omitQuote()) continue;
                     String issue = ExcelPriceRules.entryPriceIssue(row, header);
@@ -642,8 +646,17 @@ public class ExcelAiImportService {
         return excelPreviewEdits.loadRowOverrideImages(batch);
     }
 
+    List<String> entryPrices(ExcelImportBatch batch, ExcelAiMappingRequest request, boolean draft) {
+        var columns=excelBatchCodec.loadPriceColumns(batch);
+        var selected=ExcelPriceRules.resolveSelectedPriceColumns(columns,request,draft).stream()
+            .map(PriceColumnInfo::getHeader).toList();
+        EntryColumns.checkPrices(request,selected);
+        return selected;
+    }
+
     void validateEntryPrices(ExcelImportBatch batch, ExcelAiMappingRequest request) {
-        ExcelPriceRules.resolveSelectedPriceColumns(excelBatchCodec.loadPriceColumns(batch),request);
+        EntryColumns.requireUniqueModel(ExcelHeaderMapping.sanitizeMapping(request.getMapping()));
+        entryPrices(batch,request,false);
         if (request.isUpdateIfExists()) throw new BusinessException("请通过商品编辑确认已有款式变更");
         if (request.isSaveAsTemplate() && !StringUtils.hasText(request.getTemplateName()))
             throw new BusinessException("请输入映射模板名称");

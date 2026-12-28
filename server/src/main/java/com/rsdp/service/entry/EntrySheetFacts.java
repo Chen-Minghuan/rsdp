@@ -51,13 +51,21 @@ final class EntrySheetFacts {
         this.sheet = sheet;
     }
 
-    static Set<String> inspect(byte[] bytes, int index, Map<Integer,String> headers, List<Map<String,String>> rows) {
+    static Set<String> inspect(byte[] bytes, int index, Map<Integer,String> headers, List<Map<String,String>> rows,
+                               List<com.rsdp.dto.response.PriceColumnInfo> columns) {
         try (var book = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
             var facts = new EntrySheetFacts(book.getSheetAt(index));
             Set<String> hidden=new HashSet<>();
             headers.forEach((col,key)->{ if (facts.sheet.isColumnHidden(col)) hidden.add(key); });
+            Map<Integer,String> amounts=new HashMap<>();
+            var priceNames=new HashSet<String>();
+            for (var p:columns) if (!"none".equals(p.getRole()) || Boolean.TRUE.equals(p.getManualOnly()))
+                priceNames.add(p.getHeader());
+            headers.forEach((col,h) -> { if (priceNames.contains(h) && !hidden.contains(h)) amounts.put(col,h); });
             for (var row : rows) {
-                facts.annotate(Integer.parseInt(row.get("__rowIndex__"))-1, headers, row);
+                int physical=Integer.parseInt(row.get("__rowIndex__"))-1;
+                EntryAmounts.read(facts.sheet.getRow(physical),amounts,row);
+                facts.annotate(physical, headers, row);
                 if (!hidden.isEmpty() && row.entrySet().stream().noneMatch(e -> !e.getKey().startsWith("__")
                     && !hidden.contains(e.getKey()) && e.getValue()!=null && !e.getValue().isBlank()))
                     row.put("__hiddenOnly__","true");

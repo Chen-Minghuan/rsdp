@@ -217,9 +217,10 @@ final class ExcelRowCleaning {
                 log.warn("previewEdit 目标列不存在，rowIndex={}, header={}", edit.getRowIndex(), edit.getHeader());
                 continue;
             }
-            if (row.containsKey("__entrySection__") && row.containsKey("__formula__"+edit.getHeader())
-                    && StringUtils.hasText(edit.getValue()) && !Objects.equals(edit.getValue(),row.get(edit.getHeader())))
-                row.put("__manual__"+edit.getHeader(),"confirmed");
+            if (row.containsKey("__entrySection__") && StringUtils.hasText(edit.getValue())
+                    && (EntryAmounts.differs(row, edit.getHeader()) ||
+                        row.containsKey("__formula__"+edit.getHeader()) && !Objects.equals(edit.getValue(),row.get(edit.getHeader()))))
+                row.put("__manual__"+edit.getHeader(), Objects.equals(edit.getValue(),row.get(edit.getHeader()))?"原值核实":"人工修订");
             row.put(edit.getHeader(), edit.getValue());
         }
     }

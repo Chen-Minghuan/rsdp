@@ -55,6 +55,7 @@ export type PriceColumnImportMode = PriceColumnRole | 'none'
  * Excel AI 导入中识别出的价格列。
  */
 export interface PriceColumnInfo {
+  manualOnly?: boolean
   header: string
   materialName: string
   suggestedField: string
@@ -362,6 +363,9 @@ export interface PreviewRowImage {
 }
 
 export interface PreviewDataRow {
+  priceDisplays?: Record<string, string>
+  rowHint?: 'note' | 'continuation' | 'accessory'
+  previousRow?: number
   entryGroup?: string
   entryRole?: string
   suggestedName?: string

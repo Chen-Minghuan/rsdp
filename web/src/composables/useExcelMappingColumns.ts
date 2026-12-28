@@ -15,6 +15,7 @@ export function useExcelMappingColumns({ categoryOptions }: Options) {
   const {
     mappingResponse,
     confirmedMapping,
+    priceColumnRoles,
     confirmedCategoryMapping,
     defaultFactoryCode,
     categoryMode,
@@ -51,15 +52,17 @@ export function useExcelMappingColumns({ categoryOptions }: Options) {
     },
     {
       title: '映射到系统字段',
-      key: 'value',
+      key: 'value', width: 260, minWidth: 240,
       render: (row) => {
         return h(NSelect, {
-          value: confirmedMapping.value[row.header] ?? '',
+          value: manual(row.header) && priceColumnRoles.value[row.header] === 'factory'
+            ? '__entryPrice' : confirmedMapping.value[row.header] ?? '',
           options: fieldChoices(row.header),
           filterable: true,
-          style: 'max-width: 340px;',
+          style: 'width: 100%; min-width: 218px',
           onUpdateValue: (value: string) => {
-            confirmedMapping.value[row.header] = value
+            if (manual(row.header)) priceColumnRoles.value[row.header] = value === '__entryPrice' ? 'factory' : 'none'
+            confirmedMapping.value[row.header] = value === '__entryPrice' ? '' : value
           }
         })
       }
@@ -73,7 +76,11 @@ export function useExcelMappingColumns({ categoryOptions }: Options) {
           .filter(v => !!v)
           .slice(0, 2)
           .join(' / ') ?? ''
-        return h('div', { class: 'sample', title: samples }, samples || (imageColumnHintMap.value.has(row.header) ? '内嵌图片无需映射' : '—'))
+        if (!samples) return imageColumnHintMap.value.has(row.header) ? '内嵌图片无需映射' : '—'
+        if (samples.length < 48) return h('div', { style: 'overflow-wrap: anywhere' }, samples)
+        return h('details', { style: 'overflow-wrap: anywhere; white-space: pre-line' }, [
+          h('summary', { style: 'cursor: pointer' }, samples.slice(0, 38).replace(/\s+/g, ' ') + '… 展开'), samples
+        ])
       }
     }
   ])
@@ -140,18 +147,26 @@ export function useExcelMappingColumns({ categoryOptions }: Options) {
     const source = mappingResponse.value
     if (!source) return []
     const headers = new Set([...source.headers, ...(source.unmappedColumns ?? []).map(c => c.header)])
-    return [...headers].filter(h => !source.priceColumns.some(p => p.header === h))
+    return [...headers].filter(h => !source.priceColumns.some(p => p.header === h && !p.manualOnly))
       .map(header => ({ header, value: confirmedMapping.value[header] ?? '' }))
   })
+  const manual = (header: string) => mappingResponse.value?.priceColumns.some(c => c.header === header && c.manualOnly)
   function fieldChoices(header: string) {
     const choices = standardFieldOptions.value.map(o => ({
       value: o.value, label: o.value ? displayField(o.value, o.label) : imageColumnHintMap.value.has(header) ? '自动提取图片 · 忽略文字' : '忽略此列'
     }))
+    if (manual(header)) choices.splice(1, 0, { value: '__entryPrice', label: '指定为含税出厂价' })
     const field = confirmedMapping.value[header]
     if (field && !choices.some(o => o.value === field)) choices.push({ value: field, label: displayField(field) })
     return choices
   }
   const mappingHint = computed(() => {
+    const models = Object.keys(confirmedMapping.value).filter(h => confirmedMapping.value[h]?.split(',').some(f => f.trim() === 'externalCode'))
+    if (mappingResponse.value?.entryTask && models.length > 1) {
+      const clash = mappingResponse.value.previewRows.findIndex(r =>
+        new Set(models.map(h => r[h]?.trim()).filter(Boolean)).size > 1)
+      return '厂内型号只能选一列，请核对' + models.join('、') + (clash < 0 ? '' : '，样例第 ' + (clash + 1) + ' 行取值不同')
+    }
     if (!defaultFactoryCode.value) return '请先选择文件所属工厂'
     if (!categoryMode.value) return '请选择导入方式'
     if (categoryMode.value === 'SINGLE' && !categoryHint.value) return '请选择默认商品品类'
