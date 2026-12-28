@@ -466,9 +466,7 @@ public class ExcelAiImportService {
                 int index = ExcelRowRules.resolveDisplayRowIndex(row,-1);
                 var specification=form.specifications()==null?null:form.specifications().get(index);
                 try {
-                    var sizes=EntryDimensions.parse(ExcelRowRules.getMappedCellValue(row,mapping,"dimensions"),
-                        specification==null?null:specification.unit(),ExcelSupplyWriter.dimensionsHeader(mapping),
-                        specification!=null && specification.sharedPrice());
+                    var sizes=EntryVariantPlan.evaluate(row,mapping,specification,priceHeaders);
                     if (specification==null || !specification.omitQuote()) {
                         String structure=specification!=null && StringUtils.hasText(specification.structure())
                             ?specification.structure():EntryAttributes.structure(row,mapping);

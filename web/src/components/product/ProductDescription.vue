@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import type { RspuVariant } from '@/types/variant'
 import type { ProductDetail, OcrResult } from '@/types/product'
 import { toKeyValuePairs, toRawText, safeParseJson, formatDimensions } from '@/utils/jsonDisplay'
 
-const props = defineProps<{ detail: ProductDetail }>()
+const props = defineProps<{ detail: ProductDetail; variants?: RspuVariant[] }>()
+const sizes = computed(() => [...new Set((props.variants ?? []).filter(v => v.dimensions).map(v => formatDimensions(v.dimensions)))])
 const rspu = computed(() => props.detail.rspu)
 const materialText = computed(() => {
   if (rspu.value.materialTags?.length && rspu.value.fabricTags?.length) return ''
@@ -15,7 +17,7 @@ const materialText = computed(() => {
 })
 
 const labels: Record<string, string> = {
-  dimensions: '尺寸', width: '宽度', depth: '深度', height: '高度', weight: '重量',
+  dimensions: '原表规格', width: '宽度', depth: '深度', height: '高度', weight: '重量',
   size: '规格', material: '材质', color: '颜色', brand: '品牌', model: '型号', unit: '单位'
 }
 const specs = computed(() => toKeyValuePairs(rspu.value.keySpecs)?.map(({ key, value }) => ({
@@ -32,9 +34,10 @@ const description = computed(() => rspu.value.description?.trim()
 </script>
 
 <template>
-  <section v-if="description || materialText || specs || raw" class="description">
-    <div v-if="specs || raw" class="specs">
+  <section v-if="description || materialText || specs || raw || sizes.length" class="description">
+    <div v-if="specs || raw || sizes.length" class="specs">
       <h2>关键规格</h2>
+      <dl v-if="sizes.length"><div><dt>变体尺寸</dt><dd>{{ sizes.join('、') }}</dd></div></dl>
       <dl v-if="specs">
         <div v-for="spec in specs" :key="spec.key"><dt>{{ spec.name }}</dt><dd>{{ spec.value }}</dd></div>
       </dl>

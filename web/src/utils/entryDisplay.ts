@@ -1,5 +1,8 @@
 /** 只用于展示，原始列名与映射值仍按服务器约定提交。 */
 export function displayField(field: string, label?: string) {
+  if (field === 'materialTags') return '款式材质标签'
+  if (field === 'materialCode') return '规格用料（材质码）'
+  if (field === 'variantDisplayName') return '规格名 / 模块'
   if (field === 'externalCode,productName') return '型号与品名'
   return label?.split(/[（(][a-zA-Z]/)[0].trim() || field
 }
@@ -28,9 +31,13 @@ export function sourceUnit(text: string) {
 
 // 仅对单一规格提供换算预览，复合尺寸交由后端拆解。
 export function sizeHint(raw: string, unit?: string) {
-  const m = raw.trim().match(/^(直径|[ΦφØ])?\s*(\d+(?:\.\d+)?(?:\s*[×xX*]\s*\d+(?:\.\d+)?){1,2})\s*H?\s*(mm|cm|m|毫米|厘米|米)?$/i)
+  const body = raw.normalize('NFKC').replace(/\(\s*(?:座高|坐高|扶手高)\s*[:：]?\s*\d+(?:\.\d+)?\s*(?:mm|cm|m|毫米|厘米|米)?\s*\)/gi, '')
+    .replace(/(?:W\s*(\d+(?:\.\d+)?)\s*[*×x]\s*D|L\s*(\d+(?:\.\d+)?)\s*[*×x]\s*W)\s*(\d+(?:\.\d+)?)\s*[*×x]\s*H\s*(\d+(?:\.\d+)?)/gi, '$1$2×$3×$4')
+  const m = body.trim().match(/^(直径|[ΦφØ])?\s*(\d+(?:\.\d+)?(?:\s*[×xX*]\s*\d+(?:\.\d+)?){1,2})\s*H?\s*(mm|cm|m|毫米|厘米|米)?$/i)
   const resolved = sourceUnit(m?.[3] ?? '') || unit
   if (!m || !resolved) return ''
   const factor = resolved === 'cm' ? 10 : resolved === 'm' ? 1000 : 1
-  return (m[1] ? 'Φ' : '') + m[2].split(/[×xX*]/).map(n => Math.round(Number(n) * factor)).join(' × ') + ' mm'
+  const values = m[2].split(/[×xX*]/).map(n => Number(n) * factor)
+  if (values.some(v => Math.abs(Math.round(v) - v) > 1e-8)) return '非整毫米，请核实'
+  return (m[1] ? 'Φ' : '') + values.map(Math.round).join(' × ') + ' mm'
 }

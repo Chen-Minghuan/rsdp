@@ -6,6 +6,16 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class EntryDimensionsTest {
+    @Test void namedAxesAndSeatHeightRemainSeparate() {
+        var chair=EntryDimensions.parse("L52*W41.5*H78(坐高45)CM",null,"尺寸",false);
+        assertEquals("520×415×780 mm",chair.products().getFirst().sizeText());
+        assertEquals(450,chair.facts().stream().filter(f->f.kind().equals("parameter")).findFirst().orElseThrow().heightMm());
+        assertEquals("900×390×1850 mm",EntryDimensions.parse("Ｗ９００＊Ｄ３９０＊Ｈ１８５０",null,"尺寸(mm)",false)
+            .products().getFirst().sizeText());
+        assertNull(EntryDimensions.parse("W900*D390*H1850",null,"尺寸",false).products().getFirst().dimensions());
+        assertThrows(BusinessException.class,()->EntryDimensions.parse("L52*W41.5*H78(坐高45)CM","mm","",false));
+    }
+
     @Test void statesAndCustomRangeDoNotMultiplyPrices() {
         var plan=EntryDimensions.parse("闭合2400*1200*750\n打开2400*1475*750\n能特订：2.0-3.0米",null,"尺寸(mm)",false);
         assertEquals(1,plan.products().size());

@@ -12,7 +12,7 @@ const emit = defineEmits<{ 'update:structure': [string]; 'update:direction': [st
   <n-input
     :value="props.structure"
     :maxlength="96"
-    placeholder="结构 / 模块 / 构型"
+    placeholder="规格名 / 结构 / 模块"
     style="width: 172px"
     @update:value="emit('update:structure', $event)"
   />

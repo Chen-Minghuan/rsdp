@@ -37,11 +37,8 @@ final class ExcelVariantWriter {
                                          SizeSpecParser.SizeSpec spec, String defaultProductLevel,
                                          BatchImportCache importCache, boolean createdNewRspu) {
         boolean hasVariantInfo = spec != null
-            || importCache.specification!=null && StringUtils.hasText(importCache.specification.structure())
-            || StringUtils.hasText(row.getVariantDisplayName())
-            || StringUtils.hasText(row.getSizeCode()) || StringUtils.hasText(row.getSizeText())
-            || StringUtils.hasText(row.getColorCode()) || StringUtils.hasText(row.getColorText())
-            || StringUtils.hasText(row.getMaterialCode()) || StringUtils.hasText(row.getMaterialText());
+            || EntryVariantPlan.hasFields(importCache.specification,row.getVariantDisplayName(),row.getSizeCode(),
+                row.getSizeText(),row.getColorCode(),row.getColorText(),row.getMaterialCode(),row.getMaterialText());
 
         if (!hasVariantInfo) {
             return null;

@@ -794,7 +794,7 @@ onBeforeUnmount(() => confirmation?.destroy())
               />
             </section>
           </div>
-          <ProductDescription :detail="detail" />
+          <ProductDescription :detail="detail" :variants="variantList" />
         </article>
         <n-tabs :key="rspuId" class="workspace" type="line" animated>
           <n-tab-pane name="supply" tab="变体与报价" display-directive="show:lazy">
