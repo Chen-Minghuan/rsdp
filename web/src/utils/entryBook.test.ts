@@ -1,8 +1,28 @@
 import { it, expect } from 'vitest'
-import { normal, compareBook, similarity, suggestedBook, variantFacts, bookPrices, splitKey, bookTextOptions, occupiedByOthers, bookIdentity, sizeInMaterial } from './entryBook'
-import { addPage, candidate } from './pdfEntry'
+import { normal, depthMm, depthComparison, compareBook, similarity, suggestedBook, variantFacts, bookPrices, splitKey, bookTextOptions, occupiedByOthers, bookIdentity, sizeInMaterial } from './entryBook'
+import { addPage, candidate, orderedImages } from './pdfEntry'
 import type { Draft, Page, Workspace } from '@/types/pdfEntry'
 import type { EntryBook, EntryTask } from '@/types/entryTask'
+
+it('目居深度有单位才对照，跳过和无文字层不误报一致', () => {
+  const excel = depthMm('2880*1550*670H', 'mm')
+  expect(excel).toBe(1550)
+  expect(depthMm('W288*D136*H67 cm')).toBe(1360)
+  expect(depthComparison(excel, 1360)).toContain('深度差异 · Excel 1550 mm / 画册 1360 mm')
+  expect(depthComparison(excel, 1360, true)).toContain('已跳过')
+  expect(depthComparison(excel, undefined)).toContain('未比对')
+  expect(depthMm('2880×1550×670')).toBeUndefined()
+  expect(depthMm('1550×670mm')).toBeUndefined()
+})
+
+it('嵌入图按页面阅读顺序展示，原始图片引用保持稳定', () => {
+  const page = { images: [[.1,.36],[.1,.77],[.1,.67],[.1,.57],[.1,.26],[.1,.46]].map(([x,y],i) =>
+    ({ id: String(i), matrix: [...Array(8).fill(0), x, y] })) } as Page
+  expect(orderedImages(page).map(a => a.index)).toEqual([4,0,5,3,2,1])
+  expect(page.images[4].id).toBe('4')
+  page.correction = 180
+  expect(orderedImages(page).map(a => a.index)).toEqual([1,2,3,5,0,4])
+})
 
 it('材质列中的整格尺寸不参与比对，也不代替尺寸列', () => {
   for (const value of ['2800*1040*780H', '２２７×１３３×６３/８５H', '120 x 80 x 75 cm', '2.6米',

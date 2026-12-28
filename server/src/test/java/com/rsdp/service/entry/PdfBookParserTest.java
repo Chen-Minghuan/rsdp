@@ -95,6 +95,39 @@ class PdfBookParserTest {
         assertEquals(List.of(160f,100f),raw.matrix().subList(6,8));
     }
 
+    @Test void alignCabinetRowsWithoutManufacturingModelsFromAxesOrSwatches() throws Exception {
+        var parser=new PdfBookParser.Lines();
+        var text=new StringBuilder("序号 参考图片 产品名称 产品规格 标配颜色 说明\n");
+        for (int n=1;n<=6;n++) text.append(n+" 飞翔-通门文件柜 W900*D390*H1850 400 449 K-056 亚光灰\n");
+        var hints=parser.hints(text.toString(),List.of());
+        assertEquals(6,hints.size());
+        for (var item:hints) {
+            assertNull(item.model());
+            assertNull(item.image());
+            assertEquals("飞翔-通门文件柜",item.name());
+            assertEquals("900×390×1850",item.size());
+            assertEquals("K-056 亚光灰",item.color());
+            assertFalse(item.raw().contains("449"));
+        }
+        var explicit=parser.hints("型号 K-056 品名 文件柜 W900 D390 H1850mm 标配颜色 K-056",List.of());
+        assertEquals(1,explicit.size());
+        assertEquals("K-056",explicit.getFirst().model());
+        assertEquals("mm",explicit.getFirst().unit());
+        var withHeader=parser.hints("序号 产品型号 产品名称 规格 标配颜色\n1 K-056 文件柜 W900D390H1850 K-056",List.of());
+        assertEquals("K-056",withHeader.getFirst().model());
+        assertEquals("文件柜",withHeader.getFirst().name());
+        assertEquals("W900",parser.hints("型号 W900 单椅 100x300x700mm",List.of()).getFirst().model());
+    }
+
+    @Test void mixedPageKeepsModelsAfterNamesAndOutsideTable() throws Exception {
+        var parser=new PdfBookParser.Lines();
+        var hints=parser.hints("序号 名称 型号 规格 颜色\n1 文件柜 K-056 W900 D390 H1850 K-056 灰\n"
+            +"型号 A-301 品名 圆桌 90×80×75 cm",List.of());
+        assertEquals(List.of("K-056","A-301"),hints.stream().map(h->h.model()).toList());
+        assertEquals("文件柜",hints.getFirst().name());
+        assertEquals("圆桌",hints.getLast().name());
+    }
+
     @Test void coordinateMappingUsesExactPixelEdges() {
         assertArrayEquals(new int[]{100,120,200,240},
             PdfBookParser.rectangle(new ProductBoundingBox(.1,.2,.2,.4),1000,600));

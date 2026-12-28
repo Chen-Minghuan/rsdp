@@ -17,6 +17,7 @@ import {
 import SingleEditor from '@/components/product/SingleEditor.vue'
 import PdfSubjectCanvas from '@/components/product/PdfSubjectCanvas.vue'
 import { pdf } from '@/api/pdfEntry'
+import PdfPageImages from '@/components/product/PdfPageImages.vue'
 import type { Draft, Frame, Task, Workspace, Plan, RecordRow, Receipt } from '@/types/pdfEntry'
 import { draftTitle as title, candidate, addPage, refreshPageReferences, mergeDrafts, splitVariant, problems, selectWhole, pendingCrop, addSubjects, preferredOriginal, sameBox, sourceOptions } from '@/utils/pdfEntry'
 import { useUserStore } from '@/stores/user'
@@ -567,6 +568,7 @@ useEventListener('keydown', (e) => {
                 千问定位主体
               </n-button>
             </div>
+            <PdfPageImages v-if="task && current.preview" :page="current" :task="task" :current="asset.id" :disabled="disabled" @choose="setSource" />
             <small v-if="asset !== current.preview">可直接选整张原图，无需调用模型。多款、遮挡或组合请先核对图片归属。</small>
             <small v-if="asset === current.preview && current.sampled?.length" class="warn">
               超大图已安全采样，当前裁剪来源为高清页图

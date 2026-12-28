@@ -234,12 +234,18 @@ final class PdfBookParser extends PDFStreamEngine {
 
     static class Lines extends PDFTextStripper {
         private final Map<String,float[]> positions=new HashMap<>();
+        private final Map<String,Float> baselines=new HashMap<>();
         Lines() throws IOException {}
 
         @Override
         protected void writeString(String text,List<TextPosition> chars) throws IOException {
             // 与提示解析共用完整型号。相同型号多次出现时不按出现顺序猜测归属。
-            var matches=MODEL.matcher(text);
+            if (!chars.isEmpty() && baselines.size()<4096) {
+                var first=chars.getFirst();
+                for (String token:text.split("\\s+")) if (token.matches(".*\\p{IsHan}.*") && token.length()<=48)
+                    baselines.put(token,baselines.containsKey(token)?null:Float.valueOf(first.getYDirAdj()/first.getPageHeight()));
+            }
+            var matches=MODEL.matcher(PdfTableHints.modelText(text));
             while (!chars.isEmpty() && positions.size()<4096 && matches.find()) {
                 int group=matches.group(1)!=null?1:2;
                 String code=matches.group(group);
@@ -251,6 +257,7 @@ final class PdfBookParser extends PDFStreamEngine {
         }
 
         private Integer nearest(String code,List<Asset> images) {
+            if (code==null) return null;
             if (images.size()==1) return 0;
             var position=positions.get(code);
             if (position==null) return null;
@@ -267,7 +274,18 @@ final class PdfBookParser extends PDFStreamEngine {
 
         List<Hint> hints(String raw,List<Asset> images) {
             if (raw.stripLeading().matches("(?is)^(目录|品牌介绍|关于我们|contents|封面|封底|公司简介).*")) return List.of();
-            var matches=MODEL.matcher(raw);
+            var table=PdfTableHints.rows(raw,images,baselines);
+            if (table.items().isEmpty()) return textHints(raw,images);
+            // 同页可以另有带型号的单品，不能把整页都当作同一个表。
+            var items=new ArrayList<>(table.items());
+            if (items.size()<64 && MODEL.matcher(PdfTableHints.modelText(table.remainder())).find()) {
+                textHints(table.remainder(),images).stream().limit(64-items.size()).forEach(items::add);
+            }
+            return items;
+        }
+
+        private List<Hint> textHints(String raw,List<Asset> images) {
+            var matches=MODEL.matcher(PdfTableHints.modelText(raw));
             var starts=new ArrayList<Integer>();
             var codes=new ArrayList<String>();
             while(matches.find() && codes.size()<64) {
@@ -288,10 +306,11 @@ final class PdfBookParser extends PDFStreamEngine {
                 var name=NAME.matcher(block);
                 var size=SIZE.matcher(block);
                 boolean sized=size.find();
+                var axes=PdfTableHints.dimensions(block);
                 String code=codes.get(i);
                 String title=name.find()?Objects.requireNonNullElse(name.group(1),name.group(2)):null;
                 if (code==null && title==null && images.isEmpty()) continue;
-                result.add(new Hint(code,title,sized?size.group(1):null,sized?size.group(2):null,
+                result.add(new Hint(code,title,axes!=null?axes[0]:sized?size.group(1):null,axes!=null?axes[1]:sized?size.group(2):null,
                     field(block,"颜色"),field(block,"材质"),block,codes.size()>1 && images.size()==1?null:nearest(code,images)));
             }
             return result;

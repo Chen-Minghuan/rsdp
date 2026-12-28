@@ -177,9 +177,27 @@ export function angledOriginal(asset: Asset) {
   return Math.min(Math.abs(a) + Math.abs(d), Math.abs(b) + Math.abs(c)) > .01
 }
 
+/** 使用页面中心点和阅读方向排序，保留文件内下标用于引用与裁剪。 */
+export function orderedImages(page: Page) {
+  const rotation = ((page.rotation || 0) + (page.correction || 0)) % 360
+  const mapped = page.images.map((asset, index) => {
+    const u = asset.matrix?.[8], v = asset.matrix?.[9]
+    if (u == null || v == null) return { asset, index, x: 2, y: 2 }
+    const [x, y] = rotation === 90 ? [1 - v, u] : rotation === 180 ? [1 - u, 1 - v] : rotation === 270 ? [v, 1 - u] : [u, v]
+    return { asset, index, x, y }
+  }).sort((a, b) => a.y - b.y)
+  const result: typeof mapped = []
+  for (let i = 0; i < mapped.length;) {
+    const start = i++
+    while (i < mapped.length && mapped[i].y - mapped[start].y <= .025) i++
+    result.push(...mapped.slice(start, i).sort((a,b) => a.x - b.x || a.index - b.index))
+  }
+  return result
+}
+
 export function sourceOptions(page: Page) {
   const options = [{ label: '高清页图', value: page.preview.id }]
-  page.images.forEach((a, i) => {
+  orderedImages(page).forEach(({ asset: a, index: i }) => {
     if (options.some(option => option.value === a.id)) return
     const note = angledOriginal(a) ? ' · 与排版角度不同' : ''
     options.push({ label: '原图 ' + (i + 1) + ' · ' + a.width + ' × ' + a.height + note, value: a.id })
