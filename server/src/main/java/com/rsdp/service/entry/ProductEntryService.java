@@ -41,12 +41,13 @@ public class ProductEntryService {
     private final ProductEntryLedger ledger;
     private final EntryComposition composition;
     private final ExcelAiImportService excel;
+    private final EntryHistory history;
     private final ExcelImportBatchMapper batches;
     private final JdbcTemplate db;
     private final ObjectMapper mapper;
 
     public record Task(String id, String fileName, long revision, List<com.rsdp.dto.response.PriceColumnInfo> prices, EntryTaskRequest form,
-                       List<ProductEntryLedger.Draft> drafts, ProductEntryLedger.Receipt active) {}
+                       List<ProductEntryLedger.Draft> drafts, ProductEntryLedger.Receipt active, List<EntryHistory.Conflict> conflicts) {}
     public record Summary(UUID token, int products, int rows, String factory, int references, List<EntryReview> details) {
         /** 兼容此前不包含复用行的确认摘要。 */
         public Summary(UUID token,int products,int rows,String factory) {
@@ -217,8 +218,15 @@ public class ProductEntryService {
             FROM entry_model_review m JOIN product_entry_draft d ON m.draft_id=d.draft_id AND d.target_id=m.rspu_id
             JOIN rspu_master p ON p.rspu_id=m.rspu_id
             WHERE d.task_id=? AND m.factory_code=? AND m.resolved_at IS NULL AND p.deleted_at IS NULL
-            ORDER BY d.source_rows
-            """,id,batch.getFactoryCode());
+            UNION ALL
+            SELECT d.draft_id,NULL,p.product_name,p.rspu_code
+            FROM product_entry_draft d JOIN rspu_master p ON p.rspu_id=d.target_id
+            WHERE d.task_id=? AND d.state='done' AND p.deleted_at IS NULL
+              AND EXISTS (SELECT FROM rspu_variant v WHERE v.rspu_id=p.rspu_id AND v.deleted_at IS NULL
+                    AND v.plan_evidence @> jsonb_build_array(jsonb_build_object('batch',d.task_id,'missingModel',true)))
+              AND NOT EXISTS (SELECT FROM supplier_product_ref r WHERE r.rspu_id=p.rspu_id AND r.factory_code=?)
+            ORDER BY code
+            """,id,batch.getFactoryCode(),id,batch.getFactoryCode());
     }
 
     private String editableTarget(ExcelImportBatch batch,UUID draft,Integer row) {
@@ -251,14 +259,17 @@ public class ProductEntryService {
         if (unresolved.stream().map(com.rsdp.util.SourceCodeNormalizer::normalize).anyMatch(key::equals)
                 || identities.resolve(factory,null,model).isPresent())
             throw new BusinessException("厂号已有归属或存在其他待核记录");
-        if (db.update("""
+        if (correction.original()==null) {
+            if (reviews(id).stream().noneMatch(r -> correction.draft().equals(r.get("draft")) && r.get("original")==null))
+                throw new BusinessException("未提供厂号的记录已变化，请刷新");
+        } else if (db.update("""
             UPDATE entry_model_review SET corrected_model=?,resolved_by=?,resolved_at=now()
             WHERE draft_id=? AND factory_code=? AND rspu_id=? AND raw_model=? AND resolved_at IS NULL
             """,model,owner(),correction.draft(),factory,target,correction.original())!=1)
             throw new BusinessException("待校正记录已变化，请刷新");
         productRefs.resolveOrCreate(new SupplierProductRefService.ResolveCommand(target,factory,null,"entry_review",model,
             products.selectById(target).getProductName(),id));
-        audit.logUpdate("entry_model_review",target,correction.original(),model,SecurityOperatorContext.currentUsername());
+        audit.logUpdate("entry_model_review",target,correction.original()==null?"未提供":correction.original(),model,SecurityOperatorContext.currentUsername());
         db.update("UPDATE product_entry_draft SET note='已核实厂号' WHERE draft_id=? AND NOT EXISTS(SELECT FROM entry_model_review WHERE draft_id=? AND resolved_at IS NULL)",
             correction.draft(),correction.draft());
     }
@@ -386,7 +397,10 @@ public class ProductEntryService {
     public Task get(String id) {
         long revision = ledger.lock(id,owner());
         var batch = source(id,false);
-        return new Task(id,batch.getFileName(),revision,excel.loadPriceColumns(batch),read(id),ledger.drafts(id),ledger.active(id));
+        var form=read(id);
+        var drafts=ledger.drafts(id);
+        return new Task(id,batch.getFileName(),revision,excel.loadPriceColumns(batch),form,drafts,ledger.active(id),
+            history.lookup(batch,form,drafts));
     }
 
     /** 保存完整修订，工厂归属仅首次确定，一次只绑定一个授权工厂。 */
@@ -566,6 +580,8 @@ public class ProductEntryService {
             String note=result.note();
             if (!media.finish(work.id(),result.target(),form) && (form.recognize() || form.vectorize()))
                 note="无可用封面，未发起图片任务"+(note==null?"":"，"+note);
+            if (specs.values().stream().anyMatch(Specification::missingModel))
+                note="已独立建档，厂号待补"+(note==null?"":"，"+note);
             if (result.lines().stream().anyMatch(line -> line.pendingCode()!=null))
                 note="已录入，厂号待校正"+(note==null?"":"，"+note);
             return new ProductEntryLedger.Written(result.target(),note);
@@ -611,6 +627,7 @@ public class ProductEntryService {
                 if (joint!=null && form.book().rows().containsKey(line.row()))
                     books.evidence(facts,joint,form.book().rows().get(line.row()));
                 if (line.pendingCode()!=null) facts.put("pendingModel",line.pendingCode());
+                if (s.missingModel()) facts.put("missingModel",true);
                 db.update("""
                     UPDATE rspu_variant SET plan_evidence=coalesce(plan_evidence,'[]'::jsonb)||jsonb_build_array(?::jsonb)
                     WHERE rspu_id=? AND variant_id=?

@@ -268,6 +268,16 @@ class EntryExcelIT extends CatalogPriceChecks {
     }
 
     @Test
+    void missingModelLifecycleAndDuplicateVisibility() throws Exception {
+        login();
+        try {
+            EntryP1Checks.verify(this);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
     void sharedCoverAndRoundedPriceRequireIndependentConfirmation() throws Exception {
         login();
         try {

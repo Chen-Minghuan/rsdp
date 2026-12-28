@@ -53,20 +53,23 @@ class EntryBook {
     }
 
     // 跨批次按原件、工作表和物理行核对，不以名称或无型号的相似度认定同款。
-    private Set<Integer> history(ExcelImportBatch batch) {
-        var prior=new HashSet<>(db.queryForList("""
-            SELECT r.excel_row_number FROM excel_import_batch b JOIN excel_import_row r USING(batch_id)
+    Map<Integer,String> historyTargets(ExcelImportBatch batch) {
+        var prior=new LinkedHashMap<Integer,String>();
+        db.query("""
+            SELECT r.excel_row_number,r.generated_rspu_id FROM excel_import_batch b JOIN excel_import_row r USING(batch_id)
             WHERE b.entry_file_hash=? AND b.sheet_index=? AND b.batch_id<>?
               AND r.generated_rspu_id IS NOT NULL AND r.status='success'
-            """,Integer.class,batch.getEntryFileHash(),batch.getSheetIndex(),batch.getBatchId()));
+            ORDER BY b.created_at DESC
+            """,(org.springframework.jdbc.core.RowCallbackHandler) rs -> { prior.putIfAbsent(rs.getInt(1),rs.getString(2)); },
+            batch.getEntryFileHash(),batch.getSheetIndex(),batch.getBatchId());
         // 仅拆款先入库时，原行还没有 excel_import_row 成功记录。
         for (var payload:db.queryForList("""
-            SELECT d.payload_cipher FROM product_entry_draft d JOIN excel_import_batch b ON d.task_id=b.batch_id
+            SELECT d.payload_cipher,d.target_id FROM product_entry_draft d JOIN excel_import_batch b ON d.task_id=b.batch_id
             WHERE b.entry_file_hash=? AND b.sheet_index=? AND b.batch_id<>?
               AND d.state='done' AND d.source_rows[1]<0
-            """,String.class,batch.getEntryFileHash(),batch.getSheetIndex(),batch.getBatchId())) {
-            var row=ledger.open(payload,ExcelAiImportService.EntryRows.class).values().getFirst().get("__splitSource__");
-            if (row!=null) prior.add(Integer.parseInt(row));
+            """,batch.getEntryFileHash(),batch.getSheetIndex(),batch.getBatchId())) {
+            var row=ledger.open((String)payload.get("payload_cipher"),ExcelAiImportService.EntryRows.class).values().getFirst().get("__splitSource__");
+            if (row!=null) prior.putIfAbsent(Integer.parseInt(row),(String)payload.get("target_id"));
         }
         return prior;
     }
@@ -77,7 +80,7 @@ class EntryBook {
         if (form.book()==null) return;
         db.queryForObject("SELECT factory_code FROM entry_file_factory WHERE file_hash=? FOR UPDATE",
             String.class,batch.getEntryFileHash());
-        var prior=history(batch);
+        var prior=historyTargets(batch).keySet();
         for (int row:rows) {
             int source=row<0?form.book().rows().get(row).sourceRow():row;
             if (prior.contains(source)) throw new BusinessException(409,REPEATED);
@@ -146,12 +149,12 @@ class EntryBook {
         var index=new HashMap<Integer,Integer>();
         for (int i=0;i<groups.size();i++) for(int row:groups.get(i).rows()) index.put(row,i);
         var owners=new HashMap<UUID,Integer>();
-        var priorRows=history(batch);
+        var priorRows=historyTargets(batch).keySet();
         var skipped=form.settings().getSkipRows();
         for (int i=0;i<groups.size();i++) {
             var g=groups.get(i);
             if (!g.excluded() && g.rows().stream().anyMatch(n->priorRows.contains(n) && (skipped==null || !skipped.contains(n))))
-                result.set(i,new ProductEntryLedger.Input(g.rows(),g.payload(),REPEATED,false));
+                result.set(i,new ProductEntryLedger.Input(g.rows(),g.payload(),combine(REPEATED,g.issue()),false));
         }
         for (var pair:link.rows().entrySet()) {
             int row=pair.getKey();
@@ -172,17 +175,22 @@ class EntryBook {
             String issue=m.checked()?null:"请核实画册归属与字段冲突";
             if (row<0) {
                 if (!m.originalQuoteVerified()) unverified.add(m.sourceRow());
-                if (priorRows.contains(m.sourceRow())) issue=REPEATED;
+                if (priorRows.contains(m.sourceRow())) issue=combine(REPEATED,issue);
                 var input=new ExcelAiImportService.EntryRows(List.of(Map.of("__rowIndex__",String.valueOf(row),
                     "__splitSource__",String.valueOf(m.sourceRow()),"__splitTask__",link.task(),
                     "__splitCandidate__",m.candidate().toString())));
                 result.add(new ProductEntryLedger.Input(List.of(row),input,issue,false));
-            } else if (issue!=null && result.get(group).issue()==null) {
+            } else if (issue!=null) {
                 var g=result.get(group);
-                result.set(group,new ProductEntryLedger.Input(g.rows(),g.payload(),issue,false));
+                result.set(group,new ProductEntryLedger.Input(g.rows(),g.payload(),combine(g.issue(),issue),false));
             }
         }
         return validateQuote(form,result,unverified);
+    }
+
+    private static String combine(String first,String next) {
+        if (first==null) return next;
+        return next==null || first.contains(next)?first:first+"、"+next;
     }
 
     private List<ProductEntryLedger.Input> validateQuote(EntryTaskRequest form,List<ProductEntryLedger.Input> groups,

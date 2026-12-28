@@ -45,7 +45,7 @@ export async function entrySuggestions(id: string) {
 
 export interface EntryReview {
   draft: string
-  original: string
+  original: string | null
   name: string
   code: string
 }

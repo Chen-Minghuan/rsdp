@@ -87,18 +87,19 @@ async function add() {
 <template>
   <n-space v-if="user.hasPermission(PERMISSIONS.PRODUCT_UPDATE)" align="center">
     <n-button size="small" @click="opened = true; row = null; photos = []; hash = ''; inventory = []">已入库商品补图</n-button>
-    <n-text v-if="reviews.length" type="warning">已录待校正 {{ reviews.length }} 项</n-text>
+    <n-text v-if="reviews.length" type="warning">厂号待补或待校正 {{ reviews.length }} 项</n-text>
     <n-button
       v-for="item in reviews" :key="item.draft + item.original" size="small" secondary
       @click="active = item; model = ''"
     >
-      {{ item.name }} · {{ item.original }}
+      {{ item.name }} · {{ item.original || '未提供厂号' }}
     </n-button>
   </n-space>
   <n-modal :show="!!active" preset="dialog" title="核实工厂型号" :mask-closable="false" @close="active = undefined">
     <template v-if="active">
       <p>{{ active.name }} · {{ active.code }}</p>
-      <p>原厂号 {{ active.original }} 将保留在核实记录中。请核对工厂和款式后填写。</p>
+      <p v-if="!active.original">原件未提供厂号。请根据工厂确认的信息补录，保留原业务编码。</p>
+      <p v-else>原厂号 {{ active.original }} 将保留在核实记录中。请核对工厂和款式后填写。</p>
       <n-input v-model:value="model" :maxlength="128" placeholder="核实后的厂号" />
     </template>
     <template #action>
