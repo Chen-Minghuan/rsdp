@@ -388,7 +388,7 @@ public class ProductController {
     }
 
     /**
-     * 从回收站恢复产品（连带恢复级联软删的变体/报价/图片/搭配关系）。
+     * 从回收站恢复产品（连带恢复级联软删的变体/报价/图片）。
      *
      * @param rspuId RSPU ID
      * @return 空结果

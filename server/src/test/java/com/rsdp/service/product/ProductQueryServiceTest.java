@@ -32,14 +32,12 @@ import com.rsdp.mapper.AiRecognitionMapper;
 import com.rsdp.mapper.ImageAssetsMapper;
 import com.rsdp.mapper.ProductStyleMatchMapper;
 import com.rsdp.mapper.RspuMapper;
-import com.rsdp.mapper.RspuRelationMapper;
 import com.rsdp.mapper.RspuSceneMapper;
 import com.rsdp.mapper.RspuStyleMapper;
 import com.rsdp.mapper.RspuVariantMapper;
 import com.rsdp.mapper.RskuSupplyMapper;
 import com.rsdp.mapper.SysUserMapper;
 import com.rsdp.security.datascope.DataScopeHelper;
-import com.rsdp.dto.response.RspuRelationResponse;
 import com.rsdp.event.RspuDeletedEvent;
 import com.rsdp.util.ManualOverrideFields;
 import org.junit.jupiter.api.AfterEach;
@@ -95,16 +93,16 @@ class ProductQueryServiceTest {
         var productFilters = new ProductFilters(dictService, objectMapper, userFactoryService, rskuSupplyMapper,
             null, catalogVisibilityService, costSummaryAccess, productSnapshots);
         var productLifecycle = new ProductLifecycle(rspuMapper, imageAssetsMapper, rspuStyleMapper,
-            rspuSceneMapper, rspuVariantMapper, rspuRelationMapper, auditLogService, eventPublisher,
+            rspuSceneMapper, rspuVariantMapper, auditLogService, eventPublisher,
             rskuSupplyMapper, dataScopeHelper, transactionManager, rspuPriceSummaryService);
         var productPurge = new ProductPurge(rspuMapper, imageAssetsMapper, rspuStyleMapper, rspuSceneMapper,
-            rspuVariantMapper, rspuRelationMapper, productStyleMatchMapper, auditLogService, eventPublisher,
+            rspuVariantMapper, productStyleMatchMapper, auditLogService, eventPublisher,
             rskuSupplyMapper, rspuFactoryMappingMapper, userFavoriteMapper, storageService, productPurgeMapper);
         var productSalePricing = new ProductSalePricing(rspuMapper, rspuVariantMapper, auditLogService,
             rskuSupplyMapper);
         productQueryService = new ProductQueryService(rspuMapper, factoryMasterMapper, imageAssetsMapper,
             aiRecognitionMapper, rspuVariantMapper, productStyleMatchMapper, dictService, objectMapper,
-            rspuRelationService, rskuSupplyMapper, null, dataScopeHelper, rspuPriceSummaryService,
+            rskuSupplyMapper, null, dataScopeHelper, rspuPriceSummaryService,
             catalogVisibilityService, costSummaryAccess, catalogSearchService, productAccess, productEditor,
             productFilters, productLifecycle, productPurge, productSalePricing);
         var user = User.withUsername("admin").password("").roles("ADMIN").build();
@@ -139,9 +137,6 @@ class ProductQueryServiceTest {
     private RspuVariantMapper rspuVariantMapper;
 
     @Mock
-    private RspuRelationMapper rspuRelationMapper;
-
-    @Mock
     private com.rsdp.mapper.RspuDuplicateSuspectMapper duplicateSuspectMapper;
 
     @Mock
@@ -152,9 +147,6 @@ class ProductQueryServiceTest {
 
     @Mock
     private DictService dictService;
-
-    @Mock
-    private RspuRelationService rspuRelationService;
 
     @Mock
     private ApplicationEventPublisher eventPublisher;
@@ -696,8 +688,6 @@ class ProductQueryServiceTest {
         when(imageAssetsMapper.selectList(any())).thenReturn(List.of());
         when(aiRecognitionMapper.selectList(any())).thenReturn(List.of());
         when(productStyleMatchMapper.selectByRspuId("RSPU-TEST01")).thenReturn(List.of());
-        when(rspuRelationService.listByAnchor("RSPU-TEST01")).thenReturn(List.of());
-        when(rspuRelationService.listByRelated("RSPU-TEST01")).thenReturn(List.of());
 
         ProductDetailResponse detail = productQueryService.getProductDetail("RSPU-TEST01");
 
@@ -724,35 +714,6 @@ class ProductQueryServiceTest {
 
         assertThat(detail.getSourceFactoryName()).isEqualTo("伟豪");
         assertThat(detail.getEntrySource()).isNull();
-    }
-
-    @Test
-    void getProductDetail_shouldIncludeRelations() {
-        RspuMaster rspu = new RspuMaster();
-        rspu.setRspuId("RSPU-BED");
-        rspu.setStatus("active");
-
-        RspuRelationResponse match = new RspuRelationResponse();
-        match.setRelationId("REL-001");
-        match.setRelatedRspuId("RSPU-MATTRESS");
-
-        RspuRelationResponse matchedBy = new RspuRelationResponse();
-        matchedBy.setRelationId("REL-002");
-        matchedBy.setAnchorRspuId("RSPU-TABLE");
-
-        when(rspuMapper.selectById(eq("RSPU-BED"))).thenReturn(rspu);
-        when(imageAssetsMapper.selectList(any())).thenReturn(List.of());
-        when(aiRecognitionMapper.selectList(any())).thenReturn(List.of());
-        when(productStyleMatchMapper.selectByRspuId("RSPU-BED")).thenReturn(List.of());
-        when(rspuRelationService.listByAnchor("RSPU-BED")).thenReturn(List.of(match));
-        when(rspuRelationService.listByRelated("RSPU-BED")).thenReturn(List.of(matchedBy));
-
-        ProductDetailResponse detail = productQueryService.getProductDetail("RSPU-BED");
-
-        assertThat(detail.getOfficialMatches()).hasSize(1);
-        assertThat(detail.getOfficialMatches().get(0).getRelatedRspuId()).isEqualTo("RSPU-MATTRESS");
-        assertThat(detail.getMatchedBy()).hasSize(1);
-        assertThat(detail.getMatchedBy().get(0).getAnchorRspuId()).isEqualTo("RSPU-TABLE");
     }
 
     @Test
@@ -965,11 +926,10 @@ class ProductQueryServiceTest {
         productQueryService.deleteProduct("RSPU-TEST01");
 
         verify(rspuMapper).deleteById("RSPU-TEST01");
-        // 级联：变体/报价/图片/搭配关系软删，风格/场景关联行物理删除
+        // 级联：变体/报价/图片软删，风格/场景关联行物理删除
         verify(rspuVariantMapper).delete(any());
         verify(rskuSupplyMapper).delete(any());
         verify(imageAssetsMapper).delete(any());
-        verify(rspuRelationMapper).delete(any());
         verify(rspuStyleMapper).delete(any());
         verify(rspuSceneMapper).delete(any());
         verify(auditLogService).logDelete(eq("rspu_master"), eq("RSPU-TEST01"), any(), eq("admin"));
@@ -1025,7 +985,6 @@ class ProductQueryServiceTest {
         restore.verify(rskuSupplyMapper).restoreByRspuId("RSPU-DEL01");
         restore.verify(rspuMapper).restoreById("RSPU-DEL01");
         verify(imageAssetsMapper).restoreByRspuId("RSPU-DEL01");
-        verify(rspuRelationMapper).restoreByRspuId("RSPU-DEL01");
         verify(auditLogService).logUpdate(eq("rspu_master"), eq("RSPU-DEL01"), any(), any(), any());
     }
 
@@ -1075,7 +1034,6 @@ class ProductQueryServiceTest {
         verify(imageAssetsMapper).physicalDeleteByRspuId("RSPU-DEL01");
         verify(rskuSupplyMapper).physicalDeleteByRspuId("RSPU-DEL01");
         verify(rspuVariantMapper).physicalDeleteByRspuId("RSPU-DEL01");
-        verify(rspuRelationMapper).physicalDeleteByRspuId("RSPU-DEL01");
         verify(rspuStyleMapper).delete(any());
         verify(rspuSceneMapper).delete(any());
         verify(productStyleMatchMapper).delete(any());

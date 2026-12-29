@@ -84,10 +84,6 @@ public interface RspuMergeMapper {
         + "AND mapping_id NOT IN (SELECT min(mapping_id) FROM rspu_factory_mapping WHERE rspu_id = #{target} AND is_primary = true)")
     int collapseDuplicatePrimaryMappings(@Param("target") String target);
 
-    /** 搭配关系自环清理：改指后 anchor=related 的行软删 */
-    @Update("UPDATE rspu_relation SET deleted_at = now() WHERE deleted_at IS NULL AND anchor_rspu_id = related_rspu_id")
-    int softDeleteSelfRelations();
-
     /**
      * 供应商身份改指前去重：目标已有同身份键（factory_code, source_namespace,
      * normalized_source_product_code）记录的，删除副本记录
@@ -109,14 +105,6 @@ public interface RspuMergeMapper {
     /** 回滚记录用：产品名下供应商身份记录 ID 列表。 */
     @Select("SELECT ref_id FROM supplier_product_ref WHERE rspu_id = #{rspuId}")
     java.util.List<Long> listSupplierRefIds(@Param("rspuId") String rspuId);
-
-    /** 回滚记录用：anchor 侧未删搭配关系 ID 列表。 */
-    @Select("SELECT relation_id FROM rspu_relation WHERE deleted_at IS NULL AND anchor_rspu_id = #{rspuId}")
-    java.util.List<String> listAnchorRelationIds(@Param("rspuId") String rspuId);
-
-    /** 回滚记录用：related 侧未删搭配关系 ID 列表。 */
-    @Select("SELECT relation_id FROM rspu_relation WHERE deleted_at IS NULL AND related_rspu_id = #{rspuId}")
-    java.util.List<String> listRelatedRelationIds(@Param("rspuId") String rspuId);
 
     /** 回滚记录用：产品名下工厂关联 ID 列表。 */
     @Select("SELECT mapping_id FROM rspu_factory_mapping WHERE rspu_id = #{rspuId}")
@@ -161,14 +149,6 @@ public interface RspuMergeMapper {
     int repointFactoryMappingToIfOn(@Param("mappingId") Long mappingId, @Param("sourceId") String sourceId,
                                     @Param("targetId") String targetId);
 
-    /** 回滚用：搭配关系 anchor 侧改回源 RSPU。 */
-    @Update("UPDATE rspu_relation SET anchor_rspu_id = #{rspuId}, updated_at = now() WHERE relation_id = #{relationId}")
-    int repointRelationAnchorTo(@Param("relationId") String relationId, @Param("rspuId") String rspuId);
-
-    /** 回滚用：搭配关系 related 侧改回源 RSPU。 */
-    @Update("UPDATE rspu_relation SET related_rspu_id = #{rspuId}, updated_at = now() WHERE relation_id = #{relationId}")
-    int repointRelationRelatedTo(@Param("relationId") String relationId, @Param("rspuId") String rspuId);
-
     /** 合并历史：audit_log 中 action=merge 的记录（新→旧）。jsonb 明细按文本投影，
      *  由服务层自行解析（自定义 SQL 不走实体 @TableField 的 JSONB TypeHandler，直接映射会拿不到 Map）。 */
     @Select("SELECT id, record_id, new_value::text AS new_value_json, operator, created_at "
@@ -194,12 +174,4 @@ public interface RspuMergeMapper {
     /** 统计 RSPU 名下供应商身份记录数（合并预览展示用）。 */
     @Select("SELECT COUNT(*) FROM supplier_product_ref WHERE rspu_id = #{rspuId}")
     long countSupplierProductRefs(@Param("rspuId") String rspuId);
-
-    /** 搭配关系去重：改指后同 (anchor, related, type) 只保留最早一条，其余软删 */
-    @Update("UPDATE rspu_relation r SET deleted_at = now() WHERE r.deleted_at IS NULL "
-        + "AND (r.anchor_rspu_id = #{target} OR r.related_rspu_id = #{target}) "
-        + "AND EXISTS (SELECT 1 FROM rspu_relation x WHERE x.deleted_at IS NULL "
-        + "AND x.anchor_rspu_id = r.anchor_rspu_id AND x.related_rspu_id = r.related_rspu_id "
-        + "AND x.relation_type = r.relation_type AND x.created_at < r.created_at)")
-    int softDeleteDuplicateRelations(@Param("target") String target);
 }

@@ -369,33 +369,6 @@ public class MarketingProductQueryService {
         }
     }
 
-    /**
-     * 按 ID 批量取产品卡片项（过可见性过滤 + 主图/尺寸装配）。
-     *
-     * <p>供 Skill 读工具把 rspu_relation 置顶关系产品装配成可直接进推荐卡片的结构；
-     * 不可见/不存在的产品静默剔除（关系数据稀疏，不应阻断推荐）。</p>
-     *
-     * @param rspuIds 产品 ID 集合
-     * @return 卡片项列表（顺序与入参一致，仅保留可见产品）
-     */
-    public List<ProductSearchItem> findItemsByIds(java.util.Collection<String> rspuIds) {
-        if (rspuIds == null || rspuIds.isEmpty()) {
-            return List.of();
-        }
-        List<String> ids = rspuIds.stream().filter(StringUtils::hasText).distinct().toList();
-        if (ids.isEmpty()) {
-            return List.of();
-        }
-        QueryWrapper<RspuMaster> wrapper = new QueryWrapper<>();
-        visibilityPolicy.applyScope(wrapper);
-        wrapper.in("rspu_id", ids);
-        List<RspuMaster> rspus = rspuMapper.selectList(wrapper);
-        Map<String, RspuMaster> byId = rspus.stream()
-            .collect(Collectors.toMap(RspuMaster::getRspuId, r -> r, (a, b) -> a));
-        List<RspuMaster> ordered = ids.stream().map(byId::get).filter(r -> r != null).toList();
-        return assembleItems(ordered, List.of());
-    }
-
     /** 装配：代表规格 sizeText、主图、命中条件。 */
     private List<ProductSearchItem> assembleItems(List<RspuMaster> rspus, List<String> matchedConditions) {
         if (rspus == null || rspus.isEmpty()) {

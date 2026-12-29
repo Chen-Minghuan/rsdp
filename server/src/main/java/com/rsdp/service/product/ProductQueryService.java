@@ -68,7 +68,6 @@ public class ProductQueryService {
     private final ProductStyleMatchMapper productStyleMatchMapper;
     private final DictService dictService;
     private final ObjectMapper objectMapper;
-    private final RspuRelationService rspuRelationService;
     private final RskuSupplyMapper rskuSupplyMapper;
     private final CatalogMarkup catalogMarkup;
     private final DataScopeHelper dataScopeHelper;
@@ -500,8 +499,6 @@ public class ProductQueryService {
         response.setRecognitions(recognitions);
         response.setStyleMatches(styleMatches);
         response.setStyleCodes(productEditor.listStyleCodes(rspuId, rspu.getPositioningLabel()));
-        response.setOfficialMatches(rspuRelationService.listByAnchor(rspuId));
-        response.setMatchedBy(rspuRelationService.listByRelated(rspuId));
         return response;
     }
 
@@ -532,7 +529,7 @@ public class ProductQueryService {
     }
 
     /**
-     * 从回收站恢复产品（连带恢复级联软删的变体/报价/图片/搭配关系）。
+     * 从回收站恢复产品（连带恢复级联软删的变体/报价/图片）。
      *
      * <p>注意：风格、场景关联在删除时已物理清除，无法恢复——恢复后需重新触发
      * AI 识别或手工补充。图片文件本体与 pgvector 向量在软删时已清理/保留情况

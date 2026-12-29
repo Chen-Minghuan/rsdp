@@ -368,7 +368,6 @@ final class MergePlans {
         }
     }
 
-    /** 引用表改指：先按约束去重再改指；搭配关系改指后清理自环与重复。 */
     /** 供应商身份迁移结果（改指目标 / 撞键去重条数）。 */
     record SupplierRefMoves(int moved, int removedDuplicate) { }
 }

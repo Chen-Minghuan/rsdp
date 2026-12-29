@@ -167,15 +167,6 @@ public final class IdGenerator {
     }
 
     /**
-     * 生成 RSPU 搭配关系主键。
-     *
-     * @return {@code REL-<完整 UUID>}
-     */
-    public static String relationId() {
-        return generate("REL");
-    }
-
-    /**
      * 生成用户主键。
      *
      * @return {@code USER-<完整 UUID>}

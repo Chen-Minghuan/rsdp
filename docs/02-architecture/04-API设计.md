@@ -216,36 +216,17 @@ POST   /api/v1/products/image-search
        # 单实例临时 ID，最长保留 30 分钟。候选缓存只保存款式 ID
 
 GET    /api/v1/products/{rspuId}
-       # 产品详情（含图片、AI 识别记录、官方搭配与适配来源，已实现）
+       # 产品详情（含图片、整套组成、AI 识别记录和风格信息）
        # rspu.derivedPricing 为 true 时 retailPrice 是计算出的起售价，编辑时省略此字段。单一规格以其自身售价为准。
        # Response: {
        #   rspu: RspuMaster,
        #   images: [ImageAssets...],
        #   recognitions: [AiRecognition...],
-       #   officialMatches: [RspuRelationResponse...],  // 本产品搭配了谁
-       #   matchedBy: [RspuRelationResponse...]          // 谁把本产品作为搭配
+       #   imageBindings: [ImageBinding...],
+       #   bundleParts: [BundlePart...],
+       #   styleMatches: [ProductStyleMatchResponse...],
+       #   styleCodes: [string...]
        # }
-
-GET    /api/v1/products/{rspuId}/relations
-       # 查询某产品作为锚点的搭配关系列表（已实现）
-       # Response: [RspuRelationResponse...]
-       # 说明：RspuRelationResponse.targetMinPrice（目标产品跨厂聚合最低出厂价）
-       #       仅平台运营（ADMIN/EDITOR）可见，其余角色掩码为 null（2026-09-06 起）；
-       #       canAccessRskuFactory 数据范围过滤保留（控制 RSKU 可见性，与价格掩码独立）
-
-POST   /api/v1/products/{rspuId}/relations
-       # 为某产品创建搭配关系（已实现）
-       # Request: { relatedRspuId, relationType?: "official"|"ai_verified"|"exclude", reason?, sortOrder? }
-       # Response: void
-
-PUT    /api/v1/products/{rspuId}/relations/{relationId}
-       # 更新搭配关系（已实现）
-       # Request: { relationType?, reason?, sortOrder?, status? }
-       # Response: void
-
-DELETE /api/v1/products/{rspuId}/relations/{relationId}
-       # 删除搭配关系（软删除，已实现）
-       # Response: void
 
 ~~PUT /api/v1/products/{rspuId}/review~~（已下线，2026-09-28，V18）
        # 二次复核机制已整体移除：数据清洗环节即人工审核确认，执行导入直接入库。
@@ -290,7 +271,7 @@ POST   /api/v1/products/merge
        #             conflictKeepTargetDeleted, conflictKeepSourceReplaced, movedImageCount,
        #             movedSupplierRefs, removedDuplicateSupplierRefs, message }
        # 说明：守卫 source≠target/双方非识别中；变体按 uk_variant_attrs 同 key 自动映射或改挂；
-       #       图片改挂主键不变（pgvector 向量无需重建）；scheme_item/收藏/产品集/工厂关联/搭配关系/识别历史等
+       #       图片改挂主键不变（pgvector 向量无需重建）；scheme_item/收藏/产品集/工厂关联/识别历史等
        #       supplier_product_ref 供应商身份同身份键去重后改指目标（2026-10-14 P0 修复，
        #       合并后副本厂型号再导入命中目标而非空坟）；
        #       迁移 RSKU 保留原 rsku_code（2026-10-14 编码规则：发放后永不变更，不再置空重发）
@@ -338,13 +319,13 @@ PATCH  /api/v1/products/{rspuId}/six-dim-tags
 DELETE /api/v1/products/{rspuId}
        # 软删除（已实现）
        # Response: void
-       # 说明：rspu_master 软删（deleted_at），变体/RSKU/图片/搭配关系（双向）级联软删，风格/场景关联物理删除；
+       # 说明：rspu_master 软删（deleted_at），变体/RSKU/图片级联软删，风格/场景关联物理删除；
        #       pgvector 向量（product_image_embedding 表）经 RspuDeletedEvent 事务提交后异步清理；其他工厂已关联时拒绝删除
 
 POST   /api/v1/products/{rspuId}/restore
        # 回收站恢复（已实现，需 product:delete 权限）
        # Response: void
-       # 说明：主表 + 变体/RSKU/图片/搭配关系级联恢复（清 deleted_at）；
+       # 说明：主表 + 变体/RSKU/图片级联恢复（清 deleted_at）；
        #       变体与报价只恢复与主档同一删除事务的记录，保留更早的单独软删。
        #       风格/场景关联删除时已物理清除无法恢复，需重新识别或补充；未删除的产品返回 400
 

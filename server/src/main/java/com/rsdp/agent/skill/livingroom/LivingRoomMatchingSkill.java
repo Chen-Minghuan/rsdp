@@ -12,7 +12,6 @@ import com.rsdp.agent.skill.SkillMetadata;
 import com.rsdp.agent.skill.SkillResult;
 import com.rsdp.agent.tool.AgentReadTools;
 import com.rsdp.entity.RspuMaster;
-import com.rsdp.entity.RspuRelation;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -21,20 +20,18 @@ import org.springframework.util.StringUtils;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * LV2 客厅配套搭配 Skill（living-room-matching）。
  *
- * <p>以会话内最新确认的主体产品（通常 SF 沙发）为锚点，按品类规则 + rspu_relation
- * 官方/AI 确认搭配关系生成配套候选（茶几/柜类/休闲椅等）。全程确定性，LLM 零参与选品：
- * 风格/颜色/材质继承需求档案，预算按规则权重切片，互斥关系与已确认产品剔除，
- * 置顶关系产品（过可见性过滤后）置组首。</p>
+ * <p>根据会话内最新确认的产品和品类规则检索候选。沿用需求中的风格、颜色和材质，
+ * 按权重分配剩余预算，跳过已确认的产品。</p>
  */
 @Slf4j
 @Component
@@ -42,17 +39,16 @@ import java.util.Set;
 public class LivingRoomMatchingSkill implements AgentSkill {
 
     public static final String SKILL_ID = "living-room-matching";
-    public static final String SKILL_VERSION = "1.0.0";
+    public static final String SKILL_VERSION = "1.1.0";
 
     private static final SkillMetadata METADATA = new SkillMetadata(
         SKILL_ID, SKILL_VERSION,
         "LV2 客厅配套搭配：以已确认主体产品为锚点，推荐茶几/柜类/休闲椅等配套产品",
         "LOW",
-        Set.of(AgentReadTools.TOOL_SEARCH_PRODUCTS, AgentReadTools.TOOL_LIST_RELATIONS,
-            AgentReadTools.TOOL_FIND_PRODUCTS),
+        Set.of(AgentReadTools.TOOL_SEARCH_PRODUCTS, AgentReadTools.TOOL_FIND_PRODUCTS),
         Set.of("agent:use"),
         Map.of("anchor", "最新确认项（confirmedItem）", "constraints", "需求约束（风格/颜色/材质/预算）"),
-        Map.of("groups", "按品类分组的配套候选（pinned 关系产品置组首）", "trace", "锚点/预算切片留痕"),
+        Map.of("groups", "按品类分组的配套候选", "trace", "锚点/预算切片留痕"),
         4);
 
     private final MarketingAgentProperties properties;
@@ -93,38 +89,17 @@ public class LivingRoomMatchingSkill implements AgentSkill {
             return SkillResult.empty(trace);
         }
 
-        // 3. 剔除集合：锚点自身 + 全部已确认产品 + 互斥关系
-        Set<String> excluded = new HashSet<>(ctx.tools().listExcludedRspuIds(anchor.getRspuId()));
-        confirmed.forEach(item -> excluded.add(item.getRspuId()));
+        Set<String> confirmedIds = confirmed.stream().map(AgentConfirmedItem::getRspuId)
+            .collect(Collectors.toSet());
 
-        // 4. 置顶关系产品（official/ai_verified，过可见性过滤后按品类归组）
-        List<RspuRelation> relations = ctx.tools().listCompanionRelations(anchor.getRspuId());
-        List<String> pinnedIds = relations.stream()
-            .map(RspuRelation::getRelatedRspuId)
-            .filter(id -> !excluded.contains(id))
-            .distinct()
-            .toList();
-        Map<String, List<ProductSearchItem>> pinnedByCategory = new HashMap<>();
-        if (!pinnedIds.isEmpty()) {
-            Map<String, RspuMaster> pinnedProducts = ctx.tools().findProducts(pinnedIds);
-            List<ProductSearchItem> pinnedItems = ctx.tools().findProductItems(pinnedIds);
-            for (ProductSearchItem item : pinnedItems) {
-                RspuMaster product = pinnedProducts.get(item.getRspuId());
-                if (product != null && StringUtils.hasText(product.getCategoryCode())) {
-                    pinnedByCategory.computeIfAbsent(product.getCategoryCode().trim(), k -> new ArrayList<>())
-                        .add(item);
-                }
-            }
-        }
-
-        // 5. 预算切片：剩余预算（budgetMax − 锚点零售参考价）按规则权重分配
+        // 3. 预算切片：剩余预算（budgetMax − 锚点零售参考价）按规则权重分配
         RequirementConstraints constraints = ctx.constraints();
         Map<String, BigDecimal> budgetSplit = splitBudget(
             constraints != null ? constraints.getBudgetMax() : null,
             anchorProduct.getRetailPrice(), rules);
         trace.put("budgetSplit", budgetSplit.isEmpty() ? null : budgetSplit.toString());
 
-        // 6. 逐品类检索（步数上限 maxSteps）：约束继承 + 预算切片 + 剔除 + pinned 置组首
+        // 4. 逐品类检索，保留每组数量上限
         List<SkillResult.CompanionGroup> groups = new ArrayList<>();
         int steps = 0;
         for (MarketingAgentProperties.CompanionRule rule : rules) {
@@ -136,9 +111,6 @@ public class LivingRoomMatchingSkill implements AgentSkill {
                 continue;
             }
             String categoryCode = rule.getCategoryCode().trim();
-            List<ProductSearchItem> pinned = pinnedByCategory.getOrDefault(categoryCode, List.of()).stream()
-                .filter(item -> !excluded.contains(item.getRspuId()))
-                .toList();
 
             ProductSearchCriteria criteria = new ProductSearchCriteria();
             criteria.setCategoryCode(categoryCode);
@@ -153,7 +125,7 @@ public class LivingRoomMatchingSkill implements AgentSkill {
                 criteria.setBudgetMax(slice);
             }
             int max = Math.max(rule.getMax(), 1);
-            criteria.setTopN(max + pinned.size());
+            criteria.setTopN(max);
 
             steps++;
             ProductSearchResult result;
@@ -165,27 +137,18 @@ public class LivingRoomMatchingSkill implements AgentSkill {
             }
             List<ProductSearchItem> searched = result != null && result.getItems() != null
                 ? result.getItems() : List.of();
-            Set<String> pinnedIdSet = new HashSet<>();
-            List<ProductSearchItem> items = new ArrayList<>(pinned);
-            pinned.forEach(item -> pinnedIdSet.add(item.getRspuId()));
-            for (ProductSearchItem item : searched) {
-                if (items.size() >= max + pinned.size()) {
-                    break;
-                }
-                if (excluded.contains(item.getRspuId()) || pinnedIdSet.contains(item.getRspuId())) {
-                    continue;
-                }
-                items.add(item);
-            }
-            items.sort(java.util.Comparator.comparing(ProductSearchItem::isNameMatched).reversed());
+            List<ProductSearchItem> items = searched.stream()
+                .filter(item -> !confirmedIds.contains(item.getRspuId()))
+                .limit(max)
+                .sorted(Comparator.comparing(ProductSearchItem::isNameMatched).reversed())
+                .toList();
             if (items.isEmpty()) {
                 continue;
             }
             groups.add(new SkillResult.CompanionGroup(
                 categoryCode,
                 StringUtils.hasText(rule.getCategoryName()) ? rule.getCategoryName() : categoryCode,
-                items,
-                pinned.stream().map(ProductSearchItem::getRspuId).toList()));
+                items));
         }
         trace.put("steps", steps);
         return new SkillResult(groups, trace);

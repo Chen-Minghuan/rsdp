@@ -100,8 +100,6 @@ final class MergeRollback {
         List<String> movedImageIds = stringList(detail.get("movedImageIds"));
         List<Long> supplierRefIds = longList(detail.get("supplierRefIdsBefore"));
         List<Long> factoryMappingIds = longList(detail.get("factoryMappingIdsBefore"));
-        List<String> anchorRelationIds = stringList(detail.get("anchorRelationIdsBefore"));
-        List<String> relatedRelationIds = stringList(detail.get("relatedRelationIdsBefore"));
         Map<String, Object> targetFieldBefore = detail.get("targetFieldBefore") instanceof Map<?, ?> m
             ? (Map<String, Object>) m : Map.of();
 
@@ -180,24 +178,16 @@ final class MergeRollback {
             rspuMergeMapper.repointSupplierRefToIfOn(refId, sourceId, targetId);
         }
 
-        // 7. 搭配关系按捕获的双侧清单改回副本（自环/重复清理不动：那是合并语义的一部分）
-        for (String relationId : anchorRelationIds) {
-            rspuMergeMapper.repointRelationAnchorTo(relationId, sourceId);
-        }
-        for (String relationId : relatedRelationIds) {
-            rspuMergeMapper.repointRelationRelatedTo(relationId, sourceId);
-        }
-
-        // 8. 工厂关联改挂回副本（仅当前仍在目标上的行）
+        // 7. 工厂关联改挂回副本（仅当前仍在目标上的行）
         for (Long mappingId : factoryMappingIds) {
             rspuMergeMapper.repointFactoryMappingToIfOn(mappingId, sourceId, targetId);
         }
 
-        // 9. 双端价格投影重算
+        // 8. 双端价格投影重算
         rspuPriceSummaryService.recalculate(sourceId);
         rspuPriceSummaryService.recalculate(targetId);
 
-        // 10. 回滚审计（含防重复回滚标记）
+        // 9. 回滚审计（含防重复回滚标记）
         Map<String, Object> rollbackAudit = new LinkedHashMap<>();
         rollbackAudit.put("action", "merge_rollback");
         rollbackAudit.put("mergeAuditId", mergeAuditId);

@@ -48,7 +48,7 @@ DROP TABLE IF EXISTS factory_warehouse CASCADE;
 DROP TABLE IF EXISTS factory_level_capability CASCADE;
 DROP TABLE IF EXISTS variant_code_counter CASCADE;
 DROP TABLE IF EXISTS rspu_variant CASCADE;
-DROP TABLE IF EXISTS rspu_relation CASCADE;
+DROP TABLE IF EXISTS rspu_relation; -- 清理 V49 之前的旧表
 DROP TABLE IF EXISTS factory_master CASCADE;
 DROP TABLE IF EXISTS rspu_scene CASCADE;
 DROP TABLE IF EXISTS rspu_code_counter CASCADE;
@@ -527,25 +527,6 @@ CREATE TABLE IF NOT EXISTS image_assets (
         DEFERRABLE INITIALLY IMMEDIATE,
     FOREIGN KEY (rsku_id) REFERENCES rsku_supply(rsku_id)
 );
-
--- RSPU 关系表
-CREATE TABLE IF NOT EXISTS rspu_relation (
-    relation_id VARCHAR(64) PRIMARY KEY,
-    anchor_rspu_id VARCHAR(64) NOT NULL,
-    related_rspu_id VARCHAR(64) NOT NULL,
-    relation_type VARCHAR(16) NOT NULL,
-    reason TEXT,
-    sort_order INTEGER DEFAULT 0,
-    status VARCHAR(16) DEFAULT 'active',
-    created_by VARCHAR(64),
-    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMPTZ,
-    deleted_at TIMESTAMPTZ,
-    FOREIGN KEY (anchor_rspu_id) REFERENCES rspu_master(rspu_id),
-    FOREIGN KEY (related_rspu_id) REFERENCES rspu_master(rspu_id)
-);
-CREATE INDEX IF NOT EXISTS idx_rspu_relation_anchor ON rspu_relation(anchor_rspu_id, relation_type, status);
-CREATE INDEX IF NOT EXISTS idx_rspu_relation_related ON rspu_relation(related_rspu_id, relation_type, status);
 
 -- RSPU 疑似同款配对表（V4，决策点②共享主档模型配套：向量同款检测命中落结构化记录，
 -- 供合并工具候选队列与闭环追踪）

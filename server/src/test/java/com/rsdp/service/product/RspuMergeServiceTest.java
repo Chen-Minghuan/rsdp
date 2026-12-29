@@ -18,7 +18,6 @@ import com.rsdp.mapper.ImageAssetsMapper;
 import com.rsdp.mapper.RspuDuplicateSuspectMapper;
 import com.rsdp.mapper.RspuMapper;
 import com.rsdp.mapper.RspuMergeMapper;
-import com.rsdp.mapper.RspuRelationMapper;
 import com.rsdp.mapper.RspuSceneMapper;
 import com.rsdp.mapper.RspuStyleMapper;
 import com.rsdp.mapper.RspuVariantMapper;
@@ -74,8 +73,6 @@ class RspuMergeServiceTest {
     @Mock
     private com.rsdp.mapper.AuditLogMapper auditLogMapper;
     @Mock
-    private RspuRelationMapper rspuRelationMapper;
-    @Mock
     private AuditLogService auditLogService;
     @Mock
     private RspuPriceSummaryService rspuPriceSummaryService;
@@ -96,7 +93,7 @@ class RspuMergeServiceTest {
     void setUp() {
         var mergePlans = new MergePlans(rspuStyleMapper, rspuSceneMapper, rspuVariantMapper, rskuSupplyMapper,
             imageAssetsMapper, auditLogService, associationHelper);
-        var mergeReferences = new MergeReferences(duplicateSuspectMapper, rspuMergeMapper, rspuRelationMapper);
+        var mergeReferences = new MergeReferences(duplicateSuspectMapper, rspuMergeMapper);
         var mergeRollback = new MergeRollback(rspuMapper, rskuSupplyMapper, imageAssetsMapper, rspuMergeMapper,
             auditLogMapper, auditLogService, rspuPriceSummaryService, objectMapper, mergePlans);
         var mergeSuspects = new MergeSuspects(rspuMapper, imageAssetsMapper, duplicateSuspectMapper,
@@ -536,8 +533,6 @@ class RspuMergeServiceTest {
         detail.put("movedImageIds", List.of());
         detail.put("supplierRefIdsBefore", List.of());
         detail.put("factoryMappingIdsBefore", List.of());
-        detail.put("anchorRelationIdsBefore", List.of());
-        detail.put("relatedRelationIdsBefore", List.of());
         entry.setNewValue(detail);
         return entry;
     }

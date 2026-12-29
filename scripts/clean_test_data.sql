@@ -32,7 +32,6 @@ TRUNCATE TABLE factory_warehouse CASCADE;
 TRUNCATE TABLE factory_level_capability CASCADE;
 TRUNCATE TABLE variant_code_counter CASCADE;
 TRUNCATE TABLE rspu_variant CASCADE;
-TRUNCATE TABLE rspu_relation CASCADE;
 TRUNCATE TABLE factory_master CASCADE;
 TRUNCATE TABLE rspu_scene CASCADE;
 TRUNCATE TABLE rspu_code_counter CASCADE;

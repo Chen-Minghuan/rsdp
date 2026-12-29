@@ -12,16 +12,14 @@ import { listVariantsByRspu, createVariant } from '@/api/variant'
 import { mergeVariants } from '@/api/product'
 import { listFactories } from '@/api/factory'
 import { listDicts } from '@/api/dict'
-import { createRelation, deleteRelation } from '@/api/relation'
 import { useUserStore } from '@/stores/user'
 import { PERMISSIONS, ROLES } from '@/utils/constants'
-import type { ProductDetail, ProductSummary } from '@/types/product'
+import type { ProductDetail } from '@/types/product'
 import { entryActorLabel, hasVerifiedFactoryOwner, sourceLabel } from '@/utils/catalogSource'
 import type { DictItem } from '@/types/dict'
 import type { Rsku, RskuCreateRequest } from '@/types/rsku'
 import type { Factory } from '@/types/factory'
 import type { RspuVariant, RspuVariantCreateRequest } from '@/types/variant'
-import type { RspuRelationCreateRequest } from '@/types/relation'
 import { useRequestAbort } from '@/composables/useRequestAbort'
 import { useProductFavorite } from '@/composables/useProductFavorite'
 import { useBatchRsku } from '@/composables/useBatchRsku'
@@ -32,13 +30,10 @@ import RskuCreateDialog from '@/components/product/RskuCreateDialog.vue'
 import ProductDescription from '@/components/product/ProductDescription.vue'
 import '@/styles/productDialogs.css'
 import PageContainer from '@/components/PageContainer.vue'
-import HoverZoomImage from '@/components/HoverZoomImage.vue'
-import ProductPicker from '@/components/ProductPicker.vue'
 import StatusPill from '@/components/StatusPill.vue'
 import ProductSidePanel from '@/components/product/ProductSidePanel.vue'
 import BasicInfoTab from '@/components/product/BasicInfoTab.vue'
 import VariantRskuTab from '@/components/product/VariantRskuTab.vue'
-import RelationTab from '@/components/product/RelationTab.vue'
 import AiInsightTab from '@/components/product/AiInsightTab.vue'
 import ProductAiReview from '@/components/product/ProductAiReview.vue'
 import SixDimFields from '@/components/product/SixDimFields.vue'
@@ -224,24 +219,6 @@ const priceBandOptions = ref<DictItem[]>([
   { dictCode: 'low', dictName: '低', sortOrder: 1 },
   { dictCode: 'mid', dictName: '中', sortOrder: 2 },
   { dictCode: 'high', dictName: '高', sortOrder: 3 }
-])
-
-const showRelationModal = ref(false)
-const submittingRelation = ref(false)
-/** 关联产品选品弹窗（ProductPicker 单选） */
-const showRelationPicker = ref(false)
-/** ProductPicker 选中的关联产品（用于表单回显） */
-const relationPickedProduct = ref<ProductSummary | null>(null)
-const relationForm = ref<RspuRelationCreateRequest>({
-  relatedRspuId: '',
-  relationType: 'official',
-  reason: '',
-  sortOrder: 0
-})
-const relationTypeOptions = ref<{ label: string; value: string }[]>([
-  { label: '官方搭配', value: 'official' },
-  { label: 'AI 确认', value: 'ai_verified' },
-  { label: '互斥排除', value: 'exclude' }
 ])
 
 const {
@@ -604,74 +581,6 @@ async function handleCreateVariant() {
   }
 }
 
-function openRelationModal() {
-  relationForm.value = {
-    relatedRspuId: '',
-    relationType: 'official',
-    reason: '',
-    sortOrder: 0
-  }
-  relationPickedProduct.value = null
-  showRelationModal.value = true
-}
-
-/** ProductPicker 单选确认：回填关联产品 ID 并回显。 */
-function handleRelationPicked(products: ProductSummary[]) {
-  const picked = products[0]
-  if (picked) {
-    relationForm.value.relatedRspuId = picked.rspuId
-    relationPickedProduct.value = picked
-  }
-  showRelationPicker.value = false
-}
-
-async function handleCreateRelation() {
-  if (!relationForm.value.relatedRspuId) {
-    message.error('请选择要关联的产品')
-    return
-  }
-
-  submittingRelation.value = true
-  errorMessage.value = ''
-  successMessage.value = ''
-
-  try {
-    await createRelation(rspuId.value, relationForm.value)
-    successMessage.value = '搭配关系添加成功'
-    showRelationModal.value = false
-    await loadDetail()
-  } catch (e) {
-    successMessage.value = ''
-    message.error(e instanceof Error ? e.message : '添加搭配关系失败')
-  } finally {
-    submittingRelation.value = false
-  }
-}
-
-function handleDeleteRelation(relationId: string) {
-  const target = detail.value?.officialMatches?.find(item => item.relationId === relationId)
-  confirmation = dialog.warning({
-    class: 'product-confirm',
-    positiveButtonProps: { type: 'error' },
-    title: '确认删除搭配关系',
-    content: `确定解除「${pageTitle.value}」与「${target?.targetDisplayName || target?.targetRspuId || '所选商品'}」的搭配关系吗？`,
-    positiveText: '确认删除',
-    negativeText: '取消',
-    onPositiveClick: () => {
-      errorMessage.value = ''
-      successMessage.value = ''
-      return deleteRelation(rspuId.value, relationId)
-        .then(() => {
-          successMessage.value = '搭配关系已删除'
-          return loadDetail()
-        })
-        .catch((e) => {
-          errorMessage.value = e instanceof Error ? e.message : '删除搭配关系失败'
-        })
-    }
-  })
-}
-
 function handleDeleteProduct() {
   confirmation = dialog.warning({
     class: 'product-confirm',
@@ -818,17 +727,6 @@ onBeforeUnmount(() => confirmation?.destroy())
               @delete-rsku="handleDeleteRsku"
               @open-rsku="(row: Rsku) => router.push(`/products/${rspuId}/rsku/${row.rskuId}`)"
               @merge-variant="openVariantMergeModal"
-            />
-          </n-tab-pane>
-          <n-tab-pane name="relations" tab="搭配关系">
-            <RelationTab
-              :official-matches="detail.officialMatches || []"
-              :matched-by="detail.matchedBy || []"
-              :can-add-relation="canUpdateProduct && canManageProduct"
-              :can-delete-relation="canUpdateProduct && canManageProduct"
-              @add-relation="openRelationModal"
-              @delete-relation="handleDeleteRelation"
-              @open-product="(id: string) => router.push(`/products/${id}`)"
             />
           </n-tab-pane>
           <n-tab-pane v-if="isPlatformStaff" name="ai" tab="AI 识别">
@@ -1060,78 +958,6 @@ onBeforeUnmount(() => confirmation?.destroy())
           </n-button>
         </n-space>
       </template>
-    </n-modal>
-
-    <n-modal
-      v-model:show="showRelationModal"
-      title="添加搭配关系"
-      preset="card"
-      class="product-dialog product-dialog--small"
-    >
-      <n-form label-placement="top" class="product-form">
-        <n-form-item label="关联产品" required>
-          <div class="relation-choice">
-            <template v-if="relationPickedProduct">
-              <HoverZoomImage
-                :src="relationPickedProduct.primaryImageUrl"
-                :width="40"
-                :height="40"
-                object-fit="contain"
-              />
-              <span>{{ relationPickedProduct.productName || categoryPathText(relationPickedProduct.categoryPath) }}（{{ relationPickedProduct.rspuId }}）</span>
-            </template>
-            <span v-else style="color: #999;">未选择</span>
-            <n-button size="small" @click="showRelationPicker = true">
-              {{ relationPickedProduct ? '重新选择' : '选择产品' }}
-            </n-button>
-          </div>
-        </n-form-item>
-
-        <n-form-item label="关系类型">
-          <n-select
-            v-model:value="relationForm.relationType"
-            :options="relationTypeOptions"
-          />
-        </n-form-item>
-
-        <n-form-item label="搭配说明">
-          <n-input
-            v-model:value="relationForm.reason"
-            type="textarea"
-            placeholder="如：同厂配套床垫，木色一致"
-          />
-        </n-form-item>
-
-        <n-form-item label="排序">
-          <n-input-number v-model:value="relationForm.sortOrder" :min="0" placeholder="越小越靠前" />
-        </n-form-item>
-      </n-form>
-
-      <template #footer>
-        <n-space justify="end">
-          <n-button @click="showRelationModal = false">取消</n-button>
-          <n-button type="primary" :loading="submittingRelation" @click="handleCreateRelation">
-            添加
-          </n-button>
-        </n-space>
-      </template>
-    </n-modal>
-
-    <!-- 关联产品选品弹窗（ProductPicker 单选，排除当前产品自身） -->
-    <n-modal
-      v-model:show="showRelationPicker"
-      title="选择关联产品"
-      preset="card"
-      class="product-dialog product-dialog--picker"
-    >
-      <ProductPicker
-        v-if="showRelationPicker"
-        initial-view="card"
-        :multiple="false"
-        :disabled-ids="[rspuId]"
-        @confirm="handleRelationPicked"
-        @cancel="showRelationPicker = false"
-      />
     </n-modal>
 
     <!-- 收藏文件夹选择弹窗 -->

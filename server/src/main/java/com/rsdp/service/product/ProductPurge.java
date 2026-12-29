@@ -19,7 +19,6 @@ import com.rsdp.mapper.ProductStyleMatchMapper;
 import com.rsdp.mapper.RskuSupplyMapper;
 import com.rsdp.mapper.RspuFactoryMappingMapper;
 import com.rsdp.mapper.RspuMapper;
-import com.rsdp.mapper.RspuRelationMapper;
 import com.rsdp.mapper.RspuSceneMapper;
 import com.rsdp.mapper.RspuStyleMapper;
 import com.rsdp.mapper.RspuVariantMapper;
@@ -46,7 +45,6 @@ final class ProductPurge {
     private final RspuStyleMapper rspuStyleMapper;
     private final RspuSceneMapper rspuSceneMapper;
     private final RspuVariantMapper rspuVariantMapper;
-    private final RspuRelationMapper rspuRelationMapper;
     private final ProductStyleMatchMapper productStyleMatchMapper;
     private final AuditLogService auditLogService;
     private final ApplicationEventPublisher eventPublisher;
@@ -115,7 +113,6 @@ final class ProductPurge {
         rskuSupplyMapper.physicalDeleteByRspuId(rspuId);
         rspuVariantMapper.physicalDeleteByRspuId(rspuId);
         // ⑥ RSPU 的其余直接子表
-        rspuRelationMapper.physicalDeleteByRspuId(rspuId);
         rspuStyleMapper.delete(new QueryWrapper<RspuStyle>().eq("rspu_id", rspuId));
         rspuSceneMapper.delete(new QueryWrapper<RspuScene>().eq("rspu_id", rspuId));
         productStyleMatchMapper.delete(new QueryWrapper<com.rsdp.entity.ProductStyleMatch>().eq("rspu_id", rspuId));

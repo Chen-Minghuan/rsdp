@@ -297,28 +297,6 @@ export interface ProductDetail {
   styleMatches: ProductStyleMatch[]
   /** 风格字典码列表（主风格在前），供编辑表单回填 */
   styleCodes?: string[]
-  officialMatches?: RelatedProduct[]
-  matchedBy?: RelatedProduct[]
-}
-
-/**
- * 关联/搭配产品。
- */
-export interface RelatedProduct {
-  relationId: string
-  anchorRspuId: string
-  relatedRspuId: string
-  relationType: string
-  reason?: string
-  sortOrder: number
-  status: string
-  targetRspuId: string
-  targetDisplayName?: string
-  targetImageUrl?: string
-  targetCategoryPath?: string
-  targetMinPrice?: number
-  createdAt: string
-  updatedAt: string
 }
 
 /**

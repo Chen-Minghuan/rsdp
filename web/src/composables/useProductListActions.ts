@@ -113,7 +113,7 @@ export function useProductListActions({
   function handleRestore(row: ProductSummary) {
     dialog.info({
       title: '确认恢复',
-      content: `确定要恢复商品「${row.productName || formatCategoryPath(row.categoryPath)}」吗？变体/报价/图片/搭配关系将一并恢复（风格、场景关联删除时已清除，需重新识别或补充）。`,
+      content: `确定要恢复商品「${row.productName || formatCategoryPath(row.categoryPath)}」吗？变体/报价/图片将一并恢复（风格、场景关联删除时已清除，需重新识别或补充）。`,
       positiveText: '确认恢复',
       negativeText: '取消',
       onPositiveClick: async () => {
@@ -241,8 +241,8 @@ export function useProductListActions({
     dialog.info({
       title: '批量恢复确认',
       content: skippedCount > 0
-        ? `确定要恢复选中的 ${ids.length} 个产品吗？（另有 ${skippedCount} 个无权限恢复，将被跳过）变体/报价/图片/搭配关系将一并恢复。`
-        : `确定要恢复选中的 ${ids.length} 个产品吗？变体/报价/图片/搭配关系将一并恢复（风格、场景关联删除时已清除，需重新识别或补充）。`,
+        ? `确定要恢复选中的 ${ids.length} 个产品吗？（另有 ${skippedCount} 个无权限恢复，将被跳过）变体/报价/图片将一并恢复。`
+        : `确定要恢复选中的 ${ids.length} 个产品吗？变体/报价/图片将一并恢复（风格、场景关联删除时已清除，需重新识别或补充）。`,
       positiveText: '确认恢复',
       negativeText: '取消',
       onPositiveClick: async () => {

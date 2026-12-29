@@ -120,7 +120,7 @@ class CompanionMatchNodeTest {
             @Override
             public SkillResult execute(SkillContext context) {
                 SkillResult.CompanionGroup group = new SkillResult.CompanionGroup(
-                    "TB", "茶几", List.of(productItem("RSPU-TB-1"), productItem("RSPU-TB-2")), List.of());
+                    "TB", "茶几", List.of(productItem("RSPU-TB-1"), productItem("RSPU-TB-2")));
                 return new SkillResult(List.of(group), Map.of("anchorRspuId", "RSPU-SF-1"));
             }
         };
@@ -159,7 +159,7 @@ class CompanionMatchNodeTest {
         verify(batchMapper).insert(batchCaptor.capture());
         AgentRecommendBatch batch = batchCaptor.getValue();
         assertThat(batch.getSkillId()).isEqualTo("living-room-matching");
-        assertThat(batch.getSkillVersion()).isEqualTo("1.0.0");
+        assertThat(batch.getSkillVersion()).isEqualTo(LivingRoomMatchingSkill.SKILL_VERSION);
         assertThat(batch.getBatchType()).isEqualTo("companion");
         assertThat(batch.getQueryCriteria()).contains("RSPU-SF-1");
 

@@ -7,7 +7,6 @@ import com.rsdp.dto.response.ProductBatchDeleteResponse;
 import com.rsdp.entity.ImageAssets;
 import com.rsdp.entity.RskuSupply;
 import com.rsdp.entity.RspuMaster;
-import com.rsdp.entity.RspuRelation;
 import com.rsdp.entity.RspuScene;
 import com.rsdp.entity.RspuStyle;
 import com.rsdp.entity.RspuVariant;
@@ -17,7 +16,6 @@ import com.rsdp.exception.ResourceNotFoundException;
 import com.rsdp.mapper.ImageAssetsMapper;
 import com.rsdp.mapper.RskuSupplyMapper;
 import com.rsdp.mapper.RspuMapper;
-import com.rsdp.mapper.RspuRelationMapper;
 import com.rsdp.mapper.RspuSceneMapper;
 import com.rsdp.mapper.RspuStyleMapper;
 import com.rsdp.mapper.RspuVariantMapper;
@@ -46,7 +44,6 @@ final class ProductLifecycle {
     private final RspuStyleMapper rspuStyleMapper;
     private final RspuSceneMapper rspuSceneMapper;
     private final RspuVariantMapper rspuVariantMapper;
-    private final RspuRelationMapper rspuRelationMapper;
     private final AuditLogService auditLogService;
     private final ApplicationEventPublisher eventPublisher;
     private final RskuSupplyMapper rskuSupplyMapper;
@@ -105,7 +102,7 @@ final class ProductLifecycle {
     /**
      * 级联删除 RSPU 关联数据。
      *
-     * <p>变体、报价、图片、搭配关系（双向）随产品一并软删除；
+     * <p>变体、报价、图片随产品一并软删除；
      * 风格、场景为无软删除语义的纯关联行，直接物理删除。</p>
      *
      * @param rspuId RSPU ID
@@ -116,8 +113,6 @@ final class ProductLifecycle {
         // RSKU 级联软删后重算价格投影（归 0/NULL），回收站还原时 restoreProduct 会再次重算
         rspuPriceSummaryService.recalculate(rspuId);
         imageAssetsMapper.delete(new QueryWrapper<ImageAssets>().eq("rspu_id", rspuId));
-        rspuRelationMapper.delete(new QueryWrapper<RspuRelation>()
-            .and(w -> w.eq("anchor_rspu_id", rspuId).or().eq("related_rspu_id", rspuId)));
         rspuStyleMapper.delete(new QueryWrapper<RspuStyle>().eq("rspu_id", rspuId));
         rspuSceneMapper.delete(new QueryWrapper<RspuScene>().eq("rspu_id", rspuId));
     }
@@ -139,7 +134,6 @@ final class ProductLifecycle {
         rspuMapper.restoreById(rspuId);
         // RSKU 级联还原后重算价格投影
         rspuPriceSummaryService.recalculate(rspuId);
-        rspuRelationMapper.restoreByRspuId(rspuId);
 
         auditLogService.logUpdate("rspu_master", rspuId, existing,
             Map.of("action", "restore_from_recycle_bin"), SecurityOperatorContext.currentUsername());

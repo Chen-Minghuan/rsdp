@@ -2,10 +2,8 @@ package com.rsdp.service.product;
 
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.rsdp.entity.RspuDuplicateSuspect;
-import com.rsdp.entity.RspuRelation;
 import com.rsdp.mapper.RspuDuplicateSuspectMapper;
 import com.rsdp.mapper.RspuMergeMapper;
-import com.rsdp.mapper.RspuRelationMapper;
 import com.rsdp.service.product.MergePlans.SupplierRefMoves;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -18,7 +16,6 @@ final class MergeReferences {
 
     private final RspuDuplicateSuspectMapper duplicateSuspectMapper;
     private final RspuMergeMapper rspuMergeMapper;
-    private final RspuRelationMapper rspuRelationMapper;
 
     /**
      * 引用表改指目标。返回供应商身份迁移计数（合并审计与结果用）。
@@ -44,27 +41,10 @@ final class MergeReferences {
         rspuMergeMapper.repointAiRecognitions(sourceId, targetId);
         rspuMergeMapper.repointProductStyleMatch(sourceId, targetId);
         rspuMergeMapper.repointSchemeCandidates(sourceId, targetId);
-        // 搭配关系双侧改指（实体走 @TableLogic，仅未删行）+ 自环/重复清理
-        repointRelations(sourceId, targetId);
-        rspuMergeMapper.softDeleteSelfRelations();
-        rspuMergeMapper.softDeleteDuplicateRelations(targetId);
         // 供应商源商品身份：先去重（撞 uk_supplier_product_ref 的副本记录物理删）再改指目标
         int removedDuplicateRefs = rspuMergeMapper.deleteDuplicateSupplierProductRefs(sourceId, targetId);
         int movedRefs = rspuMergeMapper.repointSupplierProductRefs(sourceId, targetId);
         return new SupplierRefMoves(movedRefs, removedDuplicateRefs);
-    }
-
-    private void repointRelations(String sourceId, String targetId) {
-        // anchor 侧（@TableLogic 自动过滤已删行）
-        rspuRelationMapper.update(null, new UpdateWrapper<RspuRelation>()
-            .eq("anchor_rspu_id", sourceId)
-            .set("anchor_rspu_id", targetId)
-            .set("updated_at", LocalDateTime.now()));
-        // related 侧
-        rspuRelationMapper.update(null, new UpdateWrapper<RspuRelation>()
-            .eq("related_rspu_id", sourceId)
-            .set("related_rspu_id", targetId)
-            .set("updated_at", LocalDateTime.now()));
     }
 
     /** 疑似同款配对闭环：source↔target 配对置 merged，副本其余 pending 配对置 dismissed。 */

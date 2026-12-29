@@ -1,6 +1,6 @@
 -- ============================================================
 -- RSDP 基线 DDL · 02 产品域（02_product.sql）
--- 包含表：rspu_master, rspu_style, rspu_scene, rspu_variant, rspu_relation, rspu_duplicate_suspect, rspu_code_counter, rsku_code_counter, variant_code_counter, rsku_supply, price_history, rspu_price_summary
+-- 包含表：rspu_master, rspu_style, rspu_scene, rspu_variant, rspu_duplicate_suspect, rspu_code_counter, rsku_code_counter, variant_code_counter, rsku_supply, price_history, rspu_price_summary
 -- 执行顺序：schema/ 目录按文件名 01 → 12 → 99 依次执行（编号即执行顺序，基线由原 V1__init_db.sql 按域拆分而来）
 -- 同步约定：新增/修改本域表结构时须同步 ops/reset_db.sql，约定详见 database/README.md
 -- ============================================================
@@ -225,25 +225,6 @@ CREATE TABLE IF NOT EXISTS price_history (
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (rsku_id) REFERENCES rsku_supply(rsku_id)
 );
-
--- RSPU 关系表（原厂搭配 / AI 确认搭配 / 互斥排除）
-CREATE TABLE IF NOT EXISTS rspu_relation (
-    relation_id VARCHAR(64) PRIMARY KEY,
-    anchor_rspu_id VARCHAR(64) NOT NULL,
-    related_rspu_id VARCHAR(64) NOT NULL,
-    relation_type VARCHAR(16) NOT NULL,              -- official / ai_verified / exclude
-    reason TEXT,
-    sort_order INTEGER DEFAULT 0,
-    status VARCHAR(16) DEFAULT 'active',
-    created_by VARCHAR(64),
-    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMPTZ,
-    deleted_at TIMESTAMPTZ,
-    FOREIGN KEY (anchor_rspu_id) REFERENCES rspu_master(rspu_id),
-    FOREIGN KEY (related_rspu_id) REFERENCES rspu_master(rspu_id)
-);
-CREATE INDEX IF NOT EXISTS idx_rspu_relation_anchor ON rspu_relation(anchor_rspu_id, relation_type, status);
-CREATE INDEX IF NOT EXISTS idx_rspu_relation_related ON rspu_relation(related_rspu_id, relation_type, status);
 
 -- RSPU 疑似同款配对表（V4，决策点②共享主档模型配套：向量同款检测命中落结构化记录，
 -- 供合并工具候选队列与闭环追踪）

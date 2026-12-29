@@ -23,10 +23,9 @@ public record SkillResult(List<CompanionGroup> groups, Map<String, Object> trace
      *
      * @param categoryCode  品类码（TB/FS/FC 等），落 agent_recommend_item.group_tag
      * @param categoryName  品类中文名（展示用）
-     * @param items         候选产品（pinned 关系产品已置组首）
-     * @param pinnedRspuIds 组内置顶的 rspu_relation 关系产品 ID（official/ai_verified）
+     * @param items         候选产品
      */
     public record CompanionGroup(String categoryCode, String categoryName,
-                                 List<ProductSearchItem> items, List<String> pinnedRspuIds) {
+                                 List<ProductSearchItem> items) {
     }
 }

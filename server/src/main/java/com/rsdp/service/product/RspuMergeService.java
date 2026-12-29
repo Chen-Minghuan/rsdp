@@ -170,8 +170,6 @@ public class RspuMergeService {
         // 回滚记录（合并历史/取消合并）：改指前捕获各引用表行 ID，回滚按 ID 精确逆向
         List<Long> supplierRefIdsBefore = rspuMergeMapper.listSupplierRefIds(sourceId);
         List<Long> factoryMappingIdsBefore = rspuMergeMapper.listFactoryMappingIds(sourceId);
-        List<String> anchorRelationIdsBefore = rspuMergeMapper.listAnchorRelationIds(sourceId);
-        List<String> relatedRelationIdsBefore = rspuMergeMapper.listRelatedRelationIds(sourceId);
         SupplierRefMoves supplierRefMoves = mergeReferences.repointReferences(sourceId, targetId);
 
         // ---- 9. 双投影重算（源副本上的 RSKU 已迁走/软删，目标新增迁移 RSKU） ----
@@ -185,7 +183,7 @@ public class RspuMergeService {
         productQueryService.deleteProduct(sourceId);
 
         // 回滚支持（合并历史 + 取消合并）：迁移明细全量落审计——目标字段旧值、
-        // 变体映射、迁移 RSKU/图片/供应商身份/搭配关系/工厂关联的行 ID 清单
+        // 变体映射、迁移 RSKU/图片/供应商身份/工厂关联的行 ID 清单
         Map<String, Object> targetFieldBefore = new LinkedHashMap<>();
         for (String field : changedFields) {
             targetFieldBefore.put(field, readField(targetOldSnapshot, field));
@@ -207,8 +205,6 @@ public class RspuMergeService {
         mergeAudit.put("removedDuplicateSupplierRefs", supplierRefMoves.removedDuplicate());
         mergeAudit.put("supplierRefIdsBefore", supplierRefIdsBefore);
         mergeAudit.put("factoryMappingIdsBefore", factoryMappingIdsBefore);
-        mergeAudit.put("anchorRelationIdsBefore", anchorRelationIdsBefore);
-        mergeAudit.put("relatedRelationIdsBefore", relatedRelationIdsBefore);
         auditLogService.logUpdate("rspu_master", targetId, null, mergeAudit, operator);
         log.info("同款合并完成：{} → {}，迁移 RSKU {} 条、变体 {} 条、图片 {} 张、供应商身份 {} 条",
             sourceId, targetId, rskuStats.get("migratedCount"), movedVariantCount, movedImageCount,
@@ -552,7 +548,7 @@ public class RspuMergeService {
 
     /**
      * 取消合并（回滚）：按合并时审计记录的迁移明细精确逆向——
-     * 副本 RSPU 从回收站恢复，迁移的变体/报价/图片/供应商身份/搭配关系/工厂关联
+     * 副本 RSPU 从回收站恢复，迁移的变体/报价/图片/供应商身份/工厂关联
      * 按行 ID 改挂回副本，目标被字段归并覆盖的值还原，双端价格投影重算。
      *
      * <p>回滚边界（有意不还原）：风格/场景并集保留在目标（并集元数据无害）；业务凭证

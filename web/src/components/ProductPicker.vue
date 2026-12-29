@@ -26,7 +26,7 @@ import type { ProductListParams, ProductSort, ProductSummary } from '@/types/pro
 /**
  * 统一选品组件：关键字/品类/风格/场景/材质/价格区间筛选 + 排序 + 表格/卡片双视图，
  * 支持单选/多选与禁选清单，固定只在售（active）产品中挑选。
- * 供报价构建器、搭配关系、锚点推荐等「挑产品」场景复用；宿主自行决定放在弹窗或内联。
+ * 供报价构建器、锚点推荐等「挑产品」场景复用；宿主自行决定放在弹窗或内联。
  */
 const props = withDefaults(defineProps<{
   /** 进入选品时的默认展示方式 */
