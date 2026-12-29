@@ -35,6 +35,7 @@ b { font-weight: 600; }
 .changed span { color: var(--rsdp-success); }
 .axes button:hover:enabled, .axes .selected { border-color: currentColor; }
 .editor :deep(.n-select) { flex: 1 1 180px; min-width: 0; }
+.editor .criterion { flex: 1 0 100%; overflow-wrap: anywhere; }
 .actions { margin-top: auto; padding-top: 4px; justify-content: end; }
 .failure { color: var(--rsdp-error); }
 @media (max-width: 1060px) {

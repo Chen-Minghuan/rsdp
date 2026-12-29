@@ -152,6 +152,9 @@ class SixDimSelectionServiceTest {
     @ParameterizedTest
     @CsvSource({
         "LT,F,无装饰,调光,可调光,水晶挂饰",
+        "LT,F,无装饰,可充电,支持充电,金属饰件",
+        "LT,F,无装饰,色温可调,调色温,流苏穗边",
+        "LT,F,无装饰,感应亮灭,感应开关,木珠串饰",
         "DK,C,无明显侧件,走线孔/线盒,过线孔,落地侧板"
     })
     void independentFeatureCanCoexistButDoesNotCancelOtherConflicts(
@@ -189,7 +192,7 @@ class SixDimSelectionServiceTest {
 
     @ParameterizedTest
     @CsvSource({
-        "LT,F,无装饰,可充电",
+        "LT,F,无装饰,陶瓷花饰",
         "DK,C,无明显侧件,横梁拉杆",
         "XX,F,无装饰,调光",
         "XX,C,无明显侧件,走线孔/线盒"
@@ -274,6 +277,7 @@ class SixDimSelectionServiceTest {
         var result = service.predict(product, labels);
         assertThat(result.tags()).containsEntry(dim, List.of(first));
         assertThat(result.warning()).contains(negative, positive);
+        assertThat(result.conflicts()).containsExactly(dim);
         assertThat(result.certainty()).containsEntry(dim, "inferred");
         assertThat(labels.getSixDimCertainty()).containsEntry(dim, "clear");
         labels.setSixDimAlternatives(Map.of(dim, List.of(first, independent)));

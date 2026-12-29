@@ -22,6 +22,7 @@ export function configurationReview(
   if (category === 'FC' && type && type !== 'MOBILE_CART') {
     const selected = ['A', 'F'].flatMap(dim => sixDimValues(tags[dim]).flatMap(code => {
       if (!cartTerms.has(code)) return []
+      if (code === 'FC-柜式' && equipmentCabinets.has(type)) return []
       const item = dicts[dim]?.find(d => d.dictCode === code && d.status !== 'disabled')
       const review = terms.get(dim + ':' + code)
       return item && review && item.dictName === review.name && item.remark?.trim() === review.base
@@ -33,6 +34,7 @@ export function configurationReview(
 }
 
 const cartTerms = new Set(['FC-柜式', 'FC-升降', 'FC-旋转', 'FC-收纳', 'FC-可拆托盘'])
+const equipmentCabinets = new Set(['TV_STAND', 'APPLIANCE_TALL_UNIT', 'MODULAR_STORAGE_SYSTEM'])
 
 /** 仅对当前字典原文提供录入提示。保留人工维护的释义，不修改入库值和模型提示。 */
 export function entryTermHint(key: string, item: DictItem) {
@@ -57,10 +59,22 @@ export function entryTermIndex(dicts: Record<string, DictItem[]>) {
       if (item.status === 'disabled') continue
       const key = `${dim}:${item.dictCode}`
       const source = dim === 'material' ? ' · 材质' : dim === 'fabric' ? ' · 面料' : ''
-      if (source || terms.has(key)) {
+      if (source || terms.has(key) || item.remark?.trim()) {
         index.set(key, { label: item.dictName + source, hint: entryTermHint(key, item) })
       }
     }
   }
   return index
+}
+
+/** 使用当前可选项过滤，避免改类型后仍显示旧选项的解释。 */
+export function selectedTermNotes(
+  index: ReturnType<typeof entryTermIndex>, dim: string, selected: string[], options: { value: string }[]
+) {
+  const allowed = new Set(options.map(option => option.value))
+  return selected.flatMap(value => {
+    if (!allowed.has(value)) return []
+    const item = index.get(dim === 'E' ? value : dim + ':' + value)
+    return item?.hint ? [item.label + '　' + item.hint] : []
+  })
 }

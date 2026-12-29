@@ -29,6 +29,9 @@ public class SixDimSelectionService {
         "OF-办公椅", "OF-职员桌", "OF-屏风工位", "OF-文件柜", "OF-会议桌", "OF-班台",
         "OF-主管桌", "OF-培训折叠桌", "OF-洽谈桌", "OF-升降桌", "OF-其他");
     private static final Set<String> EXCLUSIVE = Set.of("无功能", "无功能件", "无明显功能", "无装饰");
+    private static final Set<String> LIGHT_FUNCTIONS = Set.of(
+        "LT-调光", "LT-可转向", "LT-可调焦", "LT-可充电", "LT-应急供电", "LT-模块更换",
+        "LT-可调吊长", "LT-低压轨道供电", "LT-感应亮灭", "LT-色温可调", "LT-按标记裁剪", "LT-脱离外接电源照明");
     private static final Set<String> SOFT = Set.of("光面软包", "分块面包块", "局部软包", "饱满蓬松软包",
         "薄垫紧凑软包", "厚软包", "薄垫", "拉扣", "绗缝", "褶皱/抽褶", "软包坐垫");
     private static final Set<String> NO_BACK = Set.of("无靠背", "无背座面");
@@ -52,12 +55,18 @@ public class SixDimSelectionService {
         return predict(product, labels).tags();
     }
 
-    public record Prediction(Map<String,List<String>> tags, Map<String,String> certainty, String warning) {}
+    public record Prediction(Map<String,List<String>> tags, Map<String,String> certainty, String warning,
+                             Set<String> conflicts) {
+        /** 兼容没有逐维冲突记录的识别结果。 */
+        public Prediction(Map<String,List<String>> tags, Map<String,String> certainty, String warning) {
+            this(tags, certainty, warning, Set.of());
+        }
+    }
     private static final List<String> AXES = List.of("A", "B", "C", "D", "E", "F");
     private static final Set<String> MULTI_PANEL = Set.of(
         "PD-双片折屏", "PD-三片折屏", "PD-多片折屏", "PD-折叠串片");
     private static final Set<String> BETWEEN_PANELS = Set.of(
-        "PD-片间铰链", "PD-隐藏连接", "PD-金属连接杆", "PD-绳索/吊线连接");
+        "PD-片间铰链", "PD-隐藏连接", "PD-金属连接杆", "PD-绳索/吊线连接", "PD-片间密封条");
     private static final String SINGLE_PANEL = "PD-无连接单片";
     private static final Set<String> AMBIGUOUS_PANEL_TERMS = Set.of("直立隔断", "独立屏", "单片无铰");
 
@@ -144,6 +153,7 @@ public class SixDimSelectionService {
         Map<String,List<String>> tags = new LinkedHashMap<>();
         Map<String,String> certainty = new LinkedHashMap<>();
         Set<String> needsReview = new HashSet<>();
+        Set<String> conflicts = new LinkedHashSet<>();
         String warning = null;
         for (String dim : AXES) certainty.put(dim, "unknown");
         var order = AXES.stream().sorted(Comparator.comparing(dim -> !"clear".equals(levels.get(dim)))).toList();
@@ -154,6 +164,13 @@ public class SixDimSelectionService {
                 var rawTerms = candidates.getOrDefault(dim, List.of());
                 if (rawTerms.isEmpty()) continue;
                 var resolved = rawTerms.stream().map(raw -> resolveCandidate(category, dim, raw)).toList();
+                // 有冲突时不能按返回顺序取第一项，也不能由类型过滤或备选决定实物结构。
+                var codes = resolved.stream().map(Candidate::code).filter(Objects::nonNull).distinct().toList();
+                if (StructureConflicts.ambiguous(dim, codes)) {
+                    needsReview.add(dim);
+                    if (warning == null) warning = dim + " 维结构候选相互矛盾，请对照同一规格的侧面或底部结构。";
+                    continue;
+                }
                 boolean clear = !fallback && "clear".equals(levels.get(dim));
                 boolean mixed = "PD".equals(category) && "C".equals(dim) && mixedPanelConnections(resolved);
                 boolean multi = mixed && tags.getOrDefault("A", List.of()).stream().anyMatch(MULTI_PANEL::contains);
@@ -164,6 +181,7 @@ public class SixDimSelectionService {
                     continue;
                 }
                 if (multi) {
+                    conflicts.add("A");
                     needsReview.add(dim);
                     if (warning == null) warning = partitionWarning(dim, SINGLE_PANEL, tags);
                     if (clear) certainty.put("A", "inferred");
@@ -187,6 +205,7 @@ public class SixDimSelectionService {
                     if ("PD".equals(category)) {
                         String conflict = partitionWarning(dim, code, tags);
                         if (conflict != null) {
+                            conflicts.addAll(List.of("A", "C"));
                             if (warning == null) warning = conflict;
                             if (!fallback && dim.equals("C") && "clear".equals(levels.get("C"))) {
                                 certainty.put("A", "inferred");
@@ -208,6 +227,7 @@ public class SixDimSelectionService {
                     String conflict = candidateWarning(category, dim, scope, chosen, resolved,
                         fallback ? List.of() : labels.getSixDimAlternatives().getOrDefault(dim, List.of()));
                     if (conflict != null) {
+                        conflicts.add(dim);
                         warning = conflict;
                         clear = false;
                     }
@@ -217,11 +237,14 @@ public class SixDimSelectionService {
         }
         String configuration = configurationWarning(category, tags);
         if (configuration != null) {
+            conflicts.add("D");
+            if ("DK".equals(category)) conflicts.add("C");
             certainty.put("D", "inferred");
             if ("DK".equals(category)) certainty.put("C", "inferred");
             warning = warning == null ? configuration : configuration + " " + warning;
         }
-        return new Prediction(tags, certainty, warning);
+        conflicts.addAll(needsReview);
+        return new Prediction(tags, certainty, warning, Set.copyOf(conflicts));
     }
 
     // 只检查本轮评审的否定词。备选仍不参与已选维度的回填，范围外候选也不能降低主选等级。
@@ -363,7 +386,7 @@ public class SixDimSelectionService {
 
     private static boolean seatConflict(String shape, String name) {
         return (NO_BACK.contains(shape) && Set.of("椅背升降","靠背后仰","后仰悬停","腰靠随动","头枕调节").contains(name))
-            || (shape.equals("全软包") && name.equals("无软包"));
+            || (shape.equals("全软包") && (name.equals("无软包") || name.equals("无填充绷面")));
     }
 
     private String conflictName(String dim, String category, String value) {
@@ -372,8 +395,10 @@ public class SixDimSelectionService {
     }
 
     private static boolean pairConflicts(String dim, String a, String b) {
-        // 灯体装饰与亮度调节、桌侧构件与台面走线分别判断。用完整编码限定品类。
-        if ("F".equals(dim) && isPair(a, b, "LT-无装饰", "LT-调光")) return false;
+        if (StructureConflicts.incompatible(dim, a, b)) return true;
+        // 无装饰只说明没有附加饰件，灯光与供电功能单独确认。未知词沿用原校验。
+        if ("F".equals(dim) && ((a.equals("LT-无装饰") && LIGHT_FUNCTIONS.contains(b))
+            || (b.equals("LT-无装饰") && LIGHT_FUNCTIONS.contains(a)))) return false;
         if ("C".equals(dim) && isPair(a, b, "DK-无明显侧件", "DK-走线孔/线盒")) return false;
         String x = suffix(a), y = suffix(b);
         return excludes(dim, x, y) || excludes(dim, y, x);
@@ -387,7 +412,7 @@ public class SixDimSelectionService {
         if ("E".equals(dim)) return false;
         if (a.equals("其他") || a.equals("异形/其他")) return true;
         return switch (dim) {
-            case "B" -> (NO_BACK.contains(a) && (b.contains("靠背") || BACK.contains(b)))
+            case "B" -> (NO_BACK.contains(a) && (b.contains("靠背") || BACK.contains(b) || b.equals("座背一体")))
                 || (a.equals("无床头") && (b.contains("床头") || b.equals("折耳靠包") || b.equals("软包大靠包")))
                 || a.equals("无框") && b.contains("框");
             case "C" -> (a.equals("无扶手") && b.contains("扶手"))
@@ -395,6 +420,7 @@ public class SixDimSelectionService {
                 || (a.equals("无固定侧柜") && Set.of("承重落地副柜","非承重侧柜","副柜侧柜").contains(b))
                 || a.equals("无连接单片") || a.equals("无明显侧件");
             case "F" -> EXCLUSIVE.contains(a) || (a.equals("无软包") && SOFT.contains(b))
+                || (a.equals("无填充绷面") && (SOFT.contains(b) || b.equals("无软包")))
                 || (a.equals("无储物") && Set.of("上掀储物","气压上掀储物","床体抽屉").contains(b))
                 || (a.equals("固定式") && Set.of("伸缩式","单端加长","双端加长","折叠式","折起贴墙","折页展开","旋转展开").contains(b))
                 || (a.equals("全遮光") && Set.of("普通遮光","高遮光","透光不透人").contains(b));

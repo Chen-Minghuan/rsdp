@@ -816,6 +816,7 @@ class VisionServiceTest {
             .withRequestBody(containing("sixDimCertainty")).withRequestBody(containing("sixDimAlternatives"))
             .withRequestBody(containing("只选最佳项")).withRequestBody(containing("等号右侧"))
             .withRequestBody(containing("不能按常见配置补齐"))
+            .withRequestBody(containing("先区分整组和单模块"))
             .withRequestBody(containing("宽厚扶手（扶手又宽又厚，顶面可置物/坐人）"))
             .withRequestBody(containing("异形/其他"))
             .withRequestBody(notMatching(".*TB-直边.*")));

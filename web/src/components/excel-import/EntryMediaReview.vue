@@ -12,6 +12,7 @@ import { hasVerifiedFactoryOwner } from '@/utils/catalogSource'
 import { PERMISSIONS, ROLES } from '@/utils/constants'
 import { emptyMediaDraft, type MediaDraft, mediaPlan, quickReviewIssue, reviewType, sameMediaAdvice } from '@/utils/entryMediaReview'
 import { matchSixDimOption } from '@/utils/sixDimDictionary'
+import { entryTermIndex, selectedTermNotes } from '@/utils/sixDimGuidance'
 import { formatSixDimValue, getSixDimSchema } from '@/utils/sixDimLabels'
 
 const props = defineProps<{
@@ -82,6 +83,11 @@ function confirmSide(code: 'ARMCHAIR' | 'DINING_CHAIR', side: 'FS-扶手' | 'FS-
 }
 const inferred = computed(() => plan.value?.axes.filter(a => a.source === 'inferred').map(a => label(a.key)) ?? [])
 const active = computed(() => plan.value?.axes.find(a => a.key === editor.value) || gaps.value[0])
+const termIndex = computed(() => entryTermIndex(catalog.dicts.value))
+const evidence = computed(() => {
+  const axis = active.value
+  return axis ? selectedTermNotes(termIndex.value, axis.key, axis.values, axis.choices) : []
+})
 const limit = computed(() => {
   const key = active.value?.key
   return key && profiles.value.find(p => p.dims[key]?.maxSelections)?.dims[key].maxSelections
@@ -132,7 +138,10 @@ function update(values: string[]) {
     toast.warning('该项最多选择 ' + limit.value + ' 个标签')
     return
   }
-  draft.value.edits[active.value.key] = values
+  // 仍有缺项时继续逐项补齐，最后一项保留判据供提交前检查。
+  const key = active.value.key
+  draft.value.edits[key] = values
+  if (!gaps.value.length) editor.value = key
 }
 async function reload() {
   if (await props.refresh()) revision.value++
@@ -264,6 +273,7 @@ async function save() {
             @update:value="update"
           />
           <n-button v-if="draft.edits[active.key]" text :disabled="busy" @click="delete draft.edits[active.key]; editor = ''">重置</n-button>
+          <small v-for="note in evidence" :key="note" class="criterion">{{ note }}</small>
         </div>
       </template>
       <div v-if="error || stale" class="failure">

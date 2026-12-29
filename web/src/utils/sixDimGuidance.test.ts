@@ -1,8 +1,27 @@
 import { describe, expect, it } from 'vitest'
-import { configurationReview, entryTermHint, entryTermIndex, entryTypeHint } from './sixDimGuidance'
+import { configurationReview, entryTermHint, entryTermIndex, entryTypeHint, selectedTermNotes } from './sixDimGuidance'
 import guidance from '@/config/sixDimGuidance.json'
 
 describe('六维录入核对要点', () => {
+  it('设备柜允许柜式轮廓，历史推车升降仍提示核实', () => {
+    const dicts = {
+      A: [{ dictCode: 'FC-柜式', dictName: '柜式', remark: guidance.terms['A:FC-柜式'].base }],
+      F: [{ dictCode: 'FC-升降', dictName: '升降', remark: guidance.terms['F:FC-升降'].base }]
+    }
+    expect(configurationReview('FC', 'TV_STAND', { A: 'FC-柜式' }, dicts)).toBe('')
+    expect(configurationReview('FC', 'TV_STAND', { A: 'FC-柜式', F: 'FC-升降' }, dicts)).toContain('「升降」')
+    expect(entryTermHint('F:FC-升降', dicts.F[0])).toContain('电视升降机')
+  })
+  it('新增结构直接采用服务端释义，过滤已停用和当前类型范围外的选项', () => {
+    const item = { dictCode: 'DT-双侧板脚', dictName: '双侧板脚', remark: '核对落地边。' }
+    const choices = [{ value: item.dictCode }]
+    const selected = [item.dictCode]
+    const index = entryTermIndex({ D: [item] })
+    expect(selectedTermNotes(index, 'D', selected, choices)).toEqual(['双侧板脚　核对落地边。'])
+    expect(selectedTermNotes(index, 'C', selected, choices)).toEqual([])
+    expect(selectedTermNotes(index, 'D', selected, [])).toEqual([])
+    expect(entryTermIndex({ D: [{ ...item, status: 'disabled' }] }).size).toBe(0)
+  })
   it('跨维核对仅针对当前品类和当前选择，清空、换品类或选择正向侧件后解除', () => {
     const tags = { C: 'DK-无明显侧件', D: ['DK-板式落地侧板'] }
     expect(configurationReview('DK', null, tags, {})).toContain('侧板')

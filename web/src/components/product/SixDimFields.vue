@@ -4,7 +4,7 @@ import { NButton, NSelect } from 'naive-ui'
 import { formatSixDimValue, getSixDimSchema, sameSixDimValues, sixDimValues } from '@/utils/sixDimLabels'
 import { SIX_DIM_KEYS, useSixDimCatalog } from '@/composables/useSixDimCatalog'
 import { matchSixDimOption } from '@/utils/sixDimDictionary'
-import { configurationReview, entryTermIndex, entryTypeHint } from '@/utils/sixDimGuidance'
+import { configurationReview, entryTermIndex, entryTypeHint, selectedTermNotes } from '@/utils/sixDimGuidance'
 import type { ReviewCertainty } from '@/utils/entryReview'
 
 const props = defineProps<{
@@ -40,12 +40,7 @@ const notes = computed(() => {
     if (typeHint.value?.dim === key) result.push(`${key} · ${typeHint.value.hint}`)
     const selected = sixDimValues(props.modelValue[key])
     if (!selected.length) continue
-    const allowed = new Set(scopedOptions(key).map(option => option.value))
-    for (const value of selected) {
-      if (!allowed.has(value)) continue
-      const item = termIndex.value.get(key === 'E' ? value : `${key}:${value}`)
-      if (item?.hint) result.push(`${key} · ${item.label}  ${item.hint}`)
-    }
+    for (const note of selectedTermNotes(termIndex.value, key, selected, scopedOptions(key))) result.push(`${key} · ${note}`)
   }
   return result
 })

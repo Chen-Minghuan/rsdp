@@ -207,7 +207,7 @@ public class EntryMediaProcessor {
         // 缺少逐维自评时保留已通过词表的候选供追溯，禁止把它当作有依据的推测采纳。
         var levels=new java.util.LinkedHashMap<>(prediction.certainty());
         levels.replaceAll((axis,level)->labels.getSixDimCertainty().containsKey(axis)?level:"unknown");
-        result.put("promptVersion","product-v3");
+        result.put("promptVersion","product-v5");
         result.put("categoryCode",category).put("style",labels.getStyle()).put("imageRevision",revision);
         result.put("suggestedStyle",dicts.resolveCodeByName("style",labels.getStyle()));
         result.put("confidence",labels.getConfidence());
@@ -220,7 +220,10 @@ public class EntryMediaProcessor {
         result.set("scene",json.valueToTree(dicts.resolveCodesByNames("scene",clean(labels.getSceneTags()))));
         result.set("sixDimSuggestions",json.valueToTree(prediction.tags()));
         result.set("sixDimCertainty",json.valueToTree(levels));
-        if (prediction.warning()!=null) result.put("sixDimWarning",prediction.warning());
+        if (prediction.warning()!=null) {
+            result.put("sixDimWarning",prediction.warning());
+            result.set("conflictDimensions",json.valueToTree(prediction.conflicts()));
+        }
         return labels;
     }
 }
