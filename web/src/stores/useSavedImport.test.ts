@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { HttpError, ApiError } from '@/api/client'
 import { confirmExcelAiImport, getDocumentImportBatch, getExcelAiImportStatus } from '@/api/product'
+import { getTaskStatuses } from '@/api/task'
 import { useUserStore } from './user'
 import { useSavedImport } from './useSavedImport'
 import { useExcelImportStore } from './excelImport'
@@ -12,6 +13,7 @@ vi.mock('@/api/product', () => ({
   getDocumentImportBatch: vi.fn(),
   getExcelAiImportStatus: vi.fn()
 }))
+vi.mock('@/api/task', () => ({ getTaskStatuses: vi.fn() }))
 
 describe('导入批次续办', () => {
   const data = new Map<string, string>()
@@ -70,6 +72,43 @@ describe('导入批次续办', () => {
     expect(store.batchRecovering).toBe(false)
     expect(data.get(key)).toContain('B2')
     expect(getExcelAiImportStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it('没有旧 PDF 批次时不发起查询，画册页不再提供直接建档', async () => {
+    const store = useDocumentImportStore()
+    await store.restoreFromStorage()
+    expect(getDocumentImportBatch).not.toHaveBeenCalled()
+    expect(getTaskStatuses).not.toHaveBeenCalled()
+    expect(store).not.toHaveProperty('handleStartImport')
+  })
+
+  it('旧 PDF 批次恢复到商品识别结束才清除，只查询一次每轮状态', async () => {
+    const store = useDocumentImportStore()
+    data.set(pdfKey, saved('P1', 1))
+    const batch = {
+      batchId: 'P1', totalPages: 2, processedPages: 1, productPages: 1, totalProducts: 1,
+      successCount: 1, failedCount: 0, skippedCount: 0, taskIds: ['T1'], rspuIds: ['RSPU-1'], failures: []
+    }
+    vi.mocked(getDocumentImportBatch)
+      .mockResolvedValueOnce({ ...batch, status: 'processing' })
+      .mockResolvedValueOnce({ ...batch, status: 'done', processedPages: 2 })
+    const task = { taskId: 'T1', taskType: 'product_entry', result: {}, errorMessage: '', createdAt: '' }
+    vi.mocked(getTaskStatuses)
+      .mockResolvedValueOnce({ tasks: [{ ...task, status: 'processing', progress: 50 }], skippedIds: [] })
+      .mockResolvedValueOnce({ tasks: [{ ...task, status: 'done', progress: 100 }], skippedIds: [] })
+    await store.restoreFromStorage()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.batchProgressPercent).toBe(50)
+    expect(getDocumentImportBatch).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(store.taskList[0]).toMatchObject({ rspuId: 'RSPU-1', status: 'processing' })
+    expect(data.has(pdfKey)).toBe(true)
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(store.taskList[0].status).toBe('done')
+    expect(data.has(pdfKey)).toBe(false)
+    expect(getDocumentImportBatch).toHaveBeenCalledTimes(2)
+    expect(getTaskStatuses).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('清空页面后忽略迟到的 PDF 批次查询', async () => {

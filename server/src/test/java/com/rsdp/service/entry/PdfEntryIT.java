@@ -28,6 +28,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.*;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.multipart.MultipartFile;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.*;
@@ -38,6 +39,8 @@ import java.util.concurrent.TimeUnit;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 @EnabledIfSystemProperty(named="entry.isolated",matches="true")
 @SpringBootTest(properties={
@@ -84,6 +87,15 @@ class PdfEntryIT {
 
     @Autowired ProductEntryService entries;
     @Autowired TransactionTemplate transactions;
+
+    @Test void bookUploadRejectsOneByteOver200MiBBeforeCreatingDraft() {
+        var file=mock(MultipartFile.class);
+        when(file.getSize()).thenReturn(200L*1024*1024+1);
+        var before=api.list().getData();
+        var error=assertThrows(BusinessException.class,()->api.upload(file));
+        assertTrue(error.getMessage().contains("200MB"));
+        assertEquals(before,api.list().getData());
+    }
 
     private byte[] jointWorkbook() throws Exception {
         db.update("INSERT INTO factory_master(factory_code,factory_name,factory_level) VALUES('T001','录入回归工厂','A') ON CONFLICT DO NOTHING");

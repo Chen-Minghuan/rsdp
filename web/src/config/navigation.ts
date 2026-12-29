@@ -124,13 +124,6 @@ export const navGroups: NavGroup[] = [
         roles: [ROLES.ADMIN, ROLES.EDITOR]
       },
       {
-        key: 'document-import',
-        label: 'PDF 导入',
-        path: '/products/document-import',
-        permission: PERMISSIONS.PRODUCT_IMPORT,
-        roles: [ROLES.ADMIN, ROLES.EDITOR]
-      },
-      {
         key: 'excel-ai-import',
         label: 'Excel 批量导入',
         path: '/products/excel-ai-import',
@@ -148,7 +141,7 @@ export const navGroups: NavGroup[] = [
         path: '/products',
         permission: PERMISSIONS.PRODUCT_READ,
         activeMatch: 'prefix',
-        activeExcludes: ['/products/pdf-entry', '/products/document-import', '/products/excel-ai-import', '/products/single-entry', '/products/classification', '/products/ai-center', '/products/office-reviews']
+        activeExcludes: ['/products/pdf-entry', '/products/excel-ai-import', '/products/single-entry', '/products/classification', '/products/ai-center', '/products/office-reviews']
       },
       {
         key: 'ai-center',

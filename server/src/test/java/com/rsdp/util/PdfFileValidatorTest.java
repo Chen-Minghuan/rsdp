@@ -23,7 +23,18 @@ class PdfFileValidatorTest {
         byte[] bytes = createPdfBytes(5);
         MockMultipartFile file = new MockMultipartFile("file", "catalog.pdf", "application/pdf", bytes);
 
-        PdfFileValidator.validate(file, 10 * 1024 * 1024, 200);
+        var pdf = PdfFileValidator.readValidated(file, bytes.length, 5);
+        assertThat(pdf.pages()).isEqualTo(5);
+        assertThat(pdf.bytes()).isEqualTo(bytes);
+    }
+
+    @Test
+    void readValidated_shouldRejectTruncatedUpload() throws IOException {
+        byte[] bytes = createPdfBytes(1);
+        var file = org.mockito.Mockito.spy(new MockMultipartFile("file", bytes));
+        org.mockito.Mockito.when(file.getSize()).thenReturn(bytes.length + 1L);
+        assertThatThrownBy(() -> PdfFileValidator.readValidated(file, bytes.length + 1L, 100))
+            .isInstanceOf(BusinessException.class).hasMessageContaining("文件长度不符");
     }
 
     @Test

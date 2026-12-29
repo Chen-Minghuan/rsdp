@@ -2,18 +2,9 @@
 import { computed, ref, onMounted } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { useEventListener } from '@vueuse/core'
-import {
-  NButton,
-  NCheckbox,
-  NCheckboxGroup,
-  NInput,
-  NSelect,
-  NAlert,
-  NPopconfirm,
-  NProgress,
-  NEmpty,
-  useMessage,
-} from 'naive-ui'
+import { NButton, NCheckbox, NCheckboxGroup, NInput, NSelect, NAlert, NPopconfirm, NProgress, NEmpty, useMessage } from 'naive-ui'
+import DocumentImportProgress from '@/components/product/DocumentImportProgress.vue'
+import { PDF_ENTRY_MAX_MB, PERMISSIONS } from '@/utils/constants'
 import SingleEditor from '@/components/product/SingleEditor.vue'
 import PdfSubjectCanvas from '@/components/product/PdfSubjectCanvas.vue'
 import { pdf } from '@/api/pdfEntry'
@@ -24,6 +15,7 @@ import { useUserStore } from '@/stores/user'
 
 const message = useMessage(),
   user = useUserStore()
+const canUseBook = computed(() => user.hasPermission(PERMISSIONS.PRODUCT_CREATE) && user.hasPermission(PERMISSIONS.PRODUCT_READ))
 const memoryKey = 'pdf-entry:' + user.userInfo?.userId
 const task = ref<Task>(),
   records = ref<RecordRow[]>([]),
@@ -119,6 +111,7 @@ function resume(id: string) {
   return run('恢复画册', async () => show(await pdf.resume(id)))
 }
 onMounted(async () => {
+  if (!canUseBook.value) return
   const requested = new URLSearchParams(window.location.search).get('task')
   const id = requested?.match(/^pdf-[0-9a-f-]{36}$/)?.[0] || sessionStorage.getItem(memoryKey)
   if (id) await resume(id)
@@ -148,8 +141,6 @@ function upload(file?: File) {
   if (!file) return
   progress.value = 0
   void run('上传及校验', async () => {
-    if (!file.name.toLowerCase().endsWith('.pdf') || file.size > 100 * 1024 * 1024)
-      throw new Error('请选择 100 MB 以内的 PDF')
     show(await pdf.upload(file, (p) => (progress.value = p)))
   })
 }
@@ -416,7 +407,7 @@ useEventListener('keydown', (e) => {
   <main class="book">
     <header>
       <h2>画册录入</h2>
-      <nav>
+      <nav v-if="canUseBook">
         <button
           v-for="(label, i) in ['上传画册', '选页与提图', '商品核对', '确认与结果']"
           :key="i"
@@ -448,7 +439,11 @@ useEventListener('keydown', (e) => {
       {{ error }}
       <n-button v-if="task" text @click="resume(task.task)">重新加载已保存版本</n-button>
     </n-alert>
-    <section v-if="!task" class="start">
+    <DocumentImportProgress v-if="!task" class="start" />
+    <n-alert v-if="!canUseBook" type="info" class="start">
+      画册录入需要商品创建和读取权限，请联系管理员开通。
+    </n-alert>
+    <section v-else-if="!task" class="start">
       <input ref="input" hidden type="file" accept=".pdf,application/pdf" @change="readInput">
       <button
         class="drop"
@@ -458,7 +453,7 @@ useEventListener('keydown', (e) => {
         @click="input?.click()"
       >
         <strong>选择 PDF 画册，或拖到这里</strong>
-        <span>每份不超过 100 MB、100 页。选页后本地解析，确认后才建档。</span>
+        <span>每份不超过 {{ PDF_ENTRY_MAX_MB }} MB、100 页。可整册解析或选页处理，确认后才建档。</span>
         <n-progress v-if="busy" type="line" :percentage="progress" />
       </button>
       <h3>我的画册 <small>自上次保存起保留 30 天</small></h3>

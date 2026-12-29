@@ -34,7 +34,8 @@ spring:
   servlet:
     multipart:
       max-file-size: 200MB
-      max-request-size: 200MB
+      # 为单份 200 MB 画册的 multipart 边界和表单头预留空间。
+      max-request-size: 201MB
   ai:
     # 营销 Agent 模块专用（SAA DashScope ChatModel）。
     # 与下方 rsdp.ai.* 并存：rsdp.ai 服务现有 Vision/Embedding 手写调用，互不影响。
@@ -253,11 +254,14 @@ rsdp:
   import:
     # 产品批量导入时允许下载图片的 host 白名单，逗号分隔；留空表示仅允许公网地址
     allowed-image-hosts: ${RSDP_IMPORT_ALLOWED_IMAGE_HOSTS:}
+  pdf-entry:
+    # 管理端画册和 Excel 联合录入共用，旧版直接建档仍限 100 MB。
+    max-file-size-mb: 200
   document-import:
     pdf:
-      # PDF 导入文件大小上限（MB，正式口径 100：导入已异步批次化 + 分块逐页流式渲染）
+      # 旧版 PDF 自动建档的文件大小上限（MB）
       max-file-size-mb: 100
-      # PDF 最大页数（正式口径 100：页位图不再全量驻留堆内存，OOM 风险已消除）
+      # 两种流程共用页数和渲染限制
       max-pages: 100
       # 渲染 DPI（越高裁剪图越清晰，内存占用随平方增长）
       render-dpi: 200

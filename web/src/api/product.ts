@@ -1,6 +1,6 @@
 import { apiClient, uploadClient, type ApiResult } from './client'
 import type { ProductBatchSalePriceRequest, ProductBatchSalePriceRow } from '@/types/product'
-import type { DocumentImportResult, DocumentImportSubmitResult, DuplicateSuspectItem, SuspectPairItem, SuspectCluster, MergeHistoryItem, MergeBatchResult, VariantMergeResult, ExcelAiCategoryRevisionRequest, ExcelAiCategoryRevisionResponse, ExcelAiClassifyCategoriesRequest, ExcelAiClassifyCategoriesResponse, ExcelAiImportStatus, ExcelAiImportSubmitResult, ExcelAiMappingRequest, ExcelAiMappingResponse, ExcelAiPreviewDataResponse, ExcelImportRow, FactoryProductEntryResult, MergePreviewResult, MergeResult, PageResult, PreviewRowImage, ProductDetail, ProductListParams, ProductSummary, ProductUpdateRequest, RspuMergeRequest, SpuStatusCounts } from '@/types/product'
+import type { DocumentImportResult, DuplicateSuspectItem, SuspectPairItem, SuspectCluster, MergeHistoryItem, MergeBatchResult, VariantMergeResult, ExcelAiCategoryRevisionRequest, ExcelAiCategoryRevisionResponse, ExcelAiClassifyCategoriesRequest, ExcelAiClassifyCategoriesResponse, ExcelAiImportStatus, ExcelAiImportSubmitResult, ExcelAiMappingRequest, ExcelAiMappingResponse, ExcelAiPreviewDataResponse, ExcelImportRow, FactoryProductEntryResult, MergePreviewResult, MergeResult, PageResult, PreviewRowImage, ProductDetail, ProductListParams, ProductSummary, ProductUpdateRequest, RspuMergeRequest, SpuStatusCounts } from '@/types/product'
 
 export interface ApiOptions {
   signal?: AbortSignal
@@ -300,30 +300,6 @@ export async function factoryEntry(formData: FormData, requestId: string): Promi
     '/v1/products/factory-entry',
     formData,
     { headers: { 'Idempotency-Key': requestId } }
-  )
-  return result.data
-}
-
-/**
- * 从 PDF 文档批量导入产品（阶段 3.1 异步化：校验 + 建批次后立即返回 batchId，
- * 处理进度走 getDocumentImportBatch 轮询）。
- *
- * @param file PDF 文件
- * @param categoryHint 品类提示，如 SF/TB/FC
- * @param signal 可选的 AbortSignal，用于取消请求
- * @returns 提交结果（batchId）
- */
-export async function importProductsFromDocument(file: File, categoryHint?: string, signal?: AbortSignal): Promise<DocumentImportSubmitResult> {
-  const formData = new FormData()
-  formData.append('file', file)
-  if (categoryHint) {
-    formData.append('categoryHint', categoryHint)
-  }
-
-  const { data: result } = await uploadClient.post<ApiResult<DocumentImportSubmitResult>>(
-    '/v1/products/document-import',
-    formData,
-    { signal }
   )
   return result.data
 }

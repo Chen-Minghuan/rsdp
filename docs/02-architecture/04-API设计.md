@@ -346,7 +346,7 @@ DELETE /api/v1/products/{rspuId}/permanent
        #   同结构表头可经 excel_import_mapping_template 免 AI 直导（V26）
 
 POST   /api/v1/products/document-import
-       # PDF 产品目录批量导入（已实现；阶段 3.1 起为异步批次化：提交即返回，不再同步跑完全程）
+       # 旧版 PDF 自动建档接口，仅供兼容。管理端新上传统一使用 /api/v1/products/pdf-entry。
        # Request: multipart/form-data
        #   file: File (必填, PDF, ≤100MB, ≤100 页 —— 2026-09-11 决策点③正式口径)
        #   categoryHint: string (可选, 品类提示如 SF/TB/FC)
@@ -357,7 +357,7 @@ POST   /api/v1/products/document-import
        #   - 批处理在后台分块逐页流式执行（渲染一块 → AI 检测 → 裁剪产品图 → 释放该块位图，
        #     全程不保留全量页位图）；逐产品建档前按图片 contentHash 查 image_assets（未软删）
        #     查重，命中跳过建档并在批次明细记「已存在跳过」
-       #   - 前端拿到 batchId 后轮询下方批次查询接口（建议 3s 间隔）
+       #   - 画册首页仅凭原账号在本浏览器保存的 batchId 恢复下方查询，不重发上传
 
 GET    /api/v1/products/document-import/{batchId}
        # 文档导入批次状态/进度/结果查询（已实现；仅批次创建者本人或 ADMIN 可访问）
@@ -2503,13 +2503,15 @@ scripts/test_product_entry.sh 默认使用临时 pgvector 和 WireMock。可设�
 - 公开列表与场景封面以有效绑定为准，仅无绑定时读取旧 variant_id。整款从回收站恢复时只恢复同期级联删除的图片，保留先前单独移除的图片状态。
 - 已有商品可仅勾选 vectorize。预检要求存在款式封面，返回空的 sizes 和 salePrices 并提示操作范围。确认只补缺失向量，不改商品、图片或报价。当前封面及模型版本已就绪或有在途任务时跳过重复调度。确认成功表示已处理补齐请求，异步任务仍需单独核对执行结果。
 
-### 阶段 05 · PDF 画册录入（并行试用）
+### 阶段 05 · PDF 画册录入
 
-前缀 `/api/v1/products/pdf-entry`。仅限 ADMIN / EDITOR 且有 product:import 和 product:create。GET 同时遵守商品读取权限。校验本人、有效账号、权限水位、30 天有效期及供应数据权限。除 PNG 外均为标准 Result。旧 `/products/document-import` 仍按原逻辑自动建档，不要用于新画册草稿。
+前缀 `/api/v1/products/pdf-entry`。仅限 ADMIN / EDITOR 且有 product:import 和 product:create。GET 同时遵守商品读取权限。校验本人、有效账号、权限水位、30 天有效期及供应数据权限。除 PNG 外均为标准 Result。
+
+管理端「画册录入与草稿」和 Excel 联合核对使用同一画册上传接口。旧页面 `/products/document-import` 跳转到 `/products/pdf-entry`。原批次与画册任务独立，旧版后端自动建档接口仍限 100 MiB。画册单文件上限由 `rsdp.pdf-entry.max-file-size-mb` 控制。Spring 和管理端 Nginx 为 200 MiB 文件预留 1 MiB 表单开销。每个后端实例最多同时上传或解析两份画册，繁忙时可稍后重试。
 
 | 方法及相对路径 | 请求与结果 |
 | --- | --- |
-| POST 根路径 | multipart 的 file，默认 100 MiB、100 页，签名及页数验证后返回 Task，不发起识别 |
+| POST 根路径 | multipart 的 file，默认 200 MiB、100 页，签名及页数验证后返回 Task，不发起识别 |
 | GET 根路径 | 本人画册 task、name、pages、saved、done、total |
 | GET /{id} | Task 含 task、revision、book、drafts、running。book.pages 仅含处理过的页。drafts 含 id、item、state、note、target、attempts |
 | POST /{id}/pages/{page} | 查询参数 revision、correction（0/90/180/270）、retry（默认 false）。返回 1 起算的页、text、preview、thumbnail、images、sampled、hints、failure。成功响应含已记录的失败页均使 revision 加一。失败可逐页重试，重解析不重写已编辑候选 |

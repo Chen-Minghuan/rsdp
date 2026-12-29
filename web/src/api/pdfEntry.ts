@@ -1,4 +1,5 @@
 import { apiClient, uploadClient, type ApiResult } from './client'
+import { PDF_ENTRY_MAX_MB } from '@/utils/constants'
 import type { Asset, Draft, Frame, Page, Plan, Receipt, RecordRow, Subject, Task, Workspace } from '@/types/pdfEntry'
 const root = '/v1/products/pdf-entry'
 async function get<T>(path: string) {
@@ -11,11 +12,13 @@ export const pdf = {
   list: () => get<RecordRow[]>(''),
   resume: (id: string) => get<Task>('/' + encodeURIComponent(id)),
   async upload(file: File, progress: (percent: number) => void) {
+    if (!file.name.toLowerCase().endsWith('.pdf')) throw new Error('请选择 PDF 格式的画册')
+    if (file.size > PDF_ENTRY_MAX_MB * 1024 * 1024)
+      throw new Error(`画册不能超过 ${PDF_ENTRY_MAX_MB} MB，请拆分后上传`)
     const body = new FormData()
     body.append('file', file)
     return (
       await uploadClient.post<ApiResult<Task>>(root, body, {
-        timeout: 180000,
         onUploadProgress: (e) => progress(Math.round((100 * e.loaded) / (e.total || file.size))),
       })
     ).data.data

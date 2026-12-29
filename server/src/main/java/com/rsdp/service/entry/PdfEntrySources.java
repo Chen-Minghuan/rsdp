@@ -31,7 +31,7 @@ public class PdfEntrySources {
     private final ObjectMapper json;
     private final VisionService vision;
     private final Semaphore slots=new Semaphore(2);
-    @Value("${rsdp.document-import.pdf.max-file-size-mb:100}") private int maxMb;
+    @Value("${rsdp.pdf-entry.max-file-size-mb:200}") private int maxMb;
     @Value("${rsdp.document-import.pdf.max-pages:100}") private int maxPages;
     @Value("${rsdp.document-import.pdf.render-dpi:200}") private float dpi;
 
@@ -39,15 +39,27 @@ public class PdfEntrySources {
     @Transactional
     public String upload(MultipartFile file) throws IOException {
         int operator=access.version();
-        int count=PdfFileValidator.validate(file,maxMb*1024L*1024,maxPages);
-        byte[] bytes=file.getBytes();
+        if (!slots.tryAcquire()) throw new BusinessException("画册处理中，请稍后重试");
+        try {
+            var pdf=PdfFileValidator.readValidated(file,maxMb*1024L*1024,maxPages);
+            return saveSource(file.getOriginalFilename(),pdf,operator);
+        } finally { slots.release(); }
+    }
+
+    private String saveSource(String name,PdfFileValidator.ValidatedPdf pdf,int operator) {
+        byte[] bytes=pdf.bytes();
         String hash=ContentHashes.sha256Hex(bytes);
         String id="pdf-"+UUID.randomUUID();
-        var book=new Book(Objects.toString(file.getOriginalFilename(),"画册.pdf"),hash,count,operator,new ArrayList<>(),null);
+        var book=new Book(Objects.toString(name,"画册.pdf"),hash,pdf.pages(),operator,new ArrayList<>(),null);
         db.update("INSERT INTO product_entry_task(task_id,owner_id,source_kind,settings_cipher) VALUES(?,?,'pdf',?)",
             id,owner(),ledger.seal(book));
-        db.update("INSERT INTO entry_pdf_asset(asset_id,task_id,content_hash,kind,payload) VALUES(?,?,?,'pdf',?)",
-            UUID.randomUUID(),id,hash,bytes);
+        // 使用已知长度的流，避免 JDBC setBytes 再复制一份完整画册。
+        db.update("INSERT INTO entry_pdf_asset(asset_id,task_id,content_hash,kind,payload) VALUES(?,?,?,'pdf',?)", ps -> {
+            ps.setObject(1,UUID.randomUUID());
+            ps.setString(2,id);
+            ps.setString(3,hash);
+            ps.setBinaryStream(4,new ByteArrayInputStream(bytes),bytes.length);
+        });
         return id;
     }
 

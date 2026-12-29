@@ -1,28 +1,17 @@
 import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
 import axios from 'axios'
-import type { UploadFileInfo } from 'naive-ui'
-import { importProductsFromDocument, getDocumentImportBatch } from '@/api/product'
-import { useTaskPolling } from '@/composables/useTaskPolling'
+import { getDocumentImportBatch } from '@/api/product'
+import { TASK_TERMINAL_STATUSES, useTaskPolling } from '@/composables/useTaskPolling'
 import { useSavedImport } from './useSavedImport'
 import type { TaskItem } from '@/types/task'
 import type { DocumentImportResult } from '@/types/product'
 
 /**
- * PDF 文档导入状态（跨路由保持）。
- *
- * 阶段 3.1 异步批次化：上传提交后立即返回 batchId，批次处理（渲染/检测/建档）
- * 在后台异步执行，store 按 3s 间隔轮询批次状态；批次进入终态后，
- * 再按批次返回的 taskIds/rspuIds 轮询各产品 AI 识别任务（既有逻辑不变）。
- * 状态放在 Pinia 中，用户切换到其他页面再返回时进度不丢失；
- * 请求与轮询由 store 驱动，与组件生命周期解耦。
+ * 仅恢复旧版 PDF 导入批次和后续识别进度。画册草稿使用独立的任务 ID。
  */
 export const useDocumentImportStore = defineStore('documentImport', () => {
-  const fileList = ref<UploadFileInfo[]>([])
-  const uploading = ref(false)
   const errorMessage = ref('')
-  const categoryHint = ref<string | null>(null)
-  /** 导入批次号（提交成功后即有，批次处理期间用于轮询） */
   const batchId = ref<string>('')
   /** 批次状态/进度/结果（轮询刷新） */
   const importResult = ref<DocumentImportResult | null>(null)
@@ -30,18 +19,7 @@ export const useDocumentImportStore = defineStore('documentImport', () => {
   const batchPollError = ref('')
   const taskList = ref<TaskItem[]>([])
 
-  const selectedFile = computed(() => {
-    const item = fileList.value[0]
-    return item?.file ?? null
-  })
-  const hasSelectedFile = computed(() => selectedFile.value !== null)
-
-  const batchTerminalStatuses = ['done', 'partial_success', 'failed']
-  /** 批次是否处理中（已提交未到终态；首次轮询失败时 importResult 为空也按处理中续轮） */
-  const batchRunning = computed(
-    () => batchId.value !== ''
-      && (!importResult.value || !batchTerminalStatuses.includes(importResult.value.status))
-  )
+  const batchRunning = computed(() => !!importResult.value && !TASK_TERMINAL_STATUSES.includes(importResult.value.status))
   /** 批次进度百分比（已处理页数/总页数） */
   const batchProgressPercent = computed(() => {
     const result = importResult.value
@@ -49,15 +27,11 @@ export const useDocumentImportStore = defineStore('documentImport', () => {
     return Math.min(100, Math.round((result.processedPages / result.totalPages) * 100))
   })
 
-  const terminalStatuses = ['done', 'partial_success', 'failed']
   const pendingTaskCount = computed(
-    () => taskList.value.filter(t => !terminalStatuses.includes(t.status)).length
+    () => taskList.value.filter(t => !TASK_TERMINAL_STATUSES.includes(t.status)).length
   )
 
-  let uploadAbortController: AbortController | null = null
-
-  // 任务轮询统一走 useTaskPolling（批量接口一轮一请求 + 代际令牌 + pollError 独立字段）
-  const { ensurePolling, stopPolling, pollAllTasks } = useTaskPolling({
+  const { ensurePolling, stopPolling } = useTaskPolling({
     tasks: taskList,
     onAfterPoll: clearPersistedBatchIfFinished
   })
@@ -67,24 +41,24 @@ export const useDocumentImportStore = defineStore('documentImport', () => {
   /** 批次轮询代际令牌（与任务轮询令牌相互独立） */
   let batchPollGeneration = 0
 
-  const { persistBatch, clearPersistedBatch, cancelRestore, restore } = useSavedImport('document', clearAll)
+  const { clearPersistedBatch, restore } = useSavedImport('document', clearAll)
 
   function clearPersistedBatchIfFinished() {
-    const result = importResult.value
-    if (result && batchTerminalStatuses.includes(result.status) && pendingTaskCount.value === 0) {
+    if (importResult.value && !batchRunning.value && pendingTaskCount.value === 0) {
       clearPersistedBatch()
     }
   }
 
   function restoreFromStorage() {
     return restore({
-      idle: () => !batchId.value && !uploading.value && !fileList.value.length,
+      idle: () => !batchId.value,
       query: getDocumentImportBatch,
       apply(result, id) {
         batchId.value = id
         importResult.value = result
-        if (batchTerminalStatuses.includes(result.status)) onBatchFinished(result)
-        else ensureBatchPolling()
+        errorMessage.value = ''
+        if (batchRunning.value) scheduleBatchPoll()
+        else onBatchFinished(result)
       },
       warn: message => { errorMessage.value = message }
     })
@@ -104,15 +78,13 @@ export const useDocumentImportStore = defineStore('documentImport', () => {
     }
   }
 
-  function ensureBatchPolling() {
-    if (batchPollTimeoutId || batchPollAbortController) return
-    if (!batchId.value || !batchRunning.value) return
-    const gen = ++batchPollGeneration
-    pollBatchOnce(gen)
+  function scheduleBatchPoll() {
+    const gen = batchPollGeneration
+    batchPollTimeoutId = setTimeout(() => pollBatchOnce(gen), 3000)
   }
 
   async function pollBatchOnce(gen: number) {
-    if (batchPollAbortController || !batchId.value) return
+    if (gen !== batchPollGeneration || batchPollAbortController || !batchId.value) return
     batchPollTimeoutId = null
     batchPollAbortController = new AbortController()
     const signal = batchPollAbortController.signal
@@ -122,11 +94,7 @@ export const useDocumentImportStore = defineStore('documentImport', () => {
       if (gen !== batchPollGeneration) return
       importResult.value = result
       batchPollError.value = ''
-      if (batchTerminalStatuses.includes(result.status)) {
-        // 批次终态：按 taskIds/rspuIds 配对生成产品识别任务列表，转任务轮询
-        onBatchFinished(result)
-        return
-      }
+      if (!batchRunning.value) onBatchFinished(result)
     } catch (e) {
       if (gen !== batchPollGeneration || axios.isCancel(e)) {
         return
@@ -134,10 +102,9 @@ export const useDocumentImportStore = defineStore('documentImport', () => {
       // 批次轮询失败只记录到独立字段展示，不清空已有进度（后台批处理不受影响）
       batchPollError.value = e instanceof Error ? e.message : '批次进度查询失败'
     } finally {
-      if (gen === batchPollGeneration) batchPollAbortController = null
-      // 令牌已作废说明期间发生了 stopBatchPolling/clearAll，由新链接管，不再重排
-      if (gen === batchPollGeneration && batchRunning.value) {
-        batchPollTimeoutId = setTimeout(() => pollBatchOnce(gen), 3000)
+      if (gen === batchPollGeneration) {
+        batchPollAbortController = null
+        if (batchRunning.value) scheduleBatchPoll()
       }
     }
   }
@@ -151,7 +118,7 @@ export const useDocumentImportStore = defineStore('documentImport', () => {
       taskList.value.push({
         taskId: result.taskIds[i],
         rspuId: result.rspuIds[i] ?? '',
-        fileName: `${fileList.value[0]?.name ?? 'PDF'} - 产品 ${i + 1}`,
+        fileName: `商品 ${i + 1}`,
         imageIds: [],
         status: 'pending',
         progress: 0,
@@ -160,7 +127,6 @@ export const useDocumentImportStore = defineStore('documentImport', () => {
       })
     }
     if (pendingTaskCount.value > 0) {
-      void pollAllTasks()
       ensurePolling()
     } else {
       // 批次终态且无识别任务（如全部查重跳过）：导入整体完成，清除持久化
@@ -168,106 +134,27 @@ export const useDocumentImportStore = defineStore('documentImport', () => {
     }
   }
 
-  const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024
-
-  function isPdfFile(file: File): boolean {
-    return file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
-  }
-
-  async function handleStartImport() {
-    if (uploading.value || batchRunning.value) return
-    const file = selectedFile.value
-    if (!file) {
-      errorMessage.value = '请先选择 PDF 文件'
-      return
-    }
-
-    if (!isPdfFile(file)) {
-      errorMessage.value = '仅支持 PDF 文件'
-      return
-    }
-
-    if (file.size > MAX_FILE_SIZE_BYTES) {
-      errorMessage.value = 'PDF 文件大小不能超过 100MB'
-      return
-    }
-
-    errorMessage.value = ''
-    uploading.value = true
-    batchId.value = ''
-    importResult.value = null
-    batchPollError.value = ''
-    taskList.value = []
-    stopPolling()
-    cancelRestore()
-    stopBatchPolling()
-    const controller = new AbortController()
-    uploadAbortController = controller
-
-    try {
-      // 提交即返回 batchId；批次处理在后台异步执行，转批次轮询（3s）
-      const submit = await importProductsFromDocument(
-        file,
-        categoryHint.value ?? undefined,
-        controller.signal
-      )
-      if (controller.signal.aborted) return
-      batchId.value = submit.batchId
-      persistBatch(submit.batchId)
-      // 立即查一次批次状态，随后由轮链接管
-      const gen = ++batchPollGeneration
-      await pollBatchOnce(gen)
-      ensureBatchPolling()
-    } catch (e) {
-      if (controller.signal.aborted) return
-      if (axios.isCancel(e)) {
-        errorMessage.value = '上传已取消'
-      } else {
-        errorMessage.value = e instanceof Error ? e.message : '导入失败'
-      }
-    } finally {
-      if (uploadAbortController === controller) {
-        uploading.value = false
-        uploadAbortController = null
-      }
-    }
-  }
-
   function clearAll() {
-    uploading.value = false
-    fileList.value = []
     batchId.value = ''
     importResult.value = null
     batchPollError.value = ''
     taskList.value = []
     errorMessage.value = ''
-    categoryHint.value = null
     stopPolling()
     stopBatchPolling()
-    uploadAbortController?.abort()
-    uploadAbortController = null
     clearPersistedBatch()
   }
 
   return {
-    fileList,
-    uploading,
     errorMessage,
-    categoryHint,
     batchId,
     importResult,
     batchPollError,
     batchRunning,
     batchProgressPercent,
     taskList,
-    selectedFile,
-    hasSelectedFile,
     pendingTaskCount,
-    handleStartImport,
     clearAll,
-    restoreFromStorage,
-    ensurePolling,
-    ensureBatchPolling,
-    stopPolling
+    restoreFromStorage
   }
 })

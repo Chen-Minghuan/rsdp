@@ -7,13 +7,6 @@ export interface DocumentImportFailure {
 }
 
 /**
- * 文档导入提交响应（阶段 3.1 异步化：提交即返回，仅含批次号）。
- */
-export interface DocumentImportSubmitResult {
-  batchId: string
-}
-
-/**
  * 文档批量导入批次状态（批次轮询响应）。
  */
 export type DocumentImportBatchStatus = 'pending' | 'processing' | 'done' | 'partial_success' | 'failed'

@@ -70,8 +70,7 @@ export const routes = [
   {
     path: '/products/document-import',
     name: 'ProductDocumentImport',
-    component: () => import('@/views/ProductDocumentImportView.vue'),
-    meta: { requiresAuth: true, permissions: [PERMISSIONS.PRODUCT_IMPORT], roles: [ROLES.ADMIN, ROLES.EDITOR] }
+    redirect: '/products/pdf-entry'
   },
   {
     path: '/products/excel-ai-import',

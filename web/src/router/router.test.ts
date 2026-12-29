@@ -1,12 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { routes } from './routes'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { navGroups } from '@/config/navigation'
 
+// 画册编辑器的实际渲染由 viewSetup.test.ts 验证，这里只执行路由跳转。
+vi.mock('@/views/PdfEntryView.vue', () => ({ default: {} }))
+
 /**
  * 路由与导航配置测试（阶段 3：意向客户页）。
  *
- * 仅校验路由表与导航配置的静态声明，不创建 history、不触发导航守卫与组件加载。
+ * 用内存路由验证匹配与旧链接跳转，不加载应用的登录守卫。
  */
 describe('router', () => {
   it('商品详情仅匹配款式主键，未注册的录入地址落到 404', () => {
@@ -15,6 +18,18 @@ describe('router', () => {
     expect(router.resolve('/products/unknown-entry').name).toBe('CatchAll')
     expect(router.resolve('/products/RSPU-ABCD-0123').name).toBe('ProductDetail')
     expect(router.resolve('/products/DEMO-RSPU-MC').name).toBe('ProductDetail')
+  })
+
+  it('旧 PDF 书签跳到画册录入，保留草稿参数和原有访问限制', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    const task = 'pdf-12345678-1234-1234-1234-123456789abc'
+    await router.push('/products/document-import?task=' + task)
+    expect(router.currentRoute.value).toMatchObject({
+      name: 'PdfEntry',
+      path: '/products/pdf-entry',
+      query: { task },
+      meta: { requiresAuth: true, roles: ['ADMIN', 'EDITOR'], permissions: ['product:import'] }
+    })
   })
 
   it('should register /leads route for ADMIN and EDITOR roles', () => {
@@ -49,11 +64,17 @@ describe('navigation config', () => {
   it('录入中心以单品为首项，保留工厂、审核和批量业务，各项都有路由', () => {
     const items = navGroups.find(g => g.key === 'entry')!.items
     expect(items.map(i => i.key)).toEqual([
-      'single-entry', 'factory-entry', 'office-product-review', 'pdf-entry', 'document-import', 'excel-ai-import'
+      'single-entry', 'factory-entry', 'office-product-review', 'pdf-entry', 'excel-ai-import'
     ])
     expect(items[0].path).toBe(routes.find(r => r.name === 'SingleEntry')?.path)
     expect(items[0].permission).toBe('product:create')
     expect(items[0].roles).toEqual(['ADMIN', 'EDITOR', 'FACTORY_ADMIN'])
+    expect(items.find(i => i.key === 'pdf-entry')).toMatchObject({
+      label: '画册录入与草稿',
+      path: '/products/pdf-entry',
+      permission: 'product:import',
+      roles: ['ADMIN', 'EDITOR']
+    })
     for (const item of items) expect(routes.some(r => r.path === item.path)).toBe(true)
   })
 
