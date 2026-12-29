@@ -1602,6 +1602,8 @@ class ProductQueryServiceTest {
         sofaOptions(rspu, "B", "分段靠包", "高靠背");
         productQueryService.updateSixDimTag("RSPU-TEST01", "B", List.of("SF-分段靠包", "SF-高靠背", "SF-分段靠包"));
 
+        assertThat(com.rsdp.util.ManualOverrideFields.activePointers(rspu.getManualOverrideFields()))
+            .containsExactly("/sixDimTags/B");
         // 只改 B 维，A/C 两维原样保留（单字段 PATCH 消除整对象读-改-写竞态）
         assertThat(rspu.getSixDimTags()).isEqualTo("{\"A\":[\"SF-一字型\"],\"C\":[\"SF-宽厚扶手\"],\"B\":[\"SF-分段靠包\",\"SF-高靠背\"]}");
         verify(rspuMapper).updateById(rspu);

@@ -201,8 +201,7 @@ final class ExcelProductWriter {
      * 无工厂上下文不猜测）。
      *
      * <p>批次缓存优先（含预加载命中与 negative cache）；miss 时保持原实现的实时单查并回填，
-     * 不牺牲对并发导入新建数据的可见性。行内对缓存实体的修改（updateExistingRspu）若随
-     * 事务回滚，由 {@link BatchImportCache#rollbackRow()} 逐出避免脏实体残留。</p>
+     * 更新前由调用方加锁重读商品。</p>
      *
      * @param externalCode 源商品编码（供应商命名空间内）
      * @param request      导入请求（defaultFactoryCode 提供身份解析的工厂上下文）
@@ -240,39 +239,15 @@ final class ExcelProductWriter {
      * <p>仅显式有值的字段才覆盖已有数据，空单元格不清空已有内容，
      * 与 {@link ProductImportService} 更新模式的「空单元格不覆盖」设计对齐。</p>
      *
-     * @param rspu      已有 RSPU 实体
+     * @param rspu      行事务内加锁读取的商品，含最新人工修正标记
      * @param row       本行数据
      * @param dictCache 字典缓存
      * @param rowIssues 行级问题收集器（跨品类保护提示对用户可见）
      */
     void updateExistingRspu(RspuMaster rspu, ProductImportRow row,
-                                    Map<String, List<CategoryDict>> dictCache, List<String> rowIssues) {
-        updateExistingRspu(rspu, row, dictCache, rowIssues, rspu.getManualOverrideFields());
-    }
-
-    /**
-     * updateIfExists=true 时复用已有 RSPU：以本行数据更新可变字段并记审计日志。
-     *
-     * <p>仅显式有值的字段才覆盖已有数据，空单元格不清空已有内容，
-     * 与 {@link ProductImportService} 更新模式的「空单元格不覆盖」设计对齐。</p>
-     *
-     * <p>manualCorrectionPolicy=preserve（§47.1.5 默认 / §34.1 P0-F 消费侧强制）：
-     * {@code manualOverrideFields} 为同事务重读的权威标记，存在活跃人工修正标记的字段
-     * （/productName、/description、/retailPrice 等）不被 Excel/AI 覆盖，跳过并记行级提示。</p>
-     *
-     * @param rspu                 已有 RSPU 实体
-     * @param row                  本行数据
-     * @param dictCache            字典缓存
-     * @param rowIssues            行级问题收集器（跨品类保护/人工修正保留提示对用户可见）
-     * @param manualOverrideFields 同事务重读的 manual_override_fields 权威 JSON（可空）
-     */
-    void updateExistingRspu(RspuMaster rspu, ProductImportRow row,
-                                    Map<String, List<CategoryDict>> dictCache, List<String> rowIssues,
-                                    String manualOverrideFields) {
+                            Map<String, List<CategoryDict>> dictCache, List<String> rowIssues) {
         RspuMaster oldSnapshot = snapshotRspu(rspu);
-        // §34.1：活跃人工修正标记字段不被 Excel/AI 覆盖（manualCorrectionPolicy=preserve）
-        java.util.Set<String> preserved = new java.util.HashSet<>(
-            com.rsdp.util.ManualOverrideFields.activePointers(manualOverrideFields));
+        var preserved = com.rsdp.util.ManualOverrideFields.activePointers(rspu.getManualOverrideFields());
         // 品名取值与 createRspu 一致：productName 优先，缺失时回退变体显示名
         String productName = StringUtils.hasText(row.getProductName())
             ? row.getProductName()

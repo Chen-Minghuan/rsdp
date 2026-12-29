@@ -25,12 +25,7 @@ class ProductAiEdits {
         if (!equalTags(before.getMaterialTags(),after.getMaterialTags())) fields.add("material");
         if (!equalTags(before.getFabricTags(),after.getFabricTags())) fields.add("fabric");
         if (!equalTags(before.getSceneTags(),after.getSceneTags())) fields.add("scene");
-        if (!Objects.equals(before.getSixDimTags(),after.getSixDimTags())) {
-            var old=SixDimTags.read(before.getSixDimTags());
-            var next=SixDimTags.read(after.getSixDimTags());
-            for (String key:List.of("A","B","C","D","E","F"))
-                if (!Objects.equals(old.get(key),next.get(key))) fields.add(key);
-        }
+        fields.addAll(changedAxes(before,after));
         if (fields.isEmpty()) return;
 
         // 同一主图版本、同一品类、逐字段最近的一次保存。重识别未保存不能抢走原采纳的归属。
@@ -58,6 +53,14 @@ class ProductAiEdits {
               coalesce(a.result_data->'fieldEdits','{}'::jsonb) || u.edits)
             FROM updates u WHERE a.task_id=u.task_id
             """,after.getRspuId(),fields.toArray(String[]::new),SecurityOperatorContext.currentUsername());
+    }
+
+    static List<String> changedAxes(RspuMaster before, RspuMaster after) {
+        if (Objects.equals(before.getSixDimTags(),after.getSixDimTags())) return List.of();
+        var old = SixDimTags.read(before.getSixDimTags());
+        var next = SixDimTags.read(after.getSixDimTags());
+        return List.of("A","B","C","D","E","F").stream()
+            .filter(key -> !Objects.equals(old.get(key),next.get(key))).toList();
     }
 
     private boolean equalTags(String a,String b) {

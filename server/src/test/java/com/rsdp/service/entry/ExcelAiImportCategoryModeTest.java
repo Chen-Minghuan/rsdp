@@ -162,6 +162,7 @@ class ExcelAiImportCategoryModeTest extends ExcelImportFixture {
         lenient().when(supplierIdentityResolutionService.resolve(any(), any(), eq(code)))
             .thenReturn(java.util.Optional.of(identity));
         lenient().when(rspuMapper.selectById(existing.getRspuId())).thenReturn(existing);
+        lenient().when(rspuMapper.selectForUpdate(existing.getRspuId())).thenReturn(existing);
     }
 
     /**

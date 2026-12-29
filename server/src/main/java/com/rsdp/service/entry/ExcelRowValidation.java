@@ -189,8 +189,16 @@ final class ExcelRowValidation {
     String normalizeImportedSixDim(RspuMaster rspu, String raw, boolean typeChanged) {
         if (!StringUtils.hasText(raw)) return null;
         try {
-            return objectMapper.writeValueAsString(sixDimSelectionService.validate(rspu,
-                com.rsdp.util.SixDimTags.parse(raw), typeChanged));
+            var tags = com.rsdp.util.SixDimTags.input(com.rsdp.util.SixDimTags.parse(raw));
+            var protectedFields = com.rsdp.util.ManualOverrideFields.activePointers(rspu.getManualOverrideFields());
+            if (protectedFields.stream().anyMatch(key -> key.startsWith("/sixDimTags/"))) {
+                var original = com.rsdp.util.SixDimTags.input(com.rsdp.util.SixDimTags.parse(rspu.getSixDimTags()));
+                tags.keySet().removeIf(axis -> protectedFields.contains("/sixDimTags/" + axis));
+                original.forEach((axis, values) -> {
+                    if (protectedFields.contains("/sixDimTags/" + axis)) tags.put(axis, values);
+                });
+            }
+            return objectMapper.writeValueAsString(sixDimSelectionService.validate(rspu, tags, typeChanged));
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             throw new BusinessException("无法保存六维标签");
         }

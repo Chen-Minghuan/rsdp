@@ -190,9 +190,7 @@ final class ExcelBatchData {
      *
      * <p>一致性约定：行级事务内新建的 RSPU 先落 {@link #pendingNewRspu}，事务提交后
      * （{@link #commitRow()}）才并入主缓存；事务回滚（{@link #rollbackRow()}）时逐出本行
-     * 触碰的条目（{@link #touchedCodes} / {@link #touchedRspuIds}），避免脏实体
-     * （updateExistingRspu 原地修改缓存对象）与幻影变体/图片被后续行命中——
-     * 与原来「每行实时单查」的可见性语义保持一致。</p>
+     * 触碰的条目（{@link #touchedCodes} / {@link #touchedRspuIds}），避免后续行命中已回滚的数据。</p>
      */
     static class BatchImportCache {
         com.rsdp.dto.request.EntryTaskRequest.Specification specification;

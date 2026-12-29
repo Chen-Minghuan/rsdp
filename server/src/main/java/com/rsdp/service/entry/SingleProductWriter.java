@@ -423,9 +423,9 @@ class SingleProductWriter {
                 f.productName(),null,factory,null,isPlatformStaff()?"ROOMVIP_MANUAL":"ROOMVIP_FACTORY",null);
             products.assignRspuCode(p);
             String marks="{}";
-            for (String field:List.of("/positioningLabel","/productTypeCode","/colorPrimaryName","/sixDimTags")) {
-                if (f.protectedFields()!=null && f.protectedFields().stream().anyMatch(k->field.equals(k)
-                    || "/sixDimTags".equals(field) && k!=null && k.startsWith(field+"/")))
+            var supported=Set.of("/positioningLabel","/productTypeCode","/colorPrimaryName","/sixDimTags");
+            for (String field:Objects.requireNonNullElse(f.protectedFields(),List.<String>of())) {
+                if (field!=null && (supported.contains(field) || field.matches("/sixDimTags/[A-F]")))
                     marks=ManualOverrideFields.markActive(marks,field,currentUsername(),ManualOverrideFields.SOURCE_PRODUCT_UI);
             }
             db.update("UPDATE rspu_master SET derived_pricing=true, manual_override_fields=?::jsonb WHERE rspu_id=?",marks,p.getRspuId());

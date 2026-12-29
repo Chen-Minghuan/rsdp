@@ -146,6 +146,19 @@ class ExcelAiImportIdentityTest extends ExcelAiImportScenario {
         existing.setRspuId("RSPU-EXIST");
         existing.setExternalCode("ABC-001");
         stubIdentityResolutionHit(existing.getExternalCode(), existing);
+        // 预加载以后人工已更正 C 维、清空 D 维。更新品名不能把旧快照写回。
+        existing.setSixDimTags("""
+            {"C":["FS-扶手"],"D":["FS-实木腿"]}
+            """);
+        RspuMaster current = new RspuMaster();
+        current.setRspuId(existing.getRspuId());
+        String tags = "{\"C\":[\"FS-无扶手\"]}";
+        String marks = """
+            {"/sixDimTags/C":{"active":true},"/sixDimTags/D":{"active":true}}
+            """;
+        current.setSixDimTags(tags);
+        current.setManualOverrideFields(marks);
+        when(rspuMapper.selectForUpdate(existing.getRspuId())).thenReturn(current);
 
         RspuVariantResponse variantResponse = new RspuVariantResponse();
         variantResponse.setVariantId("V-EXIST");
@@ -162,7 +175,8 @@ class ExcelAiImportIdentityTest extends ExcelAiImportScenario {
         assertEquals(1, result.getSuccessCount(), "导入失败明细: " + result.getFailures());
         assertEquals(List.of("RSPU-EXIST"), result.getRspuIds(), "应复用已有 RSPU");
         verify(rspuMapper, never()).insert(any(RspuMaster.class));
-        verify(rspuMapper, times(1)).updateById(any(RspuMaster.class));
+        verify(rspuMapper).updateById(argThat((RspuMaster saved) ->
+            tags.equals(saved.getSixDimTags()) && marks.equals(saved.getManualOverrideFields())));
         verify(auditLogService, times(1)).logUpdate(eq("rspu_master"), eq("RSPU-EXIST"), any(), any(), any());
         verify(rspuVariantService, times(1)).createVariant(eq("RSPU-EXIST"), any());
         // 无图行不建 AI 识别任务

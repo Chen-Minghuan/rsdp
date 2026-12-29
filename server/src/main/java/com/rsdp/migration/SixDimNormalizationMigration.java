@@ -67,7 +67,7 @@ public class SixDimNormalizationMigration {
         int batchSize = properties.getSixDimBatchSize();
 
         while (true) {
-            String pagedSql = "SELECT rspu_id, category_code, six_dim_tags FROM rspu_master "
+            String pagedSql = "SELECT rspu_id, category_code, six_dim_tags, manual_override_fields FROM rspu_master "
                 + "WHERE six_dim_tags IS NOT NULL AND deleted_at IS NULL "
                 + "AND COALESCE(manual_override_fields #>> ARRAY['/sixDimTags','active'], 'false') <> 'true' "
                 + "ORDER BY rspu_id LIMIT " + batchSize + " OFFSET " + offset;
@@ -94,7 +94,10 @@ public class SixDimNormalizationMigration {
                 }
 
                 boolean changed = false;
+                var protectedFields = com.rsdp.util.ManualOverrideFields.activePointers(
+                    java.util.Objects.toString(row.get("manual_override_fields"), null));
                 for (String dimKey : DIM_KEYS) {
+                    if (protectedFields.contains("/sixDimTags/" + dimKey)) continue;
                     Object rawValue = tags.get(dimKey);
                     if (rawValue == null) {
                         continue;

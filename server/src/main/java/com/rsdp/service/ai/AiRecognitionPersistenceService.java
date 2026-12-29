@@ -107,7 +107,10 @@ public class AiRecognitionPersistenceService {
         // Only accepted E predictions may also feed the material and fabric fields.
         var predictions = !isEmptyJson(rspu.getSixDimTags(), "{}")
             || protectedFields.contains("/sixDimTags") ? java.util.Map.<String,List<String>>of()
-            : sixDimSelectionService.predict(rspu, labels).tags();
+            : new java.util.LinkedHashMap<>(sixDimSelectionService.predict(rspu, labels).tags());
+        if (!predictions.isEmpty()) {
+            predictions.keySet().removeIf(axis -> protectedFields.contains("/sixDimTags/" + axis));
+        }
         var materialCodes = new java.util.ArrayList<>(dictResolverService.resolveCodesByNames("material",
             labels.getMaterialTags() == null ? List.of() : labels.getMaterialTags()));
         var fabricCodes = new java.util.ArrayList<>(dictResolverService.resolveCodesByNames("fabric", labels.getFabricTags()));

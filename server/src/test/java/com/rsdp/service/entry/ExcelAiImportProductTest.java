@@ -76,6 +76,25 @@ class ExcelAiImportProductTest extends ExcelAiImportScenario {
     }
 
     @Test
+    void importPreservesCorrectedAndExplicitlyClearedAxes() {
+        var service = new SixDimSelectionService(new DictResolverService(dictService, objectMapper), null, objectMapper);
+        var product = new RspuMaster();
+        product.setCategoryCode("FS");
+        product.setSixDimTags("{\"C\":[\"FS-无扶手\"]}");
+        product.setManualOverrideFields("""
+            {"/sixDimTags/C":{"active":true},"/sixDimTags/D":{"active":true}}
+            """);
+        var item = createDict("six_dim_A", "FS-一字型", "一字型");
+        item.setParentCode("FS");
+        when(dictService.listByType("six_dim_A")).thenReturn(List.of(item));
+        var raw = """
+            {"A":"一字型","C":"扶手","D":"木脚"}
+            """;
+        var tags = new ExcelRowValidation(service, objectMapper).normalizeImportedSixDim(product,raw,false);
+        assertEquals(Map.of("A",List.of("FS-一字型"),"C",List.of("FS-无扶手")),com.rsdp.util.SixDimTags.read(tags));
+    }
+
+    @Test
     void excelTagsUseTheSameTypeScopeAndConflictRules() {
         var types = org.mockito.Mockito.mock(KnowledgeProductTypeService.class);
         var selection = new SixDimSelectionService(new DictResolverService(dictService, objectMapper), types, objectMapper);

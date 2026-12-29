@@ -204,6 +204,9 @@ final class ProductEditor {
         String operator = SecurityOperatorContext.currentUsername();
         String overrideFields = rspu.getManualOverrideFields();
         var edited = automatic ? new ArrayList<String>() : collectManuallyEditedPointers(request);
+        if (!automatic && request.getSixDimTags() != null) {
+            for (String axis : ProductAiEdits.changedAxes(oldSnapshot, rspu)) edited.add("/sixDimTags/" + axis);
+        }
         if (clearWarranty) edited.add("/warrantyYears");
         for (String pointer : edited) {
             overrideFields = com.rsdp.util.ManualOverrideFields.markActive(
@@ -220,7 +223,7 @@ final class ProductEditor {
             if (request.getPositioningLabel()!=null || styleCodes!=null) delta.setPositioningLabel(rspu.getPositioningLabel());
             if (request.getProductLevel()!=null) delta.setProductLevel(rspu.getProductLevel());
             if (request.getProductTypeCode()!=null) delta.setProductTypeCode(rspu.getProductTypeCode());
-            if (request.getSixDimTags()!=null) delta.setSixDimTags(rspu.getSixDimTags());
+            if (request.getSixDimTags()!=null || hasSixDimChanges(request)) delta.setSixDimTags(rspu.getSixDimTags());
             if (request.getWarrantyYears()!=null) delta.setWarrantyYears(rspu.getWarrantyYears());
             if (request.getSceneTags()!=null) delta.setSceneTags(rspu.getSceneTags());
             if (request.getMaterialTags()!=null) delta.setMaterialTags(rspu.getMaterialTags());
@@ -293,8 +296,8 @@ final class ProductEditor {
         if (request.getProductTypeCode() != null) {
             pointers.add("/productTypeCode");
         }
-        if (request.getSixDimTags() != null || hasSixDimChanges(request)) {
-            pointers.add("/sixDimTags");
+        if (hasSixDimChanges(request)) {
+            request.getSixDimTagChanges().keySet().forEach(axis -> pointers.add("/sixDimTags/" + axis));
         }
         if (request.getReferencePriceBand() != null) {
             pointers.add("/referencePriceBand");
@@ -326,25 +329,9 @@ final class ProductEditor {
         if (!SIX_DIM_KEYS.contains(key)) {
             throw new BusinessException("非法的六维维度键: " + dimKey);
         }
-        RspuMaster rspu = rspuMapper.selectForUpdate(rspuId);
-        if (rspu == null) {
-            throw new ResourceNotFoundException("产品不存在: " + rspuId);
-        }
-        dataScopeHelper.assertCanManageRspu(rspu);
-        RspuMaster oldSnapshot = ProductSnapshots.snapshot(rspu);
-        Map<String, List<String>> tags = new LinkedHashMap<>(SixDimTags.input(SixDimTags.parse(rspu.getSixDimTags())));
-        List<String> clean = SixDimTags.inputValues(values);
-        if (clean.isEmpty()) tags.remove(key);
-        else tags.put(key, clean);
-        rspu.setSixDimTags(productSnapshots.writeJson(sixDimSelectionService.validate(rspu, tags, false)));
-        rspu.setManualOverrideFields(com.rsdp.util.ManualOverrideFields.markActive(
-            rspu.getManualOverrideFields(), "/sixDimTags", SecurityOperatorContext.currentUsername(),
-            com.rsdp.util.ManualOverrideFields.SOURCE_PRODUCT_UI));
-        rspu.setUpdatedAt(LocalDateTime.now());
-        rspuMapper.updateById(rspu);
-        auditLogService.logUpdate("rspu_master", rspuId, oldSnapshot, rspu, SecurityOperatorContext.currentUsername());
-        aiEdits.record(oldSnapshot,rspu);
-        return sixDimSelectionService.reviewWarning(rspu);
+        var change = new ProductUpdateRequest();
+        change.setSixDimTagChanges(Map.of(key, SixDimTags.inputValues(values)));
+        return updateProduct(rspuId, change);
     }
 
     private void updatePrimaryStyle(String rspuId, String styleCode) {

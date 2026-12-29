@@ -191,21 +191,21 @@ final class ExcelRowWriter {
                 return RowResult.skipped("已存在，跳过: " + groupKey);
             }
             if (existing != null) {
+                // 批次缓存只用于定位。归属、六维原值及人工保护标记必须来自同一份加锁快照。
+                rspuId = existing.getRspuId();
+                existing = rspuMapper.selectForUpdate(rspuId);
+                if (existing == null) throw new BusinessException(409, "商品已失效，请重新预览");
                 if (factoryEntry && (!Boolean.TRUE.equals(existing.getOwnerVerified())
                     || !"FACTORY".equals(existing.getOwnerType())
                     || !Objects.equals(request.getDefaultFactoryCode(), existing.getOwnerFactoryCode()))) {
                     throw new BusinessException(409, "仅可批量更新已核验归属的本厂商品");
                 }
-                rspuId = existing.getRspuId();
                 // 归属分流（阶段 1.3）：平台员工（ALL）保持全量更新共享字段；
                 // 非 ALL（FACTORY_LIST 等）命中已有 RSPU 时按归属收窄——
                 // 本厂已报价的共管产品仅补空缺（不覆盖已有值，categoryCode 不可改）；
                 // 非本厂已报价产品跳过共享信息更新，仅继续本行本厂 RSKU 报价登记
                 if (factoryEntry || dataScopeHelper.currentDataScope() == DataScope.ALL) {
-                    // §34.1（P0-F）：同事务重读 manual_override_fields（不用 Preview/缓存的
-                    // 过期标记覆盖并发人工修正），活跃标记字段不被 Excel/AI 覆盖
-                    String freshOverrideFields = loadManualOverrideFields(rspuId, existing);
-                    excelProductWriter.updateExistingRspu(existing, row, dictCache, rowIssues, freshOverrideFields);
+                    excelProductWriter.updateExistingRspu(existing, row, dictCache, rowIssues);
                     excelProductWriter.saveStylesAndScenes(rspuId, row, dictCache, rowIssues, importCache);
                 } else if (dataScopeHelper.canAccessRspu(rspuId)) {
                     excelProductWriter.fillExistingRspuGaps(existing, row, dictCache);
@@ -288,22 +288,6 @@ final class ExcelRowWriter {
             taskId, groupKey, createdNewRspu, primaryObjectKey != null, rowIssues, imageHashes,
             variantRskuOutcome.variantCount(), variantRskuOutcome.quoteRejectedCount(),
             variantRskuOutcome.quotePolicyNotes(), List.copyOf(reviewNotes));
-    }
-
-    /**
-     * §34.1（P0-F 消费侧强制）：同事务重读目标实体的 manual_override_fields，
-     * 不使用 Preview 时缓存的过期标记覆盖并发人工修正；读取失败/无记录回退缓存值。
-     */
-    private String loadManualOverrideFields(String rspuId, RspuMaster cached) {
-        try {
-            RspuMaster fresh = rspuMapper.selectById(rspuId);
-            if (fresh != null) {
-                return fresh.getManualOverrideFields();
-            }
-        } catch (Exception e) {
-            log.warn("重读 manual_override_fields 失败，回退缓存实体标记: rspuId={}", rspuId, e);
-        }
-        return cached.getManualOverrideFields();
     }
 
     /**
