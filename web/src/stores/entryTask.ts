@@ -4,7 +4,7 @@ import { confirmEntry, deleteEntry, listEntries, openEntry, previewEntry, saveEn
 import { getExcelAiPreviewData } from '@/api/product'
 import { useUserStore } from './user'
 import { useExcelImportStore } from './excelImport'
-import type { EntryAdvice, EntryComponent, EntryForm, EntryRecord, EntrySpec, EntrySummary, EntryTask } from '@/types/entryTask'
+import type { EntryAdvice, EntryComponent, EntryForm, EntryRecord, EntrySpec, EntrySummary, EntryTask, ReviewMode } from '@/types/entryTask'
 import type { PriceColumnImportMode } from '@/types/product'
 
 /** 仅依据结构或来源角色建议，需在确认清单主动采用。 */
@@ -19,7 +19,7 @@ export const useEntryTask = defineStore('entryTask', () => {
   const task = ref<EntryTask>()
   const records = ref<EntryRecord[]>([])
   const busy = ref(false)
-  const reviewMode = ref<import('@/types/entryTask').ReviewMode>('manual')
+  const reviewMode = ref<ReviewMode>('smart')
   const recognize = ref(true)
   const vectorize = ref(true)
   const selected = ref<string[]>([])
@@ -42,7 +42,7 @@ export const useEntryTask = defineStore('entryTask', () => {
     specs.value = {}
     book.value = undefined
     bookWarnings.value = {}
-    reviewMode.value = 'manual'
+    reviewMode.value = 'smart'
     recognize.value = true
     vectorize.value = true
     references.value = {}
@@ -285,7 +285,7 @@ export const useEntryTask = defineStore('entryTask', () => {
       bookWarnings.value = {}
       book.value = saved.form.book ? structuredClone(saved.form.book) : undefined
       specs.value = saved.form.specifications ?? {}
-      reviewMode.value = saved.form.reviewMode ?? 'manual'
+      reviewMode.value = saved.form.reviewMode === 'smart' ? 'smart' : 'manual'
       recognize.value = !!saved.form.recognize
       vectorize.value = !!saved.form.vectorize
       references.value = saved.form.references ?? {}

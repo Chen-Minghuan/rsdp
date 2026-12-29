@@ -13,7 +13,7 @@ export function useEntryApproval(jobs: Ref<EntryMediaJob[]>) {
   }))
   const visible = computed(() => groups.value[filter.value])
   const eligible = computed(() => visible.value.filter(j => j.canAdopt))
-  const chosen = computed(() => explicit.value ?? new Set(groups.value.recommended.filter(j => !j.historical && j.mode !== 'suggest' && j.mode !== 'smart').map(j => j.taskId)))
+  const chosen = computed(() => explicit.value ?? new Set(groups.value.recommended.filter(j => !j.historical && j.mode !== 'smart').map(j => j.taskId)))
   const selected = computed(() => eligible.value.filter(j => chosen.value.has(j.taskId)))
 
   function toggle(value: boolean, job?: EntryMediaJob) {
@@ -29,8 +29,10 @@ export function useEntryApproval(jobs: Ref<EntryMediaJob[]>) {
 }
 
 export function needCheck(job: EntryMediaJob) {
-  return !!job.visionReady && job.current !== false && !job.running && !job.autoPending && !job.reviewBlocked
-    && !job.canAdopt && job.reviewReason !== '已有标注' && job.reviewReason !== '已人工修订'
+  if (!job.visionReady || job.current === false || job.running || job.autoPending || job.reviewBlocked
+    || job.saved || job.canAdopt) return false
+  if (job.pendingDimensions) return job.pendingDimensions.length > 0
+  return job.reviewReason !== '已有标注' && job.reviewReason !== '已人工修订'
 }
 
 export function failed(job: EntryMediaJob) {

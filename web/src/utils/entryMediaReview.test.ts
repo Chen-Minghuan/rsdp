@@ -95,6 +95,21 @@ describe('入库后主图复核', () => {
     expect(mediaPlan({ ...job, missingFields: [] }, detail, options).ready).toBe(false)
   })
 
+  it('自动采纳的维度可更正，未改动的维度不重复提交，人工清空继续留空', () => {
+    const detail = product({ A: tags.A, B: tags.B, C: ['FS-无扶手'], D: tags.D })
+    detail.rspu.productTypeCode = 'DINING_CHAIR'
+    const partial = { ...job, automaticDimensions: ['A', 'B', 'C', 'D'], pendingDimensions: ['E'],
+      ambiguousDimensions: ['E'], missingFields: ['E'], unknownDimensions: [] }
+    const plan = mediaPlan(partial, detail, options)
+    expect(plan.axes.map(a => a.source)).toEqual(['automatic', 'automatic', 'automatic', 'automatic', 'ambiguous', 'protected'])
+    expect(plan.fields).toEqual(['E'])
+    expect(plan.ready).toBe(true)
+    const edited = mediaPlan(partial, detail, options, { edits: { C: ['FS-木面扶手'] }, style: false })
+    expect(edited.manual).toBe(true)
+    expect(edited.patch?.sixDimTagChanges).toEqual({ C: ['FS-木面扶手'], E: tags.E })
+    expect(detail.rspu.sixDimTags?.C).toEqual(['FS-无扶手'])
+  })
+
   it('不向历史、模拟、抽检异常或不同主图和品类的商品提供快捷保存', () => {
     for (const flag of [{ current: false }, { historical: true }, { reviewBlocked: true }, { running: true },
       { reviewReason: '抽检判错 C' }, { reviewReason: '标签存在冲突' }, { revision: 5 }, { imageId: 'other' },

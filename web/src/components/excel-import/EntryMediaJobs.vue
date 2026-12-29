@@ -30,6 +30,7 @@ const busy = ref(false)
 const approving = ref(false)
 const page = ref(1)
 const ready = computed(() => jobs.value.filter(j => j.status === 'done' && !failed(j)).length)
+const automaticCount = computed(() => jobs.value.filter(j => j.automaticDimensions?.length ?? j.automatic).length)
 const writable = computed(() => user.hasPermission(PERMISSIONS.PRODUCT_UPDATE))
 const { filter, groups, visible, eligible, chosen, selected, toggle } = useEntryApproval(jobs)
 const filters = { check: '逐款核对', recommended: '可批量通过', failed: '处理失败', all: '全部' }
@@ -74,7 +75,7 @@ function focusPending() {
   }
 }
 watch(() => props.finished, focusPending)
-const inferredCount = computed(() => selected.value.filter(j => j.inferredDimensions?.length).length)
+const uncertainCount = computed(() => selected.value.filter(j => j.inferredDimensions?.length || j.ambiguousDimensions?.length).length)
 const recognize = ref(true)
 const vectorize = ref(true)
 const scope = ref<string[]>([])
@@ -188,7 +189,7 @@ async function act(job: EntryMediaJob, retry: boolean) {
         <span v-if="jobs.length" class="subtle">
           已识别 {{ jobs.filter(j => (j.visionReady && j.current !== false) || j.alreadyRecognized).length }} 款 ·
           已生成向量 {{ jobs.filter(j => j.vectorReady).length }} 款
-          <template v-if="jobs.some(j => j.automatic)"> · 智能采纳 {{ jobs.filter(j => j.automatic).length }} 款</template>
+          <template v-if="automaticCount"> · 含智能采纳 {{ automaticCount }} 款</template>
         </span>
         <n-text v-if="jobs.length && ready < jobs.length" depth="3">任务完成 {{ ready }} / {{ jobs.length }}</n-text>
         <n-text v-if="error" type="error">{{ error }}</n-text>
@@ -232,7 +233,7 @@ async function act(job: EntryMediaJob, retry: boolean) {
       </div>
       <n-text v-if="writable && eligible.length" depth="3">
         通过复核后，为当前筛选中勾选的商品补齐二级类型、六维标签和缺失的风格。已有风格和人工清空的风格会保留。
-        <n-text v-if="inferredCount" type="warning">其中 {{ inferredCount }} 款含推测标签，可取消勾选或单独调整。</n-text>
+        <n-text v-if="uncertainCount" type="warning">其中 {{ uncertainCount }} 款含推测或备选标签，可取消勾选或单独调整。</n-text>
       </n-text>
       <EntryMediaReview
         v-if="focusReview" :jobs="groups.check" :initial="requested" :rows="sources" :busy="busy" :stale="!!error" :refresh="refresh"
@@ -256,6 +257,10 @@ async function act(job: EntryMediaJob, retry: boolean) {
               <span v-if="job.typeName || job.typeCode || job.style">
                 {{ job.typeName || job.typeCode }} · {{ job.canAdopt && job.fillStyle === false ? '保留现有风格' : job.style || job.styleCode }}
               </span>
+              <n-text v-if="job.automaticDimensions?.length" type="success">
+                自动保存 {{ job.automaticDimensions.length }} 维
+                <template v-if="job.pendingDimensions?.length"> · 待复核 {{ job.pendingDimensions.join('、') }}</template>
+              </n-text>
               <n-text v-if="job.vectorReady" depth="3">向量已生成</n-text>
               <n-text v-if="job.historical" type="warning">同版主图的历史建议，请手动复核</n-text>
               <n-text v-if="job.autoNote && !job.saved" type="warning">{{ job.autoNote }}</n-text>
@@ -264,7 +269,7 @@ async function act(job: EntryMediaJob, retry: boolean) {
             <EntryMediaTags v-if="job.tags" :job="job" />
           </div>
           <n-button v-if="needCheck(job) && canReview" type="primary" size="small" :disabled="busy" @click="show('check'); requested = job.draft">逐款核对</n-button>
-          <n-button v-else-if="job.visionReady && job.current !== false && !job.reviewBlocked" size="small" :disabled="busy" @click="act(job, false)">完整复核</n-button>
+          <n-button v-else-if="job.visionReady && job.current !== false && !job.reviewBlocked && !job.autoPending" size="small" :disabled="busy" @click="act(job, false)">完整复核</n-button>
           <n-button v-if="(job.retryable ?? failed(job)) && writable" size="small" :disabled="busy" @click="act(job, true)">重试失败步骤</n-button>
         </div>
         <n-pagination v-if="visible.length > 10" v-model:page="page" :item-count="visible.length" :page-size="10" />

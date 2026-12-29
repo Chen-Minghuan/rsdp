@@ -179,7 +179,7 @@ function expand(d: EntryDraft) {
       />
       <details v-if="entry.missing.length && !entry.task.active" class="options" :open="!counts.blocked && !entry.done.length">
         <summary>
-          入库后处理主图 · {{ [entry.recognize && '千问识别', entry.vectorize && '生成向量'].filter(Boolean).join('、') || '已关闭' }}
+          入库后处理主图 · {{ [entry.recognize && (entry.reviewMode === 'smart' ? '千问识别并智能采纳' : '千问识别后人工复核'), entry.vectorize && '生成向量'].filter(Boolean).join('、') || '已关闭' }}
           <span v-if="entry.recognize || entry.vectorize">外部调用可能产生费用</span>
         </summary>
         <n-space vertical>
@@ -191,17 +191,16 @@ function expand(d: EntryDraft) {
           <n-space v-if="entry.recognize" align="center">
             <span>识别后</span>
             <n-radio-group v-model:value="entry.reviewMode" size="small">
-              <n-radio-button value="manual">人工复核</n-radio-button>
               <n-radio-button value="smart">智能采纳</n-radio-button>
-              <n-radio-button value="suggest">仅生成建议</n-radio-button>
+              <n-radio-button value="manual">人工复核</n-radio-button>
             </n-radio-group>
             <n-text depth="3">
-              {{ entry.reviewMode === 'smart' ? '仅对已验收的模型和品类自动补齐高置信度、无推测的完整建议，其他转人工。'
-                : entry.reviewMode === 'suggest' ? '保存建议，不预选、不自动写入。' : '完整建议默认勾选，核对后需点击通过复核并保存。' }}
+              {{ entry.reviewMode === 'smart' ? '逐维保存高置信度的明确标签，推测、冲突和缺失项由人工复核。'
+                : '识别结果须人工确认后保存，完整建议可批量通过。' }}
             </n-text>
           </n-space>
           <n-text depth="3">
-            默认处理新建商品的主图，可取消勾选。调用外部接口可能产生费用。
+            仅处理新建商品的主图。调用外部接口可能产生费用。
           </n-text>
         </n-space>
       </details>
@@ -316,6 +315,7 @@ function expand(d: EntryDraft) {
         </details>
         <p v-if="entry.recognize || entry.vectorize">
           入库后将发送新建商品的主图，用于{{ [entry.recognize && '千问识别', entry.vectorize && '生成向量'].filter(Boolean).join('、') }}。外部调用可能产生费用，无主图的商品会跳过。
+          <template v-if="entry.recognize">{{ entry.reviewMode === 'smart' ? '符合条件的维度将自动保存，其余待复核。' : '所有建议均须人工确认。' }}</template>
         </p>
         <p>仅提交本次勾选商品。已有型号不会自动更新，未完成项保留在原任务。</p>
       </div>

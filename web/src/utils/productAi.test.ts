@@ -26,6 +26,13 @@ it('在途和无图禁用操作，已保存与智能采纳分别展示', () => {
   expect(aiLabel({ ...saved, automatic: true })).toContain('智能采纳')
 })
 
+it('区分部分智能采纳、人工补齐和全部智能采纳', () => {
+  const row = { ...job, canAdopt: false, automatic: true, automaticDimensions: ['A', 'B', 'C', 'D'], pendingDimensions: ['E', 'F'] }
+  expect(aiLabel(row)).toBe('已自动保存 4 维 · 待复核 2 维')
+  expect(aiLabel({ ...row, saved: true, pendingDimensions: [] })).toBe('六维已保存')
+  expect(aiLabel({ ...row, saved: true, automaticDimensions: [...row.automaticDimensions, 'E', 'F'] })).toBe('六维已智能采纳')
+})
+
 it('仅补缺向量或用户选中的空项，不触发新识别', () => {
   const row = { ...job, suggestionTaskId: 'S', missingFields: ['D'], vectorReady: false }
   expect(eligibleFor(row, 'vector')).toBe(true)

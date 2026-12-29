@@ -8,9 +8,13 @@ export const aiFilters = [
 
 export function aiLabel(row: ProductAiRow) {
   if (row.running) return '处理中'
+  if (row.autoPending) return '智能采纳中'
   if (!row.imageId) return '缺少主图'
   if (row.canAdopt) return '识别成功 · 待复核'
-  if (row.saved) return row.automatic ? '六维已智能采纳' : '六维已保存'
+  const automatic = row.automaticDimensions?.length
+  const fullyAutomatic = automatic == null ? row.automatic : automatic === 6
+  if (row.saved) return fullyAutomatic ? '六维已智能采纳' : '六维已保存'
+  if (automatic && row.pendingDimensions?.length) return '已自动保存 ' + automatic + ' 维 · 待复核 ' + row.pendingDimensions.length + ' 维'
   if (row.reviewReason) return row.reviewReason
   if (row.failed) return '有失败步骤'
   if (row.legacy || row.visionReady) return '已识别'
@@ -18,9 +22,9 @@ export function aiLabel(row: ProductAiRow) {
 }
 
 export function eligibleFor(row: ProductAiRow, action: AiAction) {
-  if (!row.imageId || row.running) return false
+  if (!row.imageId || row.running || row.autoPending) return false
   if (action === 'vector') return row.vectorReady === false
-  if (action === 'fill') return !!row.suggestionTaskId && !!row.missingFields?.length && !row.autoPending
+  if (action === 'fill') return !!row.suggestionTaskId && !!row.missingFields?.length
   if (action === 'adopt') return !!row.canAdopt
   if (action === 'retry') return row.retryable ?? !!row.failed
   if (action === 'missing') return !(row.legacy || (row.visionReady && row.current))

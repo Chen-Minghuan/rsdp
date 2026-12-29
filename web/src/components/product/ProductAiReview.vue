@@ -32,7 +32,7 @@ const axes = ['A', 'B', 'C', 'D', 'E', 'F']
 const available = computed(() => [...new Set(rows.value.flatMap(row => row.missingFields || []))])
 const fillRows = computed(() => rows.value.map(row => ({
   ...row, missingFields: row.missingFields?.filter(key => chosen.value.includes(key))
-})).filter(row => !(row.missingFields?.some(key => axes.includes(key)) && row.fillType && row.typeCode && !chosen.value.includes('type'))))
+})).filter(row => !(row.missingFields?.some(key => axes.includes(key)) && row.fillType && !row.missingFields?.includes('type'))))
 const estimate = computed(() => pending.value && aiEstimate(pending.value.action, pending.value.items))
 const titles = { fill: '保存所选空字段', vector: '补向量', adopt: '确认采纳', missing: '补识别', retry: '重试失败步骤', recognize: '重新识别' }
 const actions = computed<AiAction[]>(() => props.compact ? ['adopt', 'missing', 'vector', 'retry', 'recognize'] : ['adopt', 'missing', 'vector', 'retry'])
@@ -54,8 +54,8 @@ async function refresh() {
       const unchecked = new Set(excluded.value)
       for (const row of data) {
         const before = previous.get(row.rspuId)
-        if ((row.canAdopt || row.missingFields?.length) && (row.historical || row.mode === 'smart' || row.mode === 'suggest')
-            && (!before || before.taskId !== row.taskId || before.suggestionTaskId !== row.suggestionTaskId)) {
+        if ((row.canAdopt || row.missingFields?.length) && (row.historical || row.mode === 'smart')
+            && (!before || before.autoPending || before.taskId !== row.taskId || before.suggestionTaskId !== row.suggestionTaskId)) {
           unchecked.add(row.rspuId)
         }
       }
@@ -164,7 +164,8 @@ async function submit() {
             <n-tag v-if="!compact" size="small">{{ aiLabel(row) }}</n-tag>
             <n-tag v-if="center" size="small" :type="row.vectorReady ? 'success' : 'default'">{{ row.vectorReady ? '向量就绪' : '缺向量' }}</n-tag>
             <n-text v-if="center && row.current" depth="3">已识别 · {{ row.missingFields?.length ? '有可补建议' : '已生成建议' }}</n-text>
-            <n-text v-if="row.adopted" type="success">{{ row.automatic ? '智能采纳' : '已有采纳记录' }}</n-text>
+            <n-text v-if="row.automaticDimensions?.length" type="success">智能采纳 {{ row.automaticDimensions.join('、') }}</n-text>
+            <n-text v-else-if="row.adopted" type="success">已有采纳记录</n-text>
             <n-text v-if="row.model" depth="3">{{ row.model }} · {{ row.confidence || '未评级' }}</n-text>
             <n-text v-if="row.historical" type="warning">同版主图的历史建议，请手动复核</n-text>
             <n-text v-if="row.failed" type="error">{{ row.errorMessage || '有失败步骤' }}</n-text>
@@ -175,6 +176,7 @@ async function submit() {
             <div class="tags">
               <n-text v-for="dim in ['A','B','C','D','E','F']" :key="dim" :type="row.inferredDimensions?.includes(dim) ? 'warning' : 'default'">
                 {{ dim }} {{ row.tags?.[dim]?.join('、') || '无法判断' }}{{ row.inferredDimensions?.includes(dim) ? '（推测）' : '' }}
+                <n-text v-if="row.ambiguousDimensions?.includes(dim)" type="warning">（有备选）</n-text>
                 <n-text v-if="row.verdicts?.[dim]" :type="row.verdicts[dim] === 'correct' ? 'success' : 'error'">
                   {{ verdictOptions.find(v => v.value === row.verdicts?.[dim])?.label }}
                 </n-text>
@@ -188,21 +190,21 @@ async function submit() {
             </n-space>
             <n-space v-if="center || compact">
               <n-text v-if="row.missingFields?.length" type="info">可补 {{ row.missingFields.map(k => aiFields[k] || k).join('、') }}</n-text>
-              <n-button v-if="!row.running && !!Object.keys(row.fieldSuggestions || {}).length" text @click="assessment = row; verdicts = {}">字段抽检</n-button>
+              <n-button v-if="!row.running && !row.autoPending && !!Object.keys(row.fieldSuggestions || {}).length" text @click="assessment = row; verdicts = {}">字段抽检</n-button>
             </n-space>
             <n-text v-if="row.autoNote && !row.saved" type="warning">{{ row.autoNote }}</n-text>
           </template>
         </div>
       </div>
       <n-pagination v-if="rows.length > 10" :page-slot="5" v-model:page="page" :item-count="rows.length" :page-size="10" />
-      <div v-if="(center || compact) && available.length" class="fields">
+      <div v-if="available.length" class="fields">
         <strong>按字段补缺</strong>
         <n-checkbox-group v-model:value="chosen">
           <n-space>
             <n-checkbox v-for="field in available" :key="field" :value="field">{{ aiFields[field] || field }}</n-checkbox>
           </n-space>
         </n-checkbox-group>
-        <n-text depth="3">只保存所选商品的可补字段。缺二级类型且有建议时，请与六维一起勾选。采纳任一维会按现有规则保护整组六维。</n-text>
+        <n-text depth="3">只保存所选商品的可补字段。缺二级类型且有建议时，请与六维一起勾选。人工确认只保护所选维度。</n-text>
         <n-button :disabled="!eligible('fill').length || loading || busy || !!error" size="small" @click="confirm('fill')">保存所选空字段 {{ eligible('fill').length }} 款</n-button>
       </div>
       <n-checkbox v-if="eligible('adopt').some(r => r.color || r.fabric?.length || r.scene?.length)" v-model:checked="extras">同时补齐上方主色、面料和场景建议</n-checkbox>

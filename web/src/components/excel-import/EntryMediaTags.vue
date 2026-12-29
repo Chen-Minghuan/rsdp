@@ -18,8 +18,10 @@ function readable(dim: string, value: string) {
 <template>
   <div class="tags">
     <template v-for="key in SIX_DIM_KEYS" :key="key">
-      <span v-if="job.tags?.[key]?.length" :class="{ inferred: job.inferredDimensions?.includes(key) }">
-        {{ labels[key]?.label || key }} · {{ job.tags[key].map(v => readable(key, v)).join('、') }}{{ job.inferredDimensions?.includes(key) ? '（推测）' : '' }}
+      <span v-if="job.tags?.[key]?.length" :class="{ inferred: job.inferredDimensions?.includes(key) || job.ambiguousDimensions?.includes(key) }">
+        {{ labels[key]?.label || key }} · {{ job.tags[key].map(v => readable(key, v)).join('、') }}
+        <template v-if="job.ambiguousDimensions?.includes(key)">（有备选）</template>
+        <template v-else-if="job.inferredDimensions?.includes(key)">（推测）</template>
       </span>
     </template>
   </div>

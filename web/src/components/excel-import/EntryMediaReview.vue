@@ -40,7 +40,8 @@ const revision = ref(0)
 const identity = computed(() => {
   const j = job.value
   return JSON.stringify([j.draft, j.rspuId, j.taskId, j.suggestionTaskId, j.imageId, j.revision, j.category,
-    j.reviewReason, j.missingFields, j.typeCode, j.styleCode, j.tags, j.inferredDimensions, j.unknownDimensions, j.fieldEdits])
+    j.reviewReason, j.missingFields, j.typeCode, j.styleCode, j.tags, j.inferredDimensions, j.unknownDimensions,
+    j.automaticDimensions, j.pendingDimensions, j.ambiguousDimensions, j.fieldEdits])
 })
 const drafts = ref(new Map<string, MediaDraft>())
 const draft = computed(() => drafts.value.get(identity.value)!)
@@ -69,10 +70,11 @@ const issue = computed(() => {
 const plan = computed(() => !type.value || !detail.value || waiting.value || issue.value ? undefined
   : mediaPlan(job.value, detail.value, scopedOptions, draft.value))
 const gaps = computed(() => plan.value?.axes.filter(a => a.missing) ?? [])
-const stored = computed(() => plan.value?.axes.filter(a => a.source === 'saved').length ?? 0)
+const automatic = computed(() => job.value.automaticDimensions?.length ?? 0)
 const checkArms = computed(() => {
   const rspu = detail.value?.rspu
   return rspu?.categoryCode === 'FS' && !rspu.sixDimTags?.C?.length && !draft.value?.edits.C
+    && (!job.value.pendingDimensions || job.value.pendingDimensions.includes('C'))
     && (!knownType.value || knownType.value === 'ARMCHAIR')
     && (job.value.typeCode === 'ARMCHAIR' || rspu.productName?.includes('餐椅') || knownType.value === 'ARMCHAIR')
 })
@@ -81,7 +83,7 @@ function confirmSide(code: 'ARMCHAIR' | 'DINING_CHAIR', side: 'FS-扶手' | 'FS-
   draft.value.edits.C = [side]
   editor.value = ''
 }
-const inferred = computed(() => plan.value?.axes.filter(a => a.source === 'inferred').map(a => label(a.key)) ?? [])
+const uncertain = computed(() => plan.value?.axes.filter(a => ['inferred', 'ambiguous'].includes(a.source)).map(a => label(a.key)) ?? [])
 const active = computed(() => plan.value?.axes.find(a => a.key === editor.value) || gaps.value[0])
 const termIndex = computed(() => entryTermIndex(catalog.dicts.value))
 const evidence = computed(() => {
@@ -181,7 +183,7 @@ async function save() {
       revision.value++
       toast.warning('已保存修改，这款商品仍有需要核对的内容。')
     } else {
-      if (rows.some(j => j.rspuId === item.rspuId && j.saved)) toast.success(item.name + ' 已通过复核')
+      if (rows.some(j => j.rspuId === item.rspuId && (j.saved || j.pendingDimensions?.length === 0))) toast.success(item.name + ' 已通过复核')
       else toast.warning('已保存修改，商品状态已变化，请核对最新结果。')
       if (props.jobs.length) choose(next)
     }
@@ -242,27 +244,30 @@ async function save() {
           <span v-if="knownType">类型 · {{ typeLabel }}</span>
           <n-checkbox v-if="plan.style" v-model:checked="draft.style" :disabled="busy">补入风格 · {{ job.style || plan.style }}</n-checkbox>
           <span v-else-if="detail.rspu.positioningLabel && detail.rspu.positioningLabel !== 'TBD'">风格 · {{ detail.rspu.positioningLabel }}</span>
-          <small v-if="stored">保留已填的 {{ stored }} 项</small>
+          <small v-if="automatic">已自动保存 {{ automatic }} 维，点击可修改</small>
         </div>
         <div class="notice">
           <b v-if="gaps.length">还需选择{{ gaps.map(a => label(a.key)).join('、') }}。</b>
-          <template v-if="inferred.length">{{ inferred.join('、') }}为推测，请核对。</template>
-          <template v-if="!gaps.length && !inferred.length">六项已齐，请对照主图确认，点击建议可调整。</template>
+          <template v-if="uncertain.length">{{ uncertain.join('、') }}为推测或有备选，请核对。</template>
+          <template v-if="!gaps.length && !uncertain.length">待填项已齐，请对照主图确认，点击建议可调整。</template>
         </div>
         <div class="axes">
           <button
             v-for="a in plan.axes" :key="a.key" type="button" :class="{
-              attention: a.missing || a.source === 'inferred',
-              changed: a.source === 'edited', selected: active?.key === a.key
+              attention: a.missing || a.source === 'inferred' || a.source === 'ambiguous',
+              changed: a.source === 'edited' || a.source === 'automatic', selected: active?.key === a.key
             }"
-            :disabled="busy || a.source === 'saved'" @click="editor = editor === a.key ? '' : a.key"
+            :disabled="busy || a.source === 'saved' || a.source === 'protected'" @click="editor = editor === a.key ? '' : a.key"
           >
             <small>
               {{ label(a.key) }}
-              <span v-if="a.source === 'saved'">已填</span>
+              <span v-if="a.source === 'automatic'">智能采纳</span>
+              <span v-else-if="a.source === 'saved'">已填</span>
+              <span v-else-if="a.source === 'protected'">人工保留</span>
+              <span v-else-if="a.source === 'ambiguous'">有备选</span>
               <span v-else-if="a.source === 'inferred'">推测</span><span v-else-if="a.source === 'edited' && !a.missing">已调整</span>
             </small>
-            <b>{{ a.missing ? '请选择' : readable(a.key, a.values) }}</b>
+            <b>{{ a.source === 'protected' ? '留空' : a.missing ? '请选择' : readable(a.key, a.values) }}</b>
           </button>
         </div>
         <div v-if="active" class="editor">

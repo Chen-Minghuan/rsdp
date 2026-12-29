@@ -176,6 +176,18 @@ it('更换有值的报价列仅撤销相关原行，图片和其他商品的核�
   expect(entry.bookWarnings[4]).toContain('图片')
 })
 
+it('新建默认智能采纳，旧草稿不自动改成智能采纳', async () => {
+  const entry = useEntryTask()
+  expect(entry.reviewMode).toBe('smart')
+  await entry.resume('batch')
+  expect(entry.reviewMode).toBe('manual')
+  entry.reset()
+  expect(entry.reviewMode).toBe('smart')
+  vi.mocked(openEntry).mockResolvedValue({ ...saved, form: { ...saved.form, reviewMode: 'smart' } })
+  await entry.resume('batch')
+  expect(entry.reviewMode).toBe('smart')
+})
+
 it('跨会话重开恢复工厂与人工修改，只选择未完成商品', async () => {
   const entry = useEntryTask()
   const excel = useExcelImportStore()

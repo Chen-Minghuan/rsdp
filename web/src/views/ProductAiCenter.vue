@@ -108,7 +108,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <PageContainer title="AI 识别管理" subtitle="按可维护商品统计，识别建议需复核后保存。">
+  <PageContainer title="AI 识别管理" subtitle="按可维护商品统计，已智能采纳的维度可直接使用，其余按需复核。">
     <template #actions>
       <n-button :loading="loading" @click="load(current)">刷新</n-button>
     </template>
@@ -135,7 +135,7 @@ onMounted(() => {
           <span>主图向量覆盖 {{ aiRatio(report.summary.encoded, report.summary.total - report.summary.no_image) }}</span>
           <span>有采纳记录 {{ report.summary.adopted }} / {{ report.summary.suggested }} 款 · {{ aiRatio(report.summary.adopted, report.summary.suggested) }}</span>
         </div>
-        <n-text depth="3">状态可重叠。六维按全部款式统计，向量按有主图款式统计。待复核指有建议、六维未齐且未人工保护的非在途款式。历史人工采纳未单独记录，采纳率仅反映有记录的当前建议。</n-text>
+        <n-text depth="3">状态可重叠。六维按全部款式统计，向量按有主图款式统计。待复核指有建议、仍有未受人工保护的空维度的非在途款式。历史人工采纳未单独记录，采纳率仅反映有记录的当前建议。</n-text>
         <n-tabs v-model:value="tab" type="line" animated>
           <n-tab-pane name="review" tab="商品复核">
             <n-space align="center" justify="space-between">

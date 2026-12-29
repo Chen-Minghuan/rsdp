@@ -19,13 +19,33 @@ describe('主图建议复核', () => {
     expect(useEntryApproval(rows).groups.value.check.map(j => j.taskId)).toEqual(['task5'])
   })
 
-  it('历史任务沿用人工复核，智能转人工和仅建议均不预选', () => {
-    const rows = ref([job(1), job(2, { mode: 'suggest' }), job(3, { mode: 'smart' })])
+  it('人工复核预选完整建议，智能转人工须显式勾选', () => {
+    const rows = ref([job(1), job(2, { mode: 'smart' }), job(3, { mode: 'manual' })])
     const selection = useEntryApproval(rows)
-    expect(selection.selected.value.map(j => j.taskId)).toEqual(['task1'])
+    expect(selection.selected.value.map(j => j.taskId)).toEqual(['task1', 'task3'])
     selection.toggle(true, rows.value[1])
-    expect(selection.selected.value.map(j => j.taskId)).toEqual(['task1', 'task2'])
+    expect(selection.selected.value.map(j => j.taskId)).toEqual(['task1', 'task2', 'task3'])
   })
+
+  it('部分自动采纳进入逐款核对，补齐后移出待复核队列', () => {
+    const row = job(1, { mode: 'smart', automatic: true, canAdopt: false, automaticDimensions: ['A', 'B', 'C', 'D'],
+      pendingDimensions: ['E', 'F'], reviewReason: '六维部分已填，请人工补齐' })
+    const rows = ref([row])
+    const selection = useEntryApproval(rows)
+    expect(selection.selected.value).toHaveLength(0)
+    expect(selection.groups.value.check).toHaveLength(1)
+    rows.value = [{ ...row, saved: true, pendingDimensions: [] }]
+    expect(selection.groups.value.check).toHaveLength(0)
+  })
+
+  it('人工清空类型仍需核对剩余维度，全部空项受保护时不再催办', () => {
+    const rows = ref([
+      job(1, { canAdopt: false, pendingDimensions: ['B'], reviewReason: '已人工修订' }),
+      job(2, { canAdopt: false, pendingDimensions: [] }),
+    ])
+    expect(useEntryApproval(rows).groups.value.check.map(j => j.taskId)).toEqual(['task1'])
+  })
+
   it('新任务失败后显示上次有效建议，须重新勾选', () => {
     const rows = ref([job(1)])
     const selection = useEntryApproval(rows)

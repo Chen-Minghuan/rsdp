@@ -55,25 +55,40 @@ export function mediaPlan(job: EntryMediaJob, detail: ProductDetail, options: Op
   const axes = SIX_DIM_KEYS.map(key => {
     const saved = draft.tags[key]
     const choices = options(key)
-    const valid = (code: string) => choices.some(item => item.value === code)
+    const item = { key, choices, values: saved, missing: false }
+    const automatic = saved.length && job.automaticDimensions?.includes(key)
+    if (saved.length && !automatic) return { ...item, source: 'saved' }
+    if (!saved.length && job.pendingDimensions && !job.pendingDimensions.includes(key)) {
+      return { ...item, source: 'protected' }
+    }
+    const valid = (code: string) => choices.some(option => option.value === code)
+    if (edits[key]) {
+      const values = edits[key]
+      draft.tags[key] = values
+      return { ...item, source: 'edited', values, missing: !values.length || !values.every(valid) }
+    }
+    if (automatic) return { ...item, source: 'automatic' }
     const suggested = job.tags?.[key] ?? []
     const uncertainSide = key === 'C' && job.category === 'FS' && (suggested.includes('FS-异形/其他')
       || (suggested.length === 1 && suggested[0] === 'FS-扶手')
       || (type === 'ARMCHAIR' && job.inferredDimensions?.includes(key)))
     const allowed = !uncertainSide && !job.unknownDimensions?.includes(key)
       && job.missingFields?.includes(key) && suggested.length > 0 && suggested.every(valid)
-    const values = saved.length ? saved : edits[key] ?? (allowed ? suggested : [])
-    const source = saved.length ? 'saved' : edits[key] ? 'edited' : allowed
-      ? job.inferredDimensions?.includes(key) ? 'inferred' : 'suggested' : 'empty'
-    if (source === 'suggested' || source === 'inferred') fields.push(key)
-    draft.tags[key] = values
-    return { key, values, source, choices, missing: !values.length || (!saved.length && !values.every(valid)) }
+    if (!allowed) return { ...item, source: 'empty', missing: true }
+    const source = job.ambiguousDimensions?.includes(key) ? 'ambiguous'
+      : job.inferredDimensions?.includes(key) ? 'inferred' : 'suggested'
+    fields.push(key)
+    draft.tags[key] = suggested
+    return { ...item, source, values: suggested }
   })
   const changes = reviewChanges(master, draft)
   const patch = style && useStyle ? { ...changes, expectedUpdatedAt: master.updatedAt, styleCodes: [style] } : changes
   const manual = (!type && !!chosenType) || axes.some(axis => axis.source === 'edited')
   return { axes, fields, style, manual, patch, ready: !!draft.productTypeCode && !!patch && !axes.some(a => a.missing) }
 }
+
+const adviceLists = ['missingFields', 'pendingDimensions', 'automaticDimensions', 'ambiguousDimensions',
+  'unknownDimensions', 'inferredDimensions'] as const
 
 /** 混合人工补选和建议时，提交差异前再比对服务端当前的建议及可补范围。 */
 export function sameMediaAdvice(job: EntryMediaJob, current: ProductAiRow | undefined) {
@@ -82,9 +97,7 @@ export function sameMediaAdvice(job: EntryMediaJob, current: ProductAiRow | unde
     && current.imageId === job.imageId && current.revision === job.revision && current.taskId === job.taskId
     && current.suggestionTaskId === job.suggestionTaskId && current.reviewReason === job.reviewReason
     && current.typeCode === job.typeCode && current.styleCode === job.styleCode
-    && sameSixDimValues(current.missingFields ?? [], job.missingFields ?? [])
-    && sameSixDimValues(current.unknownDimensions ?? [], job.unknownDimensions ?? [])
-    && sameSixDimValues(current.inferredDimensions ?? [], job.inferredDimensions ?? [])
+    && adviceLists.every(key => sameSixDimValues(current[key] ?? [], job[key] ?? []))
     && !SIX_DIM_KEYS.some(key => current.fieldEdits?.[key]?.at !== job.fieldEdits?.[key]?.at)
     && SIX_DIM_KEYS.every(key => sameSixDimValues(current.tags?.[key] ?? [], job.tags?.[key] ?? []))
 }
