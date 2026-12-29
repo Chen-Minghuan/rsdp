@@ -1,0 +1,35 @@
+key	keep	reason
+FC-F-升降	MOBILE_CART	分别描述车载架、车内空间与车盘。按移动柜／推车的实装部件判断，普通柜体按实际机构记录。
+FC-F-旋转	MOBILE_CART	分别描述车载架、车内空间与车盘。按移动柜／推车的实装部件判断，普通柜体按实际机构记录。
+FC-F-收纳	MOBILE_CART	分别描述车载架、车内空间与车盘。按移动柜／推车的实装部件判断，普通柜体按实际机构记录。
+FC-F-可拆托盘	MOBILE_CART	分别描述车载架、车内空间与车盘。按移动柜／推车的实装部件判断，普通柜体按实际机构记录。
+FC-A-柜式	MOBILE_CART TV_STAND APPLIANCE_TALL_UNIT MODULAR_STORAGE_SYSTEM	须有包围设备的箱体和取放口。常规储物柜按高低、转角和组合形态选择。
+DT-B-连体坐板	PICNIC_TABLE_SET	桌体与坐板共架。家用户外连体桌按整组录入，办公连体桌沿用办公专表。
+DT-A-圆桌连凳	PICNIC_TABLE_SET	有连接框架的整体按连体桌椅记录。单桌不因同图有凳而变成连体。
+DT-A-并列连体	PICNIC_TABLE_SET	有连接框架的整体按连体桌椅记录。单桌不因同图有凳而变成连体。
+DT-C-连体凳支架	PICNIC_TABLE_SET	铰链或支架同时接到桌和凳，门腿与桌翼铰接另判。
+DT-C-凳桌联动铰链	PICNIC_TABLE_SET	铰链或支架同时接到桌和凳，门腿与桌翼铰接另判。
+DT-D-固定连凳底座	PICNIC_TABLE_SET	桌凳须共用底架。
+DT-F-座位连体	PICNIC_TABLE_SET	这些功能针对整套桌凳。独立桌面折起、带轮移动按各自功能选择。
+DT-F-整组折叠	PICNIC_TABLE_SET	这些功能针对整套桌凳。独立桌面折起、带轮移动按各自功能选择。
+DT-F-座位翻转	PICNIC_TABLE_SET	这些功能针对整套桌凳。独立桌面折起、带轮移动按各自功能选择。
+DT-F-移动	PICNIC_TABLE_SET	这些功能针对整套桌凳。独立桌面折起、带轮移动按各自功能选择。
+MR-C-翻镜门	WALL_MIRROR LIGHTED_MIRROR	仅保留铰接墙镜兼作检修门或遮蔽门的情形。柜腔储物镜柜归柜类，调角镜与折翼不作门。
+MR-C-左铰	WALL_MIRROR LIGHTED_MIRROR	仅保留铰接墙镜兼作检修门或遮蔽门的情形。柜腔储物镜柜归柜类，调角镜与折翼不作门。
+MR-C-右铰	WALL_MIRROR LIGHTED_MIRROR	仅保留铰接墙镜兼作检修门或遮蔽门的情形。柜腔储物镜柜归柜类，调角镜与折翼不作门。
+RG-D-块毯胶背	CARPET_TILE	按每块的背面判断，整张毯及单独垫层不借用拼片词。铺装用胶不代表自带胶层。
+RG-D-拼块独立背衬	CARPET_TILE	按每块的背面判断，整张毯及单独垫层不借用拼片词。铺装用胶不代表自带胶层。
+RG-A-拼接模块	CARPET_TILE	按交付的拼铺单元定外形，满铺卷材和衬垫按自身外缘记录。
+RG-A-长条拼块	CARPET_TILE	按交付的拼铺单元定外形，满铺卷材和衬垫按自身外缘记录。
+RG-A-圆拼块	CARPET_TILE	按交付的拼铺单元定外形，满铺卷材和衬垫按自身外缘记录。
+RG-B-同向重复	CARPET_TILE	相邻拼块拼成图案，整毯上的印花不推断铺法。
+RG-B-反向错铺	CARPET_TILE	相邻拼块拼成图案，整毯上的印花不推断铺法。
+RG-F-拼块组合	CARPET_TILE	以拼片排版与背面方向为准。单张地毯与衬垫按各自功能，满铺卷材另记拼缝。
+RG-F-可局部换片	CARPET_TILE	以拼片排版与背面方向为准。单张地毯与衬垫按各自功能，满铺卷材另记拼缝。
+RG-F-同向拼铺	CARPET_TILE	以拼片排版与背面方向为准。单张地毯与衬垫按各自功能，满铺卷材另记拼缝。
+RG-F-交错铺装	CARPET_TILE	以拼片排版与背面方向为准。单张地毯与衬垫按各自功能，满铺卷材另记拼缝。
+RG-F-砖式交错	CARPET_TILE	以拼片排版与背面方向为准。单张地毯与衬垫按各自功能，满铺卷材另记拼缝。
+RG-F-人字铺装	CARPET_TILE	以拼片排版与背面方向为准。单张地毯与衬垫按各自功能，满铺卷材另记拼缝。
+RG-F-非定向	CARPET_TILE	以拼片排版与背面方向为准。单张地毯与衬垫按各自功能，满铺卷材另记拼缝。
+CW-F-上沿可调	CELLULAR_SHADE ROMAN_SHADE VENETIAN_BLIND ROLLER_BLIND ZEBRA_BLIND BAMBOO_BLIND	仅限能分别移动上缘或下缘的升降帘体。水平开合、摆叶和窗板另记。
+CW-F-下沿可调	CELLULAR_SHADE ROMAN_SHADE VENETIAN_BLIND ROLLER_BLIND ZEBRA_BLIND BAMBOO_BLIND	仅限能分别移动上缘或下缘的升降帘体。水平开合、摆叶和窗板另记。

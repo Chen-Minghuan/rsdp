@@ -261,7 +261,9 @@ module.exports = function build({ read, base, values, types, profiles, byType, s
 
   // Formerly category-wide types retain multi-select and category instructions.
   // "*" expands within one dimension only. Do not widen a site's custom profiles.
+  const definitions = new Set(scoped.keys());
   const defaults = load('type_scopes','type name A B C D F layout').map(([type,name,...lists]) => {
+    definitions.add(type+'/'+type);
     const layout = lists.pop();
     assert(name && layout && !byScope.has(type) && !pending.has(type) && byType.has(type),type);
     const guidance = dimensionRules.get(byType.get(type));
@@ -280,12 +282,17 @@ module.exports = function build({ read, base, values, types, profiles, byType, s
     'SELECT p.t,p.t,p.n,p.axes,p.note FROM plan p WHERE NOT EXISTS (SELECT 1 FROM knowledge_six_dim_profile d WHERE d.product_type_code=p.t)\n' +
     'ON CONFLICT DO NOTHING;\n');
   assert.deepEqual(new Set(byScope.keys()),new Set([...byType.keys()].filter(t=>!pending.has(t))));
+  const disabled = entries.size + oldRows.length + newTerms.length - options.size;
+  sql.push(require('./build_structure_catalog')({
+    load, index, quote, json, register, byType, byScope, used, definitions,
+    reserved: new Set([...entries.keys(), ...oldRows.map(([,dim,code])=>code.slice(0,3)+dim+'-'+code.slice(3)), ...options])
+  }));
   const unused = [...options].filter(k=>!used.has(k) &&
     !(k.startsWith('OF-A-') && !entries.has(k)) && !/^OF-[BCDF]-其他$/.test(k));
   assert.deepEqual(unused,[],'Unassigned options: ' + unused.join(', '));
   require('./check_six_dim_scopes')(byScope,byType);
   console.log('Scoped types: ' + byScope.size + ', profiles: ' + (plans.length + defaults.length));
   console.log('Reviewed: ' + options.size + ' active, ' +
-    (entries.size+oldRows.length+newTerms.length-options.size) + ' retained as disabled, ' + newTerms.length + ' P1 additions.');
+    disabled + ' retained as disabled, ' + newTerms.length + ' P1 additions.');
   return sql.join('\n');
 };

@@ -1,0 +1,61 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>家具结构字典 · 全品类核查</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f7f4;color:#1e3330;font:15px/1.65 "Microsoft YaHei",sans-serif}main{max-width:1260px;padding:28px 4% 48px;margin:auto}header,section{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between;padding-bottom:20px;border-bottom:1px solid #cad4ce}small,footer,code,summary{color:#61716e;font-size:13px}h1{font-size:clamp(24px,3vw,34px);margin:2px 0}h2{font-size:18px;margin:12px 0 7px}b{font-weight:600}h3{font-size:19px;margin:5px 0 0}p{margin:5px 0 8px}button,input,select{font:inherit;color:inherit;background:white;border:1px solid #c8d4ce;padding:7px 12px;border-radius:7px;max-width:100%}button,summary,select{cursor:pointer}button:hover,select:hover{border-color:#537961}button[aria-pressed=true]{background:#164f45;color:white;border-color:#164f45}nav{display:flex;flex-wrap:wrap;gap:6px;margin:17px 0}nav button{font-size:14px;padding:4px 10px}nav span{opacity:.8;font-size:12px}section{gap:8px}input{flex:1 1 234px;min-width:0}#type{width:190px}#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}article,.info{background:white;border:1px solid #d8dfdb;border-radius:10px;padding:15px 18px;overflow-wrap:anywhere}article{display:flex;flex-direction:column}article p{font-size:14px}article details{margin-top:auto;padding-top:10px;border-top:1px solid #e8ebe8;font-size:13px}i{font-style:normal;color:#176052;background:#eaf3ed;border-radius:4px;padding:3px 7px;margin-right:6px;font-size:12px}.warn{background:#fff2da;color:#805015}.badge{display:flex;gap:16px;font-size:13px}.badge b{font:600 24px/1.3 Georgia;display:block}.info{background:#edf3ee;margin-top:16px;padding:12px 16px;font-size:14px}main>details{margin:10px 0}#result{display:flex;align-items:center;gap:12px;font-size:14px;margin:12px 0}#more{display:block;margin:16px auto}#more[hidden]{display:none}#result button{font-size:13px;background:none;border:none;padding:2px;color:#196451}footer{margin-top:22px}summary{line-height:1.9}article h3+small{line-height:1.55;margin-bottom:5px}article .boundary{color:#654719;background:#fbf7ed;border-radius:6px;padding:7px 9px}article strong{color:#34635a}details[open] p{color:#405451}#mode{margin:16px 0}#mode button{font-size:14px}#mode span{color:#5b716b;font-size:13px}code{overflow-wrap:anywhere} @media(max-width:650px){main{padding:18px 13px}section select,input,#type{width:100%}nav{gap:4px}nav button{padding:4px 7px}#mode{gap:4px}#mode button{padding:6px 9px}#grid{grid-template-columns:1fr}article{padding:13px}}
+</style>
+<main>
+<header><div><small>RSDP　/　产品知识库　·　2026.12.29</small><h1>家具结构字典</h1><small>15 个一级品类　·　201 个启用类型　·　214 份专属词表　·　2,329 个启用结构词</small></div>
+<div class="badge"><div><b>NEW_COUNT</b>本轮新增词条</div><div><b>ADD_COUNT</b>新增适用关系</div><div><b>CUT_COUNT</b>移出误配候选</div></div></header>
+<section id="mode"></section><nav id="cats" aria-label="按品类筛选"></nav>
+<section><input type="search" id="search" aria-label="搜索字典" placeholder="搜索名称、别名、类型、编码或特征"><select id="type" aria-label="二级类型"></select><select id="dim" aria-label="特征维度"></select></section>
+<div id="intro" class="info"></div><div id="result" aria-live="polite"><span></span><button id="clear">清空筛选</button></div>
+<div id="grid"></div><button id="more">查看更多</button>
+<footer>本页为隔离库验收快照，可离线使用。数值按维度与编码统计。15 个办公历史或兜底词保留在库，未放入专表。E 维使用新库的共享材质和面料，不含可选的旧库兼容码。未对全部类型逐款看图，也未提交任何商品修改。</footer></main>
+<script id="data" type="application/json">DATA_HERE</script>
+<script>
+const {terms,types,categories,dims,labels,examples}=JSON.parse(document.getElementById('data').textContent)
+const $=id=>document.getElementById(id), text=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const modes=['新增与修订','全部结构词','按二级类型查','34 类核实结果','待启用类型','材质与面料','日常录入示例']
+let mode=0,c='',limit=30
+const byCode=new Map(types.map(t=>[t.id,t]))
+function buttons(id,options,selected,choose){$(id).replaceChildren();for (const [k,label] of options){let b=document.createElement('button');b.textContent=label;b.setAttribute('aria-pressed',String(k===selected));b.onclick=()=>{choose(k);refresh()};$(id).append(b)}}
+function select(id,rows){$(id).replaceChildren(...rows.map(([k,label])=>new Option(label,k)))}
+function refresh(){
+ buttons('mode',[0,6,1,2,3,4,5].map(i=>[i,modes[i]]),mode,k=>{mode=k;if(mode===5)c=''})
+ buttons('cats',[['','全部品类'],...Object.entries(categories)],c,k=>c=k)
+ $('cats').hidden=mode===5;$('cats').style.display=mode===5?'none':'flex'
+ const shown=types.filter(t=>mode!==6||examples.some(e=>e.id===t.id)).filter(t=>(!c||t.c===c)&&t.pending===(mode===4)&&(mode!==3||t.flag))
+ select('type',[['','全部二级类型'],...shown.map(t=>[t.id,t.name+' · '+t.c])])
+ $('type').hidden=mode===5;$('dim').hidden=mode>=2
+ select('dim',[['','全部结构维度'],...Object.keys(labels).filter(d=>d!=='E').map(d=>[d,d+' · '+labels[d]])])
+ draw()
+}
+function draw(reset=true){
+ if(reset)limit=30
+ const type=$('type').value,dim=$('dim').value,q=$('search').value.trim().toLowerCase(),cat=c||byCode.get(type)?.c
+ const hit=s=>s.toLowerCase().includes(q)
+ let list=[]
+ if(mode===0||mode===1||mode===5)list=terms.filter(r=>(mode===5?r.d==='E':r.d!=='E'&&(!c||r.c===c)&&(!dim||r.d===dim)&&(!type||r.ids.includes(type))&&(mode!==0||r.change))&&hit([r.name,r.code,r.hint,r.aliases,categories[r.c],...r.ids.map(id=>byCode.get(id).name+' '+id)].join(' ')))
+ else if(mode===6)list=examples.filter(t=>(!c||t.c===c)&&(!type||t.id===type)&&hit([t.title,t.name,t.options,t.check,t.id].join(' ')))
+ else list=types.filter(t=>(!c||t.c===c)&&(!type||t.id===type)&&t.pending===(mode===4)&&(mode!==3||t.flag)&&hit([t.id,t.name,t.flag,t.add,t.cut,t.note,t.pending?exampleFor(t)?.options:''].join(' ')))
+ $('intro').textContent=mode===4?'这些名称暂未单独启用。下方列出可用的现有类型和组合选项，按实装逐项核对。':mode===3?'上轮标出的 34 处关联已核实。32 处移出默认候选，壁挂镜和灯光镜的翻镜门在有开启证据时保留。展开可查看同步收窄的其他选项。':mode===6?'先确认二级类型，再按实物选取有证据的结构。示例列出关键部件，其他维度按该款补充。':mode===5?'同名材质和面料按来源区分。实木、皮种和合金等细分信息要核对型号资料。':cat?(dim?dims[cat][dim]:categories[cat]+'　'+dims[cat].A+' '+dims[cat].E):'按品类或型号特征搜索。新增与修订汇总两轮变更，本轮排在前面。看不清的部件留空。'
+ $('result').firstElementChild.textContent=list.length?'匹配 '+list.length+' 项　·　显示 '+Math.min(limit,list.length)+' 项':'没有匹配结果，请更换关键词或清空筛选'
+ $('grid').innerHTML=list.slice(0,limit).map(row=>row.ids?termCard(row):row.title?exampleCard(row):typeCard(row)).join('')
+ $('more').hidden=list.length<=limit
+}
+function termCard(t){
+ const parts=t.hint.split('。'), first=parts.shift()
+ return '<article><div><i>'+text(categories[t.c]||t.c)+'</i><small>'+t.d+' · '+text(labels[t.d])+'</small> '+(t.change?'<i class="warn">'+text(t.change)+'</i>':'')+'</div><h3>'+text(t.name)+'</h3><small>'+text(t.code)+(t.aliases?'　'+text(t.aliases):'')+'</small><p>'+text(first)+(parts.length?'。':'')+'</p>'+(parts.join('')?'<p class="boundary">'+text(parts.join('。'))+'</p>':'')+(t.d==='E'?'':'<details><summary>'+(t.ids.length?'适用 '+t.ids.length+' 个类型':'历史或兜底词，未进入类型专表')+'</summary><p>'+t.ids.map(id=>text(byCode.get(id).name)).join('、')+'</p></details>')+'</article>'
+}
+function exampleFor(t){return examples.find(row=>row.alternate===t.id)}
+function route(row){return '<p><strong>选用类型</strong>　'+text(row.name)+'</p><p>'+text(row.options)+'</p><p class="boundary">'+text(row.check)+'</p>'}
+function exampleCard(row){return '<article><div><i>'+text(categories[row.c])+'</i><small>'+text(row.id)+'</small></div><h3>'+text(row.title)+'</h3>'+route(row)+'</article>'}
+function typeCard(t){
+ const title='<article><div><i>'+text(categories[t.c])+'</i><small>'+text(t.id)+'</small></div><h3>'+text(t.name)+'</h3>'
+ if(t.pending)return title+route(exampleFor(t))+'<details><summary>如何区分</summary>'+text(t.note)+'</details></article>'
+ const update='<p><strong>两轮新增选项</strong>　'+text(t.add)+'</p>'
+ const verdict=t.flag?'<p class="boundary">'+text(t.flag)+'</p>':''
+ const cut=t.cut?'<details><summary>移出的默认选项</summary><p>'+text(t.cut)+'</p></details>':''
+ return title+verdict+update+'<p>'+text(t.note)+'</p>'+cut+'<details><summary>两轮选项数变化</summary><p>'+text(t.count)+'</p></details></article>'
+}
+$('clear').onclick=()=>{c='';$('search').value='';refresh()};$('more').onclick=()=>{limit+=45;draw(false)};for(let id of ['dim','type','search'])$(id).oninput=()=>draw();refresh()
+</script></html>

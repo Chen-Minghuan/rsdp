@@ -60,4 +60,54 @@ module.exports = function checkScopes(scopes, categories) {
   check('ROUND_RUG',{A:'圆形'},{A:'矩形'});
   check('CURTAIN_TRACK',{D:'顶装轨道'},{A:'重叠面板组',F:'全遮光'});
   check('ROLLER_BLIND',{D:'卷帘槽盒'},{A:'百叶帘'});
+  // Check disambiguating evidence in the union visible to each type, including secondary profiles.
+  check('DINING_CHAIR',{B:'张拉座面、张拉靠背、悬空靠背',C:'无扶手、框架扶手',D:'闭合侧框、腿间横撑',F:'无填充绷面'});
+  check('STOOL',{D:'闭合侧框'},{B:'横档靠背、张拉靠背、环形靠背',C:'框架扶手'});
+  check('HANGING_CHAIR',{D:'单点悬挂'},{D:'闭合侧框、板式侧脚'});
+  check('BAR_CHAIR',{B:'悬空靠背',C:'独立脚踏板'});
+  check('BACKLESS_STOOL',{D:'闭合侧框'},{B:'悬空靠背、横档靠背'});
+  check('DINING_TABLE',{D:'双侧板脚、开孔板脚、弧板桌脚、双柱底座'},{C:'双侧板脚'});
+  check('WALL_FOLD_DINING_TABLE',{D:'翻转支腿'},{D:'双侧板脚、双柱底座'});
+  check('SIDE_TABLE',{D:'双侧板脚、三脚底座'},{B:'可掀盖几面'});
+  check('STRAIGHT_SOFA',{C:'单侧扶手'},{D:'跨模块长梁'});
+  check('UPHOLSTERED_BED',{B:'翼板床头',D:'中梁支撑'},{C:'床侧爬梯'});
+  check('CRIB',{C:'竖杆护栏'},{C:'床侧爬梯'});
+  check('SHOE_CABINET',{F:'下翻鞋斗'});
+  check('WARDROBE',{F:'升降挂衣杆、下拉吊篮'},{F:'下翻鞋斗'});
+  check('MOBILE_CART',{C:'设备绑带'},{F:'升降挂衣杆、下拉吊篮'});
+  check('KITCHEN_WALL_UNIT',{B:'电器嵌入格'},{D:'侧板落地',F:'下翻鞋斗'});
+  check('WALL_DESK',{C:'侧拉索',D:'墙面挂轨'},{D:'交叉腿架'});
+  check('MONITOR_MOUNT',{C:'理线夹'},{B:'张拉网座'});
+  check('MEETING_CHAIR',{B:'张拉网座'},{D:'双柱底座'});
+  check('AIR_MATTRESS',{D:'充放气阀'},{D:'侧围透气孔'});
+  check('FIXED_SCREEN',{B:'穿孔屏面'},{C:'吊轮组件'});
+  check('CABINET_LIGHT',{D:'型材灯槽'},{D:'地脚法兰'});
+  check('MIRROR_SET',{C:'拼片留缝'},{B:'悬浮镜框'});
+  check('DOORMAT',{D:'刮泥条'},{C:'拼皮接缝'});
+  check('CARPET_TILE',{D:'网格背衬'},{D:'整幅胶背'});
+  check('VERTICAL_BLIND',{B:'竖向叶片',C:'叶片底链'},{B:'横向叶片'});
+  check('CURTAIN_TRACK',{D:'多槽并行轨道'},{B:'竖向叶片、底部配重杆'});
+  // Test the four reviewed boundaries as exact unions, including multi-profile products.
+  function only(key, expected) {
+    const actual = [...scopes].filter(([,codes])=>codes.has(key)).map(([type])=>type);
+    assert.deepEqual(actual.sort(),expected.split(' ').sort(),key);
+  }
+  for (const code of ['升降','旋转','可拆托盘','收纳']) only('FC-F-'+code,'MOBILE_CART');
+  for (const code of ['翻镜门','左铰','右铰']) only('MR-C-'+code,'WALL_MIRROR LIGHTED_MIRROR');
+  only('DT-B-连体坐板','PICNIC_TABLE_SET');
+  only('DT-F-整组折叠','PICNIC_TABLE_SET');
+  only('RG-D-块毯胶背','CARPET_TILE');
+  only('RG-F-非定向','CARPET_TILE');
+  check('RUG_UNDERLAY',{D:'独立毡垫、发泡垫层'},{D:'整幅胶背、拼块独立背衬'});
+  check('DOORMAT',{D:'整幅胶背、点状背衬'},{F:'人字铺装'});
+  check('FLOOR_MIRROR',{D:'双柱侧轴架'},{C:'翻镜门、左铰、右铰'});
+  check('MIRRORED_STORAGE_CABINET',{B:'镜面门'},{F:'升降、可拆托盘'});
+  check('TV_STAND',{F:'电视升降机'},{F:'升降、厨电抬升台'});
+  check('DINING_TABLE',{B:'蝶形折藏增板'},{D:'固定连凳底座',F:'座位连体'});
+  check('DRAPE_CURTAIN',{B:'背带暗袢'},{F:'上沿可调、下沿可调'});
+  check('UPHOLSTERED_BED',{A:'圆床'},{A:'屋架床'});
+  check('KIDS_BED',{A:'屋架床',F:'床长可伸缩'},{F:'左右独立调姿'});
+  check('STOOL',{}, {C:'扶手软垫',B:'交叉靠背'});
+  check('AIR_MATTRESS',{F:'内置充气泵'},{D:'独立袋装弹簧、连结式弹簧'});
+  check('CLAMP_LIGHT',{F:'色温可调'},{F:'按标记裁剪'});
 };

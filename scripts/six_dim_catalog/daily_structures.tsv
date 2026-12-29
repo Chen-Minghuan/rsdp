@@ -1,0 +1,128 @@
+key	aliases	evidence	boundary	groups
+FS-B-交叉靠背	交叉背、X形椅背	背框内两根斜向背条交叠形成叉形	核对交点与背框。椅腿之间的交叉拉杆不选。	单椅 DINING_BENCH
+FS-B-穿绳座面	绳编座、纸绳编座	细绳反复绕过座框并交织形成承坐面	区分宽扁带、整幅网布和表面印纹。绳的成分看规格。	单椅 座凳
+FS-B-独立座垫	分离座垫、另置坐垫	座板或座框上叠置有独立包边的垫体	沿侧面找垫体和下方承托层，能否拆洗另核。	单椅 座凳 有背躺椅
+FS-C-扶手软垫	扶手垫、托臂软垫	支臂顶面另覆有明显厚度的承肘软垫	要能看见托臂位置和垫体。包边或座垫外翻不算。	单椅 有背躺椅
+FS-C-可调脚踏板	分档脚踏板、脚踏板调高	脚踏板在儿童椅立架上可换到不同高度	需见安装槽位或调节说明。固定脚踏与腿间横撑不选。	HIGH_CHAIR
+FS-D-三脚支撑	三腿椅、三足凳	三个分立支腿分别落地并共同承托座面	用侧后图确认没有被挡住的第四条腿。	DINING_CHAIR ACCENT_CHAIR OFFICE_LOUNGE_SEATING/LOUNGE_CHAIR STOOL VANITY_STOOL OTTOMAN
+FS-D-折叠平行架	折合侧架、平行折椅架	座架和背架由侧面连杆带动贴合收平	查展开和折起图。两组支脚在中部交叉的选折叠交叉架。	FOLDING_CHAIR HIGH_CHAIR SUN_LOUNGER
+FS-D-滑翔摇架	滑摆底架、滑翔椅架	座架通过摆杆在固定底架上前后摆动	地面底架不滚动，沿弧形摇木滚动的选摇椅底座。	ROCKING_CHAIR OFFICE_LOUNGE_SEATING/LOUNGE_CHAIR ARMCHAIR
+FS-F-上翻座盖储物	掀座收纳、掀盖储物凳	整个坐面或坐面的一段绕铰链掀起露出储物腔	查开启图。敞开底架、抽屉和直接取下的活动垫不选。	座凳 WINDOW_BENCH OTTOMAN POUF
+FS-F-椅裙	围裙式椅套、垂地椅裙	座沿以下有独立下垂的围布遮挡部分或全部椅腿	看垂边或开衩。紧贴底框的包布不算。	单椅 VANITY_STOOL OFFICE_LOUNGE_SEATING/BENCH OTTOMAN
+BS-B-编绳座面	高凳绳编座、编织凳面	承坐面由绳线绕座框编结并跨过中空区域	背部编织和面料印花不算。绳材另核。	高座 高凳
+BS-C-半环脚踏	弧形脚踏、半圈踏杆	踏杆从一侧绕到正前方并止于另一侧	核实后侧开口。闭合圆圈选脚踏环，直横档按前横杆判断。	高座 高凳
+BS-D-悬臂架	悬臂凳架、弓形悬挑架	前支杆延伸成落地横杆，座面后端无直落支腿	核对背侧悬空和弯折点。两端都有落地腿的闭合侧框不选。	OFFICE_LOUNGE_SEATING/BAR_CHAIR COUNTER_STOOL 高凳
+BS-D-腿间加固撑	高凳拉枨、凳腿横拉杆	高凳各腿之间另有固定杆件连接加固	脚踏与拉撑可并存。仅凭横杆位置不能推定可踏。	高座 高凳
+BS-F-多人共座	多人高凳、吧台长凳共座	一条连续高座面按两个或以上坐位整体交付	核对席数、座高和框架。多把单凳并放不选。	COUNTER_STOOL BACKLESS_STOOL
+SF-B-通长坐垫	整条坐垫、一体长座包	横跨多个席位的承坐垫从一端连续延伸到另一端	看端面和分缝是否贯通。单条靠枕按靠背记录。	OFFICE_SOFA/STRAIGHT_SOFA LOVESEAT OFFICE_SOFA/MODULAR_SOFA OFFICE_SOFA/SECTIONAL_SOFA SOFA_BED CURVED_SOFA CHAISE_SOFA BACK_TO_BACK_SOFA OFFICE_SOFA/LOUNGE_BOOTH
+SF-B-分席坐垫	分体座包、独立坐包	各席位由独立收边的坐垫并置组成	看相邻垫侧壁或可取下的坐包。单垫的装饰压线不算。	OFFICE_SOFA/STRAIGHT_SOFA LOVESEAT OFFICE_SOFA/MODULAR_SOFA OFFICE_SOFA/SECTIONAL_SOFA SOFA_BED CURVED_SOFA RECLINER_SOFA BACK_TO_BACK_SOFA OFFICE_SOFA/LOUNGE_BOOTH
+SF-B-靠背前后移位	推拉靠背、滑移靠背	整个靠背沿导向件前后移动改变有效坐深	需有导向件或多位置示意。挪动散靠包、调节倾角不选。	沙发
+SF-C-可调扶手	翻折扶手、调角扶手	扶手通过铰点调节外展角度或支承高度	对照同一型号的不同姿态。固定斜面或散垫不选。	沙发
+SF-C-扶手杯座	扶手杯架、中托杯槽	侧扶手或中间托台上有定位杯底的槽或环	需与沙发部件固定连接，旁置边几上的杯子不算。	沙发 OFFICE_SOFA/LOUNGE_BOOTH
+SF-D-滑出抬升床架	抽拉升起床架、抽升式沙发床架	座下框架先水平拉出再抬高至与座面齐平	要看到升起的连杆或动作图，普通拖箱或前伸脚托不选。	SOFA_BED OFFICE_SOFA/SECTIONAL_SOFA OFFICE_SOFA/MODULAR_SOFA
+SF-F-贵妃位可换向	左右通用贵妃、左右互换躺位	同一套部件可把长躺位从一侧移装到另一侧	区分订购时选左或右。须有互换说明或两种装配图。	OFFICE_SOFA/SECTIONAL_SOFA OFFICE_SOFA/MODULAR_SOFA CHAISE_SOFA SOFA_BED
+SF-F-靠背放平成床	翻背成床、靠背倒平	靠背向后放平后直接成为卧面的一部分	后仰休息但不能齐平的靠背不算，另拉出床架要看机构。	SOFA_BED
+SF-F-座深伸缩	电动伸座、前移坐包	承坐平台向前移出以加长坐深	核实坐面本身有行程，脚托伸出或靠背后仰不选。	沙发
+SF-F-靠墙前移躺	近墙伸展、前移躺靠	躺倒时座架沿底座向前移动以减少背后净空	需有联动示意或厂家说明，实际离墙距离按型号记录。	RECLINER_SOFA OFFICE_SOFA/SINGLE_SOFA OFFICE_SOFA/MODULAR_SOFA
+SF-F-垂边裙摆	沙发裙边、围布裙摆	沙发下沿围布自由垂落到脚部并有活动下摆	区分包覆底座的固定软包，是否可拆看连接方式。	沙发
+DT-A-三角餐桌	三角桌、圆角三角桌	俯视主台面有三条主要外边和三个转角	允许转角圆滑。三脚底座和只有局部斜切的矩形桌不据此定形。	DINING_TABLE COLLABORATION_TABLE/BAR_TABLE EXTENDABLE_DINING_TABLE
+DT-B-蝶形折藏增板	蝴蝶叶、蝴蝶板、蝶形延伸板	增板本身沿中缝折合并收在主台面下	查增板铰链或展开步骤。整块藏板和桌边垂落的翻板不选。	室内餐桌
+DT-B-嵌入转盘	嵌平转盘、齐平台面转盘	旋转圆盘嵌入主台面圆槽且盘面与外圈接近平齐	查剖面或侧照。独立搁在桌上的转盘和固定拼色圆芯不选。	DINING_TABLE ROUND_DINING_TABLE EXTENDABLE_DINING_TABLE
+DT-C-同步拉伸导轨	对拉联动滑轨、双向同步拉轨	拉动一端时另一端沿导轨同时反向移动	查动作演示或同步机构，能分别拉出两头不代表联动。	室内餐桌
+DT-C-底部穿枨	桌腿横枨、纵向拉枨	桌下低位长杆连接两端的腿架或立板	靠近台面的围板按立水判断。是否可脚踏单独核对。	长餐桌 COLLABORATION_TABLE/BAR_TABLE KITCHEN_ISLAND_TABLE INTEGRATED_CAFE_SET/PICNIC_TABLE_SET
+DT-D-斜撑排架	马凳式桌脚、A字排架	桌面下两端各由斜腿和横杆组成独立排架	正对端部看支撑，四根各自固定的斜腿不选。	长餐桌 COLLABORATION_TABLE/BAR_TABLE INTEGRATED_CAFE_SET/PICNIC_TABLE_SET
+DT-D-星形辐射脚	放射桌脚、星芒底座	多支脚从中心节点向四周放射并分别落地	区别连续圆盘和两条相交底梁。核实各分支接地位置。	室内餐桌 BANQUET_TABLE
+DT-F-转盘可取	活动餐桌转盘、可移除转盘	整套转盘能从桌面直接取走且主面仍可独立使用	查产品配置和拆装说明，不能据圆形拼缝推断。	DINING_TABLE ROUND_DINING_TABLE EXTENDABLE_DINING_TABLE
+TB-B-对开滑盖	双向滑盖、分体滑动台面	两片几面朝相反方向滑开露出下层	核对滑轨或开合对照，固定拼缝或单板前移不选。	COLLABORATION_TABLE/COFFEE_TABLE
+TB-C-托盘提手	托盘挖手、盘沿把手	托盘侧缘有提握开口或凸出手柄	区分抽屉拉手。整盘能否取下另看连接处。	茶几边几 NESTING_TABLE DRUM_TABLE PEDESTAL_TABLE
+TB-D-连杆前移升架	平行连杆举升架、前伸升降架	成对摆杆带动几面上升并向使用者一侧前移	对照侧面升起图。竖直剪叉抬升和只绕固定铰链翻盖不选。	COLLABORATION_TABLE/COFFEE_TABLE COLLABORATION_TABLE/SIDE_TABLE END_TABLE
+TB-D-镂空篮筐底座	篮架几座、筐体支承	敞口篮筐连续围合并直接承托上方几面	查台面下缘。层板上另放的篮子不算。	茶几边几 DRUM_TABLE NESTING_TABLE
+TB-F-可摘盖储物	取盖收纳、揭盖藏物	整个几面向上取离后可使用底座内腔	盖板留有铰链时按掀盖记录。能取托盘但下面无腔体不算。	COLLABORATION_TABLE/COFFEE_TABLE COLLABORATION_TABLE/SIDE_TABLE END_TABLE DRUM_TABLE PEDESTAL_TABLE
+FC-B-平行上移门	垂直提升门、平移上翻门	整片柜门开启时保持竖直并向上平移	看门板与柜面夹角，绕顶边转动和对折上翻要分开。	KITCHEN_WALL_UNIT APPLIANCE_TALL_UNIT MODULAR_STORAGE_SYSTEM SIDEBOARD
+FC-B-越顶上翻门	上翻越顶门、转至柜顶门	整片门沿摆臂轨迹越过柜体上缘停在柜顶上方	查完全开启位置。仅门板下沿抬起不选，另量上方净空。	KITCHEN_WALL_UNIT APPLIANCE_TALL_UNIT MODULAR_STORAGE_SYSTEM SIDEBOARD
+FC-B-洞洞挂板	孔板收纳墙、多孔挂板	背板成排通孔可插挂钩、托件或小盒	需有收纳配件或用法说明。通风孔与设备固定孔另判。	ENTRY_CABINET KIDS_STORAGE_CABINET MODULAR_STORAGE_SYSTEM BOOKCASE MAIL_STORAGE/OPEN_SHELVING_UNIT KITCHEN_BASE_UNIT
+FC-B-斜置鞋层板	倾斜鞋板、斜层鞋架	鞋底承托板整体倾斜且低边有挡条或止挡	查开门图，随门一起转动的鞋斗另记。	鞋柜 WARDROBE
+FC-B-水槽嵌入面	台盆安装面、嵌盆台面	台面留有盆槽开孔或与盆体整体成形	核对开孔及安装图。洗手盆摆在完整台面上不能只凭正视图判断。	BATHROOM_VANITY KITCHEN_BASE_UNIT
+FC-C-上吊移门轨	吊轮移门、上承重滑门	门重经上方滑轮传给顶轨，底部仅导向	查轨道截面或安装说明，不凭上方有轨就选。	卧室柜 边柜 陈列柜 MODULAR_STORAGE_SYSTEM
+FC-C-下承重移门轨	地轮移门、下滑轮轨道	滑门重量经门底滚轮压在柜体底轨上	需见承重滚轮或装配图，底部定位销不算。	卧室柜 边柜 陈列柜 MODULAR_STORAGE_SYSTEM
+FC-C-背板走线缺口	背板过线槽、靠墙出线缺口	背板边缘留有向外敞开的过线豁口	封闭圆孔另记走线孔。需辨认用途，管道及踢脚避让不选。	边柜 BOOKCASE MODULAR_STORAGE_SYSTEM APPLIANCE_TALL_UNIT
+FC-C-抽屉底装滑轨	隐藏抽轨、托底滑轨	滑轨沿抽屉底部两侧安装并从下承托抽箱	核对抽底图或装配单。侧面看不到导轨不足以确认。	边柜 卧室柜 KITCHEN_BASE_UNIT BATHROOM_VANITY KIDS_STORAGE_CABINET MODULAR_STORAGE_SYSTEM
+FC-C-抽屉侧装滑轨	侧滑轨、侧装抽轨	成对轨件连接抽箱侧面和柜内侧板	查拉开图。能否全拉出、有无缓冲分别判断。	边柜 卧室柜 KITCHEN_BASE_UNIT BATHROOM_VANITY KIDS_STORAGE_CABINET MODULAR_STORAGE_SYSTEM
+FC-F-电视升降机	隐藏式升降电视架、电视机升降台	屏幕通过柜内竖向机构升出或降回柜体	核实整机藏入路径和型号说明。带轮推车的支架调高不选。	TV_STAND CREDENZA SIDEBOARD MODULAR_STORAGE_SYSTEM
+FC-F-厨电抬升台	厨师机升降台、电器升降托板	柜内托板通过两侧连杆向外抬升至工作高度	需见抬升动作或安装图。水平拉板、上翻门和吊柜下拉篮不选。	KITCHEN_BASE_UNIT APPLIANCE_TALL_UNIT SIDEBOARD
+FC-F-抽拉裤架	拉出式裤架、伸缩裤抽	平行挂裤杆装在可向外拉出的框架上	固定挂杆、篮筐和一般抽屉不能替代。	WARDROBE MODULAR_STORAGE_SYSTEM
+FC-F-抽拉穿衣镜	抽出旋转镜、柜内拉镜	独立镜片随滑架从柜内向外拉出	确认镜片和滑架，镜面柜门沿柜面平移不选。	WARDROBE ENTRY_CABINET MIRRORED_STORAGE_CABINET MODULAR_STORAGE_SYSTEM
+FC-F-内置分类桶	抽拉垃圾桶、柜内分拣桶	一只或多只投放桶定位在专用柜架或门内	看内框和桶体，柜边独立垃圾桶不算。是否随门联动另核。	KITCHEN_BASE_UNIT BATHROOM_VANITY SIDEBOARD
+FC-F-可取内盘	活动首饰盘、取出式内托	浅盘嵌入柜格或抽屉并可整体提出	查取出示意，固定分隔板、推车托盘和不能取下的抽板不选。	卧室柜 边柜 MODULAR_STORAGE_SYSTEM
+BD-A-圆床	圆形床、圆形床架	使用时整个床体的主要外轮廓呈圆形	按床体外缘判断，弧形床头或圆角矩形床不算。	UPHOLSTERED_BED PLATFORM_BED STORAGE_BED KIDS_BED
+BD-A-屋架床	小屋床、房子床	床体上方两侧斜杆相交形成屋脊式框架	区分普通四柱平顶和床头印花。	KIDS_BED LOFT_BED BUNK_BED CANOPY_BED
+BD-B-藤编床头	编织床头、藤面床屏	床头框内有交织条带形成的成片编织面	看交叠或孔隙，压纹和印花不选。天然藤或仿藤另核。	床架 BUNK_BED LOFT_BED
+BD-C-顶框连杆	床顶横杆、床幔架横杆	床上方横杆将多根高立柱接成上框	核对与床柱的接头，吊顶蚊帐杆不选。	CANOPY_BED KIDS_BED DAY_BED
+BD-C-踏步柜梯	储物楼梯、楼梯柜	箱式踏步逐级升高并与上铺入口相接	需有可使用的柜格或抽屉，普通梯杆另选床侧爬梯。	BUNK_BED LOFT_BED KIDS_BED
+BD-C-床侧滑梯	滑道床、儿童床滑道	连续倾斜滑道由床侧开口通向地面	查整体连接图。踏板斜梯和旁放玩具不选。	BUNK_BED LOFT_BED KIDS_BED
+BD-C-一体下铺书桌	床下连桌、高架床书台	工作面固定在高架床下并与床柱或侧框相连	对照安装图，独立书桌推入床下不选。	BUNK_BED LOFT_BED KIDS_BED
+BD-D-中部支撑脚	床中脚、中梁落地脚	床面内部另有支脚从中梁或床板下抵地	与中梁可同时选。无底部图时不能据床宽推定。	床架 DIVAN_BASE
+BD-D-床板高度可调	多档床板、床底板调高	同一床板可移装到侧框不同高度的支承位	核对档位孔排或说明书。调腿长和改变床垫厚度不选。	CRIB KIDS_BED BUNK_BED LOFT_BED
+BD-F-床长可伸缩	成长床、伸长床架	床架沿长度方向拉伸或移装以改变睡眠长度	查同一套床体的不同使用长度，另拉出第二个睡位不算。	KIDS_BED DAY_BED CRIB
+BD-F-左右独立调姿	双侧独立调节、双控分体床	左右睡位可各自改变姿态而另一侧保持不动	必须核对分侧驱动说明。双拼床垫、双遥控或单侧头脚分段不能证明。	ADJUSTABLE_BED DIVAN_BASE
+BD-F-床桌联动	壁床联动桌、翻床带桌	桌板与翻床机构相连并随床架收放改变位置	查联动动作，床旁独立书桌或固定床下桌不选。	MURPHY_BED
+MT-B-连续方格气室	气垫格仓、充气格面	充气后垫面由成排凹接点分成规则鼓起的格仓	查充气状态和剖面，普通方格绗缝不选。	AIR_MATTRESS
+MT-C-拉链拼床	拉链联垫、双垫拼接拉链	拉链沿两块独立垫体的相邻长边将其连接	外罩拆洗拉链与可组合的两张独立垫体不同。	SPLIT_MATTRESS HYBRID_MATTRESS SPRING_MATTRESS FOAM_MATTRESS LATEX_MATTRESS
+MT-D-独立袋装弹簧	独立筒弹簧、独立袋簧	剖面或规格确认每枚弹簧有独立包袋	须核对对应型号剖面或规格。面料绗缝和弹簧床垫名称不能证明。	SPRING_MATTRESS HYBRID_MATTRESS KIDS_MATTRESS SPLIT_MATTRESS CUSTOM_SHAPE_MATTRESS
+MT-D-连结式弹簧	整网弹簧、连体弹簧	剖面或规格确认相邻弹簧由金属线连接成网	须核实弹簧之间的连接方式，袋体相连的独立袋簧不算。	SPRING_MATTRESS HYBRID_MATTRESS KIDS_MATTRESS SPLIT_MATTRESS CUSTOM_SHAPE_MATTRESS
+MT-D-围边支撑条	周边支撑框、床垫边框条	剖面中有沿垫体周缘连续布置的承托条	核对内芯边界，不能用装饰滚边或侧围颜色推断。	床垫 CUSTOM_SHAPE_MATTRESS
+MT-F-内置充气泵	自带电泵、内嵌气泵	泵体嵌入气垫侧壁并有独立控制或供电位置	仅气阀或外接泵不选。	AIR_MATTRESS
+MT-F-双面不同硬度	正反双硬度、软硬两用	同一床垫正反两面标明不同的软硬等级	核实两面的规格，双面花纹或可翻转不等于软硬不同。	床垫 MATTRESS_TOPPER FOLDING_MATTRESS CUSTOM_SHAPE_MATTRESS
+DK-B-翻盖藏镜	翻板镜台、上翻梳妆镜	梳妆镜固定在活动桌盖的内侧，合盖后镜面隐藏	看同款开合图，外挂镜与独立台镜不选。	DRESSING_TABLE WRITING_DESK
+DK-C-侧挂主机架	桌侧主机托、悬挂电脑架	电脑主机承托架直接连接桌侧或桌底	检查固定点，单独落地的主机小车不算。	书桌 HOME_SIT_STAND_DESK
+DK-C-耳机挂钩	耳麦架、桌边耳机钩	桌缘有专门承托耳机头带的外伸挂件	查实装部件及用途，挂线夹和背包钩不能代替。	GAMING_DESK COMPUTER_DESK HOME_SIT_STAND_DESK
+DK-C-台下线篮	桌底网篮、挂式理线篮	桌板下悬挂有承放插排和线缆的开口网篮	区分封闭线盒和抽屉。供电情况另查。	书桌 HOME_SIT_STAND_DESK
+DK-D-偏心立柱脚	C字升降腿、后置立柱桌脚	立柱靠近底脚一端，底脚向就坐侧伸出更长	看侧面支柱与地脚的接点，居中对称的选T形。	HOME_SIT_STAND_DESK WRITING_DESK COMPUTER_DESK KIDS_STUDY_DESK GAMING_DESK
+DK-F-桌高记忆	记忆高度、桌高预设	可存储并再次调用预设桌面高度	核对控制面板及说明，只有升降箭头或数显不算。	HOME_SIT_STAND_DESK WRITING_DESK COMPUTER_DESK KIDS_STUDY_DESK GAMING_DESK
+DK-F-桌面角度调节	桌板调斜、斜度可调	工作板可绕轴在不同倾角保持使用位置	需见锁定支撑或角度档，固定斜面与完全收起的翻板不选。	DRAFTING_TABLE KIDS_STUDY_DESK WRITING_DESK WALL_DESK
+OF-B-分离头靠	独立头枕、独立颈靠	头颈支承块通过独立支架装在靠背上方	与靠背一体的加厚顶端分开判断，可调方向另查。	办公椅
+OF-C-可调腰托	升降腰靠、可调腰枕	腰部支撑块有独立调高或调深装置	区分随背联动和固定凸起，调节方式查对应机构。	TASK_CHAIR EXECUTIVE_CHAIR GUEST_CHAIR/MEETING_CHAIR
+OF-D-前后滑座导轨	椅座滑轨、座深导轨	座壳下方设有相对底盘前后移动的轨件	核对座下机构。可调座深不直接证明导轨形式。	TASK_CHAIR EXECUTIVE_CHAIR GUEST_CHAIR/MEETING_CHAIR
+OF-F-后仰阻力调节	倾仰松紧调节、后仰张力调节	旋钮或手柄能改变靠背后仰所需的力	需查功能图，仰角锁定、座高调节和自动回位不选。	TASK_CHAIR EXECUTIVE_CHAIR GUEST_CHAIR/MEETING_CHAIR
+OF-F-独立升降工位	分位升降、分桌独立升降	连排工作位可分别升降且不带动邻位	查独立驱动或分位控制说明，双柱同步升降不选。	WORKSTATION STAFF_DESK HEIGHT_ADJUSTABLE_DESK
+OF-C-桌下吊篮	办公理线篮、桌底线篮	工作面下方悬挂开口篮体承放线缆	核实连接件和开口，封闭桥架与储物吊抽另记。	办公桌 会议桌 HEIGHT_ADJUSTABLE_DESK CONTROL_CONSOLE
+OF-C-折板锁扣	翻板安全扣、台面定位锁	扣件将可翻台面锁在工作或收纳位置	应能看见扣件或装配说明。拼桌扣与脚轮制动不选。	TRAINING_TABLE HUDDLE_TABLE CONFERENCE_TABLE
+OF-F-双面翻板	白板双面翻转、旋转书写板	书写板可绕支架中轴翻转切换使用面	需有轴和转动空间。固定双面板或整架转向不算。	COLLABORATION_BOARD
+OF-F-舱内换气扇	舱体排风、主动换气	舱体有进排风通道和实际驱动气流的风机	核实风机与型号，格栅或开孔本身不能证明主动换气。	ACOUSTIC_POD
+PD-B-上下分段屏	上下分体屏、横档分段屏	横档把同一屏面分成上下独立安装的板片	核对边框接头，表面分色和印刷分隔线不选。	屏风 FLOOR_PARTITION/SLIDING_PARTITION DESK_SCREEN OPERABLE_PARTITION
+PD-B-垂挂条片	垂帘式隔断、条片隔断	多根窄片由上端分别悬挂形成连排分隔面	看单片能否独立摆动，与整框固定格栅分开。	HANGING_DIVIDER ROOM_DIVIDER GRILLE_PARTITION
+PD-C-联动滑轮	联动移门器、滑屏联动件	牵拉首片通过传动件带动其余板片依次滑移	查联动件或演示，平行多轨不表示联动。	FLOOR_PARTITION/SLIDING_PARTITION OPERABLE_PARTITION
+PD-C-调平顶撑	伸缩顶撑、顶压螺杆	隔断立柱端部用伸缩件调节并压紧顶面	核对顶端受力点，吊轨滑轮或普通封顶饰条不选。	FLOOR_PARTITION/FIXED_SCREEN ROOM_DIVIDER GRILLE_PARTITION
+PD-D-无轨自立底脚	独立落地脚、免轨支脚	屏体由自身独立底脚承重，无需地轨和墙体连接	核对底脚与侧视图。轮式和必须锚固的屏体另记。	屏风
+PD-F-可钉贴面	图钉板面、可插针展示	屏面可直接用图钉固定纸张等展示物	确认厂家允许钉贴，不能从布面、软包或吸声说明推断。	屏风 DESK_SCREEN HANGING_DIVIDER
+LT-A-筒形嵌灯	圆筒筒灯、圆筒射灯	短筒灯体沿安装孔轴向嵌入，主要从端面出光	查灯体侧图。只见圆形光斑不能推断筒体。	RECESSED_LIGHT CABINET_LIGHT LOW_LEVEL_STEP_LIGHT
+LT-B-深藏光源	深杯灯体、内凹光口	发光面明显退入开口形成可见深腔	从侧面确认开口与光源高差，不推断防眩等级。	RECESSED_LIGHT TRACK_LIGHT CEILING_LIGHT PENDANT_LIGHT CABINET_LIGHT LOW_LEVEL_STEP_LIGHT
+LT-B-线性连续光面	连续发光带、条形出光面	沿长轴形成整条连续的出光面	核对光口细节。曝光过度导致灯珠连成白线不选。	FLEX_LED_STRIP CABINET_LIGHT VANITY_LIGHT PENDANT_LIGHT CEILING_LIGHT TRACK_LIGHT WALL_LIGHT
+LT-C-独立提环	提灯环、携行把手	灯体设有可握持提起整灯的环或柄	结合提携示意核实，固定吊线和装饰圆环不选。	TABLE_LAMP DECORATIVE_LIGHT OUTDOOR_LIGHT GARDEN_LIGHT FLOOR_LAMP
+LT-D-背胶贴装	自粘安装、粘贴式灯带	灯体或灯带背面的胶层直接承担安装固定	查背面和安装步骤，安装槽内有胶也要另核型材。	FLEX_LED_STRIP CABINET_LIGHT VANITY_LIGHT LOW_LEVEL_STEP_LIGHT DECORATIVE_LIGHT
+LT-D-磁吸底座	磁贴灯座、磁吸固定座	灯体以磁件吸附在固定底片或金属表面	区别靠电轨取电的磁吸轨道灯。是否能拆下独立照明另核。	CABINET_LIGHT TABLE_LAMP DECORATIVE_LIGHT WALL_LIGHT CLAMP_LIGHT VANITY_LIGHT
+LT-F-感应亮灭	感应开关、人体感应灯	控制器按人体活动或门板开合自动开关光源	按传感配置核实，触摸开关、遥控和普通灯带不选。	CABINET_LIGHT LOW_LEVEL_STEP_LIGHT WALL_LIGHT OUTDOOR_LIGHT GARDEN_LIGHT VANITY_LIGHT CEILING_LIGHT DECORATIVE_LIGHT
+LT-F-色温可调	调色温、冷暖光切换	同一灯具可在不同白光色温之间切换	须查控制说明。单个固定色温、亮度调节或可选购色温不算。	罩灯 CLAMP_LIGHT RECESSED_LIGHT TRACK_LIGHT VANITY_LIGHT FLEX_LED_STRIP CABINET_LIGHT DECORATIVE_LIGHT
+LT-F-按标记裁剪	剪裁灯带、可裁切灯条	灯带上标明允许分段的专用剪切位置	核对同型号标记及说明。仅看到一条接缝不能判断可剪。	FLEX_LED_STRIP
+LT-F-脱离外接电源照明	脱线照明、无线便携照明	灯具脱离固定供电后可由自身电源独立照明	按供电方式确认。只带手机充电口、无线控制或备用应急电源不选。	TABLE_LAMP DECORATIVE_LIGHT OUTDOOR_LIGHT GARDEN_LIGHT FLOOR_LAMP CABINET_LIGHT WALL_LIGHT
+MR-C-折翼侧镜	折叠三面镜、活动侧镜	主镜两侧或一侧有独立镜翼可向内折合	查铰链与折合图，固定角度拼片及柜门另记。	VANITY_MIRROR TABLE_MIRROR WALL_MIRROR LIGHTED_MIRROR MIRROR_SET FLOOR_MIRROR
+MR-D-双柱侧轴架	双柱转镜架、两侧枢轴架	镜体两侧同高转轴分别接到两根直立支柱	核对左右支点和底架。背撑落地镜与单轴壁挂镜不选。	FLOOR_MIRROR TABLE_MIRROR VANITY_MIRROR LIGHTED_MIRROR
+MR-D-门后挂钩	挂门镜架、门顶挂架	镜体经跨过现有门扇顶边的挂钩承重	门扇是安装宿主，镜片本身未充当门。	WALL_MIRROR DECORATIVE_MIRROR
+MR-D-隐藏挂片	镜背挂片、背挂扣板	镜背固接薄挂件并与墙钉或墙板相扣	看背面或安装图。仅正面看不到挂件不能确定。	WALL_MIRROR LIGHTED_MIRROR MIRROR_SET DECORATIVE_MIRROR VANITY_MIRROR
+MR-F-置物搁板	镜下托板、置物镜板	镜框或背板固定一块外伸的开放承物板	独立壁架和有柜腔的镜柜另判，不能由下框宽度推定。	镜面
+RG-C-跨阶连续铺边	梯段通铺、楼梯跑毯	同一幅条毯连续覆盖多个踏面和相邻立面	核实楼梯铺装路径，单阶防滑垫、楼梯口长毯不选。	RUNNER_RUG WALL_TO_WALL_CARPET
+RG-C-卷材拼缝	整幅对接缝、毯幅接缝	两幅卷材沿长边对接形成连续铺装面	查排版或背面接缝。拼块之间的模数缝另判。	WALL_TO_WALL_CARPET
+RG-D-毡层背衬	毡底、毡背层	背面有连续致密的毡状纤维层	查背面及截面，另铺的独立衬垫和正面短绒不选。	地毯 DOORMAT WALL_TO_WALL_CARPET CARPET_TILE HIDE_RUG
+RG-D-独立毡垫	毡质垫层、毡衬垫	独立成张的毡状纤维衬垫可与面毯分离	核对交付清单与铺层图。与毯体粘合的背衬不选。	RUG_UNDERLAY
+RG-D-发泡垫层	泡棉底垫、发泡衬垫	独立铺设的垫材截面有连续泡孔或发泡层	核实垫材剖面，面毯胶背和独立网格衬垫不据此判断。	RUG_UNDERLAY
+RG-F-可分离毯面	拆卸面毯、可揭式毯面	上层面毯可整张揭离配套底垫并重新贴合	需有成套分离与贴合说明，普通地毯另加垫层不选，能否水洗另核。	地毯 DOORMAT
+CW-B-蜂巢截面	蜂窝帘面、中空蜂巢	帘面侧向截面形成连续封闭的中空小室	核对端部或剖面。单片布压出的折痕和装饰图案不选。	CELLULAR_SHADE
+CW-B-透遮相间帘面	透光遮光条带、斑马条带	同一幅帘布由透光带与较密实带交替构成	透光差异需有实拍或规格证据，印花明暗条纹不算。	ZEBRA_BLIND
+CW-B-背带暗袢	背袢帘头、隐形穿带	挂杆穿过帘头背面间隔缝制的布袢	看背面，顶部外露吊袢与连续穿杆袋分开判断。	布帘
+CW-C-板片侧铰	窗板铰链、侧开窗板	整扇实框窗板由侧边合页连接窗框或相邻板片	叶片翻转轴、窗扇本身的合页不选。	INTERIOR_SHUTTER
+CW-C-叶片联动杆	翻叶拉杆、百叶联动条	一根连杆与多片叶片相接并同步改变叶片角度	查叶片边缘和杆件。帘底连接链和单根操作棒不选。	INTERIOR_SHUTTER VENETIAN_BLIND
+CW-D-伸缩帘杆	套管伸缩杆、长度可调窗帘杆	帘杆由相互套接的杆段组成，可改变安装跨度	核对接合处或伸缩范围。定尺拼接杆和可移挂环不算。	布帘 CURTAIN_TRACK
+CW-D-免钻撑杆	顶压帘杆、张力伸缩杆	杆端靠轴向顶压力固定在两侧相对表面之间	查安装方式。粘贴底座和普通伸缩杆不选。	布帘 CURTAIN_TRACK
+CW-F-叶片调角	调光翻叶、百叶翻转	叶片可绕自身长轴转动改变透光开口	区分整帘升降、整扇窗板开启和固定格栅。	VENETIAN_BLIND VERTICAL_BLIND INTERIOR_SHUTTER
+CW-F-无拉绳升降	无绳帘、手推升降帘	直接推拉底杆或专用操作杆可停在不同高度	须有无绳升降机构说明。电动遥控或图中看不见拉绳不选。	升降帘 VENETIAN_BLIND BAMBOO_BLIND
+CW-F-双层错位调光	斑马帘调光、透遮条错位	前后两层帘布通过条带相对滑移改变透光量	看两种错位状态。两幅独立布纱和卷帘整体升起不算。	ZEBRA_BLIND

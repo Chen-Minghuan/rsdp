@@ -14,7 +14,7 @@ SELECT json_build_object(
     'status', status, 'remark', remark)) FROM category_dict
     WHERE dict_type IN ('material','fabric','six_dim_A','six_dim_B','six_dim_C','six_dim_D','six_dim_F')),
   'types', (SELECT json_agg(json_build_object(
-    'typeCode', type_code, 'schemaCategoryCode', schema_category_code, 'status', status))
+    'typeCode', type_code, 'typeName', type_name, 'schemaCategoryCode', schema_category_code, 'status', status))
     FROM knowledge_product_type),
   'profiles', (SELECT json_agg(p) FROM knowledge_six_dim_profile p)
 );
