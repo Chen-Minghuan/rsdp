@@ -138,8 +138,9 @@ public class EntryMediaProcessor {
             }
         }
         boolean any=result.path("visionReady").asBoolean() || result.path("vectorReady").asBoolean();
-        boolean smart=args.hasNonNull("reviewOwner") && "smart".equals(args.path("reviewMode").asText()) && errors.isEmpty()
-            && args.path("recognize").asBoolean() && result.path("visionReady").asBoolean();
+        // 向量失败只需重试向量，不改变已完成的视觉判断。
+        boolean smart=args.hasNonNull("reviewOwner") && "smart".equals(args.path("reviewMode").asText())
+            && result.path("visionReady").asBoolean();
         if (smart) result.put("autoNote",ProductAiReview.AUTO_WAIT);
         finish(id,errors.isEmpty()?"done":any?"partial_success":"failed",result,
             errors.isEmpty()?null:String.join("，",errors));
@@ -211,7 +212,7 @@ public class EntryMediaProcessor {
         result.put("categoryCode",category).put("style",labels.getStyle()).put("imageRevision",revision);
         result.put("suggestedStyle",dicts.resolveCodeByName("style",labels.getStyle()));
         result.put("confidence",labels.getConfidence());
-        result.put("ambiguous",labels.getSixDimAlternatives()!=null && !labels.getSixDimAlternatives().isEmpty());
+        result.set("ambiguousDimensions",json.valueToTree(labels.getSixDimAlternatives().keySet()));
         String color=labels.getColorPrimaryName();
         if (ProductAiReview.usableColor(color))
             result.put("color",color.strip());

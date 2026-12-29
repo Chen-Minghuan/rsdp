@@ -2,7 +2,6 @@ package com.rsdp.service.entry;
 
 import com.rsdp.service.factory.SupplierIdentityResolutionService;
 import com.rsdp.service.factory.SupplierProductRefService;
-import com.rsdp.service.product.ProductQueryService;
 import com.rsdp.service.system.AuditLogService;
 
 import com.rsdp.config.ExcelAiStandardFields;
@@ -31,7 +30,6 @@ public class ProductEntryService {
     private final SupplierProductRefService productRefs;
     private final SupplierIdentityResolutionService identities;
     private final AuditLogService audit;
-    private final ProductQueryService productQuery;
     private final org.springframework.transaction.PlatformTransactionManager transactions;
     private final EntryMedia media;
     private final EntryBook books;
@@ -167,10 +165,7 @@ public class ProductEntryService {
         }
         return processMedia(id,new ArrayList<>(ids.keySet()),(draft,target)->{
             db.queryForList("SELECT image_id FROM image_assets WHERE rspu_id=? AND is_primary AND deleted_at IS NULL FOR UPDATE",target);
-            var change=media.suggestion(id,draft,ids.get(draft),target);
-            String warning=productQuery.applyRecognition(target,change,false);
-            if (warning!=null && !warning.isBlank()) throw new BusinessException("六维建议需逐项核对");
-            media.adopted(ids.get(draft),change);
+            media.adopt(id,draft,ids.get(draft),target);
             return true;
         });
     }

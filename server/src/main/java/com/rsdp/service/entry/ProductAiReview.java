@@ -1,6 +1,7 @@
 package com.rsdp.service.entry;
 
 import com.rsdp.service.dictionary.DictResolverService;
+import com.rsdp.service.product.ProductQueryService;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rsdp.dto.request.ProductUpdateRequest;
@@ -19,6 +20,8 @@ public class ProductAiReview {
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private final DictResolverService dicts;
+    private final SmartAdoption smart;
+    private final ProductQueryService products;
     @org.springframework.beans.factory.annotation.Value("${rsdp.ai.mock.enabled:false}")
     private boolean mock;
     static final List<String> AXES=List.of("A","B","C","D","E","F");
@@ -105,10 +108,15 @@ public class ProductAiReview {
         EXISTS (SELECT FROM async_task a WHERE a.task_type IN ('entry_media','product_entry')
             AND a.input_data->>'rspuId'=p.rspu_id AND a.status IN ('pending','processing'))
         """;
-    static final String SAVED = """
-        NOT EXISTS (SELECT FROM unnest(ARRAY['A','B','C','D','E','F']) dim
-          WHERE coalesce(p.six_dim_tags->dim,'null'::jsonb) IN ('null'::jsonb,'[]'::jsonb,'""'::jsonb))
+    private static final String MISSING_AXIS = """
+        SELECT FROM unnest(ARRAY['A','B','C','D','E','F']) dim
+        WHERE coalesce(p.six_dim_tags->dim,'null'::jsonb) IN ('null'::jsonb,'[]'::jsonb,'""'::jsonb)
         """;
+    static final String SAVED = "NOT EXISTS (" + MISSING_AXIS + ")";
+    static final String EDITABLE = """
+        coalesce(p.manual_override_fields->'/sixDimTags'->>'active','false') <> 'true'
+        AND EXISTS (%s AND coalesce(p.manual_override_fields->('/sixDimTags/' || dim)->>'active','false') <> 'true')
+        """.formatted(MISSING_AXIS);
     static final String FAILED = "(coalesce(vision_step.failed,false) OR coalesce(vector_step.failed,false))";
     static final String LEGACY = """
         (i.ai_processed IS TRUE AND EXISTS (SELECT FROM ai_recognition ar JOIN async_task prior ON prior.task_id=ar.task_id
@@ -128,8 +136,7 @@ public class ProductAiReview {
             case "missing" -> "NOT ("+SAVED+")";
             case "running" -> RUNNING;
             case "failed" -> FAILED+" AND NOT "+RUNNING;
-            case "pending" -> READY+" AND NOT "+RUNNING+
-                " AND NOT ("+SAVED+") AND coalesce(p.manual_override_fields->'/sixDimTags'->>'active','false') <> 'true'";
+            case "pending" -> READY+" AND NOT "+RUNNING+" AND "+EDITABLE;
             case "noImage" -> "i.image_id IS NULL";
             case "unrecognized" -> "i.image_id IS NOT NULL AND NOT "+RUNNING+" AND advice.task_id IS NULL AND NOT "+LEGACY;
             default -> throw new BusinessException("不支持的识别状态");
@@ -171,7 +178,6 @@ public class ProductAiReview {
               (%s) AS running,(%s) AS saved,(%s) AS failed,(%s) AS legacy,
               (nullif(trim(p.product_type_code),'') IS NULL) AS empty_type,
               (p.product_type_code=coalesce(advice.result_data->>'knownType',advice.result_data->>'suggestedType',advice.result_data->>'productTypeCode')) AS same_type,
-              (coalesce(p.six_dim_tags,'{}'::jsonb)='{}'::jsonb) AS empty_tags,
               vision_step.task_id AS last_vision,vision_step.failed AS vision_failed,vector_step.failed AS vector_failed,
               vector_step.task_type='product_entry' AS legacy_vector,
               CASE WHEN vision_step.task_type='entry_media' THEN vision_step.error_message END AS vision_error,
@@ -185,7 +191,9 @@ public class ProductAiReview {
               p.manual_override_fields::text AS overrides,
               ar.model_name AS stored_model,ar.confidence AS stored_confidence,
               t.task_id AS "taskId",i.image_id AS "imageId",i.content_revision::bigint AS revision,t.status,t.progress,t.task_type AS "taskType",
-              coalesce(t.input_data->>'reviewMode',advice.input_data->>'reviewMode') AS mode,
+              CASE WHEN t.task_id IS NULL THEN NULL
+                WHEN coalesce(t.input_data->>'reviewMode',advice.input_data->>'reviewMode')='smart'
+                THEN 'smart' ELSE 'manual' END AS mode,
               EXISTS (SELECT FROM product_image_embedding v WHERE v.image_id=i.image_id
                 AND v.source_revision=i.content_revision AND v.profile_id=?) AS "vectorReady",
               (%s) AS "visionReady",t.input_data->>'recognize'='true' AS recognize,
@@ -218,12 +226,12 @@ public class ProductAiReview {
             var originals=com.rsdp.util.SixDimTags.read((String)row.remove("originals"));
             row.put("current",current);
             boolean sameType=Boolean.TRUE.equals(row.remove("same_type"));
-            boolean emptyTags=Boolean.TRUE.equals(row.remove("empty_tags"));
             boolean emptyType=Boolean.TRUE.equals(row.remove("empty_type"));
             // 标记过的字段即使已人工清空，也不能重新预选。
             var protectedFields=com.rsdp.util.ManualOverrideFields.activePointers((String)row.remove("overrides"));
-            boolean protectedReview=protectedFields.contains("/sixDimTags")
-                || (emptyType && protectedFields.contains("/productTypeCode"));
+            var pendingAxes=AXES.stream().filter(axis -> originals.getOrDefault(axis,List.of()).isEmpty()
+                && !protectedFields.contains("/sixDimTags/"+axis) && !protectedFields.contains("/sixDimTags")).toList();
+            row.put("pendingDimensions",pendingAxes);
             row.put("fillType",emptyType);
             boolean fillStyle=Boolean.TRUE.equals(row.remove("missing_style")) && !protectedFields.contains("/positioningLabel");
             row.put("fillStyle",fillStyle);
@@ -281,10 +289,20 @@ public class ProductAiReview {
                 var rejected=suggestions.keySet().stream().filter(key->verdicts.has(key)
                     && !"correct".equals(verdicts.path(key).asText())).toList();
                 row.put("adopted",result.hasNonNull("adoptedFields") || result.path("automatic").asBoolean());
-                var tags=com.rsdp.util.SixDimTags.read(result.path("sixDimSuggestions").toString());
+                var tags=new LinkedHashMap<>(suggestions);
+                tags.keySet().retainAll(AXES);
+                if (result.has("ambiguousDimensions")) row.put("ambiguousDimensions",result.get("ambiguousDimensions"));
+                // 后续 Excel 更新可能没有 fieldEdits，只有仍与采纳记录一致的值才标为自动保存。
+                row.put("automaticDimensions",AXES.stream().filter(axis -> {
+                    var saved=result.path("fieldSaves").path(axis);
+                    var actual=originals.getOrDefault(axis,List.of());
+                    return "automatic".equals(saved.path("mode").asText()) && !result.path("fieldEdits").has(axis)
+                        && !actual.isEmpty() && saved.path("value").equals(json.valueToTree(actual));
+                }).toList());
                 row.put("tags",tags);
-                row.put("unknownDimensions",AXES.stream().filter(key->!"clear".equals(result.path("sixDimCertainty").path(key).asText())
-                    && !"inferred".equals(result.path("sixDimCertainty").path(key).asText())).toList());
+                var levels=result.path("sixDimCertainty");
+                row.put("unknownDimensions",AXES.stream().filter(key -> !tags.containsKey(key)).toList());
+                row.put("inferredDimensions",AXES.stream().filter(key -> "inferred".equals(levels.path(key).asText())).toList());
                 row.put("automatic",result.path("automatic").asBoolean());
                 String note=result.path("autoNote").asText("");
                 boolean waiting=AUTO_WAIT.equals(note);
@@ -310,52 +328,37 @@ public class ProductAiReview {
                 row.put("styleCode",result.path("suggestedStyle").asText(""));
                 row.put("typeCode",result.path("suggestedType").asText(""));
                 row.put("typeName",result.path("suggestedTypeName").asText(""));
-                // predict 已校验并按证据优先级选出主选。同一维度允许多个兼容标签，不混入备选。
-                var dimensions=AXES;
-                var levels=result.path("sixDimCertainty");
-                var inferred=dimensions.stream().filter(key->"inferred".equals(levels.path(key).asText())).toList();
-                row.put("inferredDimensions",inferred);
-                tags.entrySet().removeIf(e->!"clear".equals(levels.path(e.getKey()).asText()) && !inferred.contains(e.getKey()));
-                // 完整建议仍按原策略处理。局部补全只允许人工确认预览过的空字段。
+                var conflicts=ProductAiFields.conflicts(result);
                 var missing=new ArrayList<String>();
-                if (!Boolean.TRUE.equals(row.get("running")) && !pending && (sameType || emptyType)
-                        && !result.hasNonNull("sixDimWarning")) {
-                    if (emptyType && !protectedFields.contains("/productTypeCode") && !row.get("typeCode").toString().isBlank())
-                        missing.add("type");
-                    if (fillStyle && !row.get("styleCode").toString().isBlank()) missing.add("style");
-                    if (!protectedReview && !(emptyType && rejected.contains("type"))) {
-                        for (String axis:AXES) {
-                            if (!rejected.contains(axis) && originals.getOrDefault(axis,List.of()).isEmpty() && !tags.getOrDefault(axis,List.of()).isEmpty())
-                                missing.add(axis);
-                        }
-                    }
+                boolean protectedType=emptyType && protectedFields.contains("/productTypeCode");
+                if (!Boolean.TRUE.equals(row.get("running")) && (sameType || emptyType)) {
+                    if (emptyType && !protectedType) missing.add("type");
+                    if (fillStyle) missing.add("style");
+                    if (!protectedType && (!emptyType || !rejected.contains("type"))) missing.addAll(pendingAxes);
                     for (String key:List.of("color","material","fabric","scene")) if (row.containsKey(key)) missing.add(key);
                 }
                 missing.retainAll(suggestions.keySet());
+                missing.removeAll(conflicts);
                 missing.removeAll(rejected);
-                // 旧任务也要复核，泛称和兜底词不能作为扶手椅的独立依据。
-                boolean verifyArms=SeatEvidence.needsReview(result,tags.get("C"));
-                if (verifyArms) {
+                if (SeatEvidence.needsReview(result,tags.get("C"))) {
                     missing.remove("C");
                     if ("ARMCHAIR".equals(row.get("typeCode"))) missing.remove("type");
                 }
-                row.put("missingFields",missing);
-                boolean complete=!verifyArms && dimensions.stream().allMatch(key->!tags.getOrDefault(key,List.of()).isEmpty()
-                    && ("clear".equals(levels.path(key).asText()) || inferred.contains(key)));
-                if (Boolean.TRUE.equals(row.get("running"))) row.put("reviewReason","新任务处理中");
+                row.put("missingFields",pending ? List.of() : missing);
+                if (pending) {
+                    row.put("autoFields",smart.select(result,missing,emptyType));
+                    row.put("reviewReason",AUTO_WAIT);
+                } else if (Boolean.TRUE.equals(row.get("running"))) row.put("reviewReason","新任务处理中");
+                else if (Boolean.TRUE.equals(row.get("saved"))) row.put("reviewReason","已有标注");
+                else if (pendingAxes.isEmpty()) row.put("reviewReason","已人工修订");
+                else if (protectedType) row.put("reviewReason","二级类型已人工清空，请核对剩余维度");
                 else if (!rejected.isEmpty()) row.put("reviewReason","抽检判错 "+String.join("、",rejected));
-                else if (!emptyTags) row.put("reviewReason",Boolean.TRUE.equals(row.get("saved"))?"已有标注":"六维部分已填，请人工补齐");
-                else if (protectedReview) row.put("reviewReason","已人工修订");
                 else if (!emptyType && !sameType) row.put("reviewReason","二级类型已变化");
-                else if (result.hasNonNull("sixDimWarning")) row.put("reviewReason","标签存在冲突");
-                else if (!complete || (fillStyle && row.get("styleCode").toString().isBlank()) || (emptyType && row.get("typeCode").toString().isBlank()))
+                else if (!conflicts.isEmpty()) row.put("reviewReason","标签存在冲突");
+                else if (pendingAxes.size()!=AXES.size()) row.put("reviewReason","六维部分已填，请人工补齐");
+                else if (!missing.containsAll(AXES) || (fillStyle && !missing.contains("style")) || (emptyType && !missing.contains("type")))
                     row.put("reviewReason",missing.isEmpty()?"缺少有效建议":"有部分建议待复核");
-                else {
-                    row.put("canAdopt",true);
-                    row.put("reliable",latest && !historical && withinWindow && inferred.isEmpty() && "high".equals(result.path("confidence").asText())
-                        && (!emptyType || "high".equals(result.path("typeConfidence").asText()))
-                        && result.has("ambiguous") && !result.path("ambiguous").asBoolean(true));
-                }
+                else row.put("canAdopt",true);
             } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
                 row.put("reviewReason","建议数据异常");
             }
@@ -367,11 +370,20 @@ public class ProductAiReview {
         return rows;
     }
 
-
-    ProductUpdateRequest fill(Map<String,Object> row,List<String> fields) {
+    void fill(Map<String,Object> row,List<String> fields) {
         if (mock || fields==null || fields.isEmpty() || !(row.get("missingFields") instanceof List<?> allowed)
                 || !allowed.containsAll(fields) || new HashSet<>(fields).size()!=fields.size())
             throw new BusinessException("可补字段已变化，请重新预览");
+        save(row,fields,false);
+    }
+
+    boolean saveAutomatic(Map<String,Object> row) {
+        if (mock || !(row.get("autoFields") instanceof List<?> fields) || fields.isEmpty()) return false;
+        save(row,fields,true);
+        return true;
+    }
+
+    private ProductUpdateRequest changes(Map<String,Object> row,List<?> fields) {
         var change=new ProductUpdateRequest();
         if (fields.contains("type")) change.setProductTypeCode((String)row.get("typeCode"));
         if (fields.contains("style")) change.setStyleCodes(List.of((String)row.get("styleCode")));
@@ -382,8 +394,8 @@ public class ProductAiReview {
         var axes=new LinkedHashMap<String,List<String>>();
         for (String key:AXES) if (fields.contains(key)) axes.put(key,values((Map<?,?>)row.get("tags"),key));
         if (!axes.isEmpty()) {
-            if (allowed.contains("type") && !fields.contains("type")) throw new BusinessException("请先确认六维适用的二级类型");
-            change.setSixDimTags(merge(row,axes));
+            if (Boolean.TRUE.equals(row.get("fillType")) && !fields.contains("type")) throw new BusinessException("请先确认六维适用的二级类型");
+            change.setSixDimTagChanges(axes);
         }
         return change;
     }
@@ -392,26 +404,11 @@ public class ProductAiReview {
         return ((List<?>)row.get(key)).stream().map(Object::toString).toList();
     }
 
-    private Map<String,List<String>> merge(Map<String,Object> row,Map<String,List<String>> additions) {
-        // 调用者已经锁定主档。严校验原值，防止把畸形存量当作空值覆盖。
-        String raw=db.queryForObject("SELECT six_dim_tags::text FROM rspu_master WHERE rspu_id=?",String.class,row.get("rspuId"));
-        var values=com.rsdp.util.SixDimTags.input(com.rsdp.util.SixDimTags.parse(raw));
-        values.putAll(additions);
-        return values;
-    }
-
-    void adopted(String taskId,ProductUpdateRequest change,List<String> selected,boolean automatic) {
-        var fields=new LinkedHashSet<String>();
-        if (selected!=null) fields.addAll(selected);
-        else {
-            if (change.getSixDimTags()!=null) fields.addAll(change.getSixDimTags().keySet());
-            if (change.getStyleCodes()!=null) fields.add("style");
-            if (change.getProductTypeCode()!=null) fields.add("type");
-            if (change.getColorPrimaryName()!=null) fields.add("color");
-            if (change.getMaterialTags()!=null) fields.add("material");
-            if (change.getFabricTags()!=null) fields.add("fabric");
-            if (change.getSceneTags()!=null) fields.add("scene");
-        }
+    private void save(Map<String,Object> row,List<?> fields,boolean automatic) {
+        var change=changes(row,fields);
+        String warning=products.applyRecognition((String)row.get("rspuId"),change,automatic);
+        if (warning!=null && !warning.isBlank()) throw new BusinessException("六维建议需逐项核对");
+        String fieldNames=json.valueToTree(fields).toString();
         // 在主档事务内读回实际保存值。局部补齐只记录选择的轴，不把合并前的已有值算进采纳。
         int written=db.update("""
             WITH actual AS (
@@ -431,22 +428,18 @@ public class ProductAiReview {
                 coalesce(a.result_data->'adoptedFields','[]'::jsonb) || ?::jsonb) t(k)))
             FROM actual WHERE a.task_id=actual.task_id
             """,automatic?"automatic":"manual",com.rsdp.security.SecurityOperatorContext.currentUsername(),
-            json.valueToTree(fields).toString(),taskId,json.valueToTree(fields).toString());
+            fieldNames,row.get("suggestionTaskId"),fieldNames);
         if (written!=1) throw new BusinessException("建议来源已变化，请刷新");
     }
 
-    ProductUpdateRequest change(Map<String,Object> row,String taskId,boolean extras) {
+    void adopt(Map<String,Object> row,String taskId,boolean extras) {
         if (mock || taskId==null || !taskId.equals(row.get("suggestionTaskId")) || !Boolean.TRUE.equals(row.get("canAdopt")))
             throw new BusinessException("建议已变化或缺少有效信息，请核对");
-        var request=new ProductUpdateRequest();
-        if (Boolean.TRUE.equals(row.get("fillStyle"))) request.setStyleCodes(List.of(row.get("styleCode").toString()));
-        if (Boolean.TRUE.equals(row.get("fillType"))) request.setProductTypeCode(row.get("typeCode").toString());
-        request.setSixDimTags(json.convertValue(row.get("tags"),new com.fasterxml.jackson.core.type.TypeReference<Map<String,List<String>>>() {}));
-        if (extras) {
-            request.setColorPrimaryName((String)row.get("color"));
-            if (row.get("fabric") instanceof List<?> codes) request.setFabricTags(codes.stream().map(Object::toString).toList());
-            if (row.get("scene") instanceof List<?> codes) request.setSceneTags(codes.stream().map(Object::toString).toList());
-        }
-        return request;
+        var fields=new ArrayList<>(AXES);
+        if (Boolean.TRUE.equals(row.get("fillStyle"))) fields.add("style");
+        if (Boolean.TRUE.equals(row.get("fillType"))) fields.add("type");
+        if (extras) for (String key:List.of("color","fabric","scene"))
+            if (row.containsKey(key)) fields.add(key);
+        fill(row,fields);
     }
 }

@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(properties={
     "rsdp.ai.auto-adopt-scopes=approved-model/DT,approved-model/DT/color","spring.data.redis.enabled=false","spring.profiles.active=entry-test","spring.datasource.url=jdbc:postgresql://127.0.0.1:55489/entry_test",
     "spring.datasource.username=rsdp","spring.datasource.password=rsdp","spring.flyway.enabled=false",
-    "rsdp.order.invite-secret=isolated-entry-test-only-never-for-production","rsdp.ai.model=disabled","rsdp.ai.embedding-model=disabled","rsdp.ai.embedding-base-url=http://127.0.0.1:1","rsdp.ai.base-url=http://127.0.0.1:1","spring.ai.dashscope.api-key=test",
+    "rsdp.order.invite-secret=isolated-entry-test-only-never-for-production","rsdp.ai.model=approved-model","rsdp.ai.embedding-model=disabled","rsdp.ai.embedding-base-url=http://127.0.0.1:1","rsdp.ai.base-url=http://127.0.0.1:1","spring.ai.dashscope.api-key=test",
     "storage.type=local","storage.local-path=target/isolated-entry",
     "mybatis-plus.type-handlers-package=com.rsdp.config.typehandler"})
 class EntryExcelIT extends CatalogPriceChecks {
@@ -440,7 +440,8 @@ class EntryExcelIT extends CatalogPriceChecks {
     private Map<String,Object> awaitMedia(String batch) throws Exception {
         for(int i=0;i<200;i++) {
             var jobs=service.analysis(batch);
-            if (!jobs.isEmpty() && !List.of("pending","processing").contains(jobs.getFirst().get("status")))
+            if (!jobs.isEmpty() && !Boolean.TRUE.equals(jobs.getFirst().get("autoPending"))
+                    && !List.of("pending","processing").contains(jobs.getFirst().get("status")))
                 return jobs.getFirst();
             Thread.sleep(100);
         }
@@ -460,16 +461,17 @@ class EntryExcelIT extends CatalogPriceChecks {
         imageEntry(process,existingStyle,false);
     }
 
-    @Test void catalogFirstRecognitionReturnsToExcelWithoutPreselecting() throws Exception {
-        imageEntry(true,false,false,true);
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})
+    void catalogFirstRecognitionRestoresDraftModeWithoutAutoAdoption(boolean smart) throws Exception {
+        imageEntry(true,false,smart,true);
     }
 
     private void imageEntry(boolean process,boolean existingStyle,boolean smart) throws Exception {
         imageEntry(process,existingStyle,smart,false);
     }
 
-    private void imageEntry(boolean process,boolean existingStyle,boolean smart,boolean deferred) throws Exception {
-        login();
+    private ExcelAiMappingRequest uploadPicture(String category,String name,int pixel) throws Exception {
         try(var book=new XSSFWorkbook()) {
             var sheet=book.createSheet("单品");
             var head=sheet.createRow(0);
@@ -477,12 +479,12 @@ class EntryExcelIT extends CatalogPriceChecks {
             for(String h:List.of("型号","名称","尺寸","出厂价","图片")) head.createCell(col++).setCellValue(h);
             var row=sheet.createRow(1);
             row.createCell(0).setCellValue("PIC-"+System.nanoTime());
-            row.createCell(1).setCellValue("扶手椅");
+            row.createCell(1).setCellValue(name);
             row.createCell(2).setCellValue("800*700*900mm");
             row.createCell(3).setCellValue(120);
             var sample=new java.awt.image.BufferedImage(320,320,java.awt.image.BufferedImage.TYPE_INT_RGB);
             // 每组业务场景独立触发模拟的首次向量失败，避免复用上一场景成功写入的同图向量。
-            sample.setRGB(0, 0, (existingStyle ? 0xff0000 : 0) | (smart ? 0xff00 : 0) | (deferred ? 0xff : 0x77));
+            sample.setRGB(0, 0, pixel);
             var bytes=new ByteArrayOutputStream();
             javax.imageio.ImageIO.write(sample,"png",bytes);
             var anchor=book.getCreationHelper().createClientAnchor();
@@ -496,7 +498,6 @@ class EntryExcelIT extends CatalogPriceChecks {
             book.write(out);
             var upload=service.upload(new MockMultipartFile("file","单品.xlsx","application/octet-stream",out.toByteArray()),0);
             String id=upload.getBatchId();
-            String hash=excel.getPreviewRowImages(id,2).getFirst().getContentHash();
             var r=new ExcelAiMappingRequest();
             r.setBatchId(id);
             r.setDefaultFactoryCode("T001");
@@ -504,8 +505,71 @@ class EntryExcelIT extends CatalogPriceChecks {
             r.setMapping(Map.of("型号","externalCode","名称","productName","尺寸","dimensions"));
             r.setDefaultProductLevel("A");
             r.setCategoryMode(CategoryMode.SINGLE);
-            r.setCategoryHint("FS");
+            r.setCategoryHint(category);
             r.setSelectedPriceColumns(List.of("出厂价"));
+            return r;
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"smart","manual"})
+    void confirmedImageUsesSelectedModeWithoutWaitingForVectorRetry(String mode) throws Exception {
+        login();
+        try {
+            models.resetAll();
+            models.stubFor(post(urlEqualTo("/embed")).willReturn(aResponse().withStatus(400)));
+            var json=new com.fasterxml.jackson.databind.ObjectMapper();
+            var labels=Map.of("categoryCode","DT","productType","ROUND_DINING_TABLE","confidence","high",
+                "sixDimTags",Map.of("A","DT-圆桌","B","DT-厚台面","C","DT-圆角边","D","DT-粗柱腿"),
+                "sixDimCertainty",Map.of("A","clear","B","inferred","C","clear","D","unknown"),
+                "sixDimAlternatives",Map.of("C",List.of("DT-直角边")));
+            String response=json.writeValueAsString(Map.of("choices",List.of(Map.of("message",
+                Map.of("role","assistant","content",json.writeValueAsString(labels))))));
+            models.stubFor(post(urlEqualTo("/chat/completions")).willReturn(okJson(response)));
+            var mapping=uploadPicture("DT","圆餐桌",mode.hashCode());
+            var id=mapping.getBatchId();
+            var saved=service.save(new EntryTaskRequest(0,mapping,Map.of(),null,true,true,null,mode));
+            var preview=service.preview(id,new EntryTaskRequest.Selection(saved.revision(),List.of(saved.drafts().getFirst().id())));
+            service.confirm(id,new EntryTaskRequest.Confirm(preview.token(),UUID.randomUUID()));
+            var row=awaitMedia(id);
+            assertEquals("partial_success",row.get("status"),row.toString());
+            assertEquals(true,row.get("visionReady"));
+            assertEquals("ROUND_DINING_TABLE",row.get("typeCode"));
+            assertEquals(List.of("C"),json.convertValue(row.get("ambiguousDimensions"),List.class));
+            var automatic="smart".equals(mode);
+            assertEquals(automatic?List.of("A"):List.of(),row.get("automaticDimensions"),row.toString());
+            assertEquals(automatic?5:6,((List<?>)row.get("pendingDimensions")).size());
+            assertTrue(((List<?>)row.get("missingFields")).containsAll(List.of("B","C")));
+            assertFalse(((List<?>)row.get("missingFields")).contains("D"));
+            if (automatic) {
+                String target=(String)row.get("rspuId");
+                db.update("UPDATE rspu_master SET six_dim_tags=jsonb_build_object('A',jsonb_build_array('DT-方桌')) WHERE rspu_id=?",target);
+                assertEquals(List.of(),service.analysis(id).getFirst().get("automaticDimensions"));
+                products.updateSixDimTag(target,"A",List.of());
+                var cleared=service.analysis(id).getFirst();
+                assertEquals(List.of(),cleared.get("automaticDimensions"));
+                assertEquals(List.of("B","C","D","E","F"),cleared.get("pendingDimensions"));
+                assertFalse(((List<?>)cleared.get("missingFields")).contains("A"));
+                assertTrue(((List<?>)cleared.get("missingFields")).contains("B"));
+                assertFalse(Boolean.TRUE.equals(cleared.get("canAdopt")));
+                var clearType=new ProductUpdateRequest();
+                clearType.setProductTypeCode("");
+                products.updateProduct(target,clearType);
+                var untyped=service.analysis(id).getFirst();
+                assertEquals("二级类型已人工清空，请核对剩余维度",untyped.get("reviewReason"));
+                assertTrue(Collections.disjoint((List<?>)untyped.get("missingFields"),List.of("type","B","C")));
+            }
+            models.verify(2,postRequestedFor(urlEqualTo("/chat/completions")));
+        } finally { SecurityContextHolder.clearContext(); }
+    }
+
+    private void imageEntry(boolean process,boolean existingStyle,boolean smart,boolean deferred) throws Exception {
+        login();
+        try {
+            int pixel=(existingStyle ? 0xff0000 : 0) | (smart ? 0xff00 : 0) | (deferred ? 0xff : 0x77);
+            var r=uploadPicture("FS","扶手椅",pixel);
+            String id=r.getBatchId();
+            String hash=excel.getPreviewRowImages(id,2).getFirst().getContentHash();
             var spec=new EntryTaskRequest.Specification(null,null,"mm","variant",List.of(),false,"single",List.of(),
                 Map.of(hash,new EntryTaskRequest.Picture("scene",List.of(),false)));
             if (process) {
@@ -538,7 +602,9 @@ class EntryExcelIT extends CatalogPriceChecks {
                     assertEquals(1,submitted.processed(),submitted.toString());
                     var first=awaitMedia(id);
                     assertEquals(draft,first.get("draft"));
-                    assertEquals("suggest",first.get("mode"));
+                    assertEquals(smart?"smart":"manual",first.get("mode"));
+                    assertNull(db.queryForObject("SELECT input_data->>'reviewOwner' FROM async_task WHERE task_id=?",
+                        String.class,first.get("taskId")));
                     assertEquals(true,first.get("visionReady"));
                     assertEquals(draft.toString(),db.queryForObject("SELECT input_data->>'entryDraft' FROM async_task WHERE task_id=?",
                         String.class,first.get("taskId")));
@@ -570,7 +636,7 @@ class EntryExcelIT extends CatalogPriceChecks {
                 var done=awaitMedia(id);
                 assertEquals("done",done.get("status"),done.toString());
                 models.verify(embeddingCalls+(existingStyle?0:1),postRequestedFor(urlEqualTo("/embed")));
-                assertEquals(mode,done.get("mode"));
+                assertEquals(smart?"smart":"manual",done.get("mode"));
                 assertEquals(true,done.get("vectorReady"));
                 assertEquals(true,done.get("visionReady"));
                 assertEquals(1,db.queryForObject("SELECT count(*) FROM product_image_embedding WHERE image_id=?",Integer.class,image));
@@ -595,7 +661,7 @@ class EntryExcelIT extends CatalogPriceChecks {
                 assertEquals(false,service.analysis(id).getFirst().get("vectorReady"));
                 assertEquals(1,service.fillMissing(id,fill).processed());
                 var filled=awaitMedia(id);
-                assertEquals(mode,filled.get("mode"));
+                assertEquals(smart?"smart":"manual",filled.get("mode"));
                 assertEquals(true,filled.get("visionReady"));
                 assertEquals(true,filled.get("vectorReady"));
                 models.verify(calls,postRequestedFor(urlEqualTo("/chat/completions")));
@@ -647,7 +713,7 @@ class EntryExcelIT extends CatalogPriceChecks {
                 var other=java.util.UUID.randomUUID();
                 var preview=productAi.preview(List.of(target)).getFirst();
                 assertEquals(true,preview.get("canAdopt"));
-                assertEquals(false,preview.get("reliable"));
+                assertEquals(List.of(),preview.get("automaticDimensions"));
                 var list=new com.rsdp.dto.request.ProductListRequest();
                 list.setEntryBatch(id);
                 list.setViewMode("full");
@@ -699,34 +765,7 @@ class EntryExcelIT extends CatalogPriceChecks {
                 var stale=new ProductAiService.Selection(target,selection.taskId(),image,selection.revision()+1);
                 assertEquals(0,productAi.execute(new ProductAiService.Command(ProductAiService.Action.adopt,List.of(stale),false)).processed());
                 if (smart) {
-                    db.update("UPDATE rspu_master SET color_primary_name=null, color_primary_hsv=null WHERE rspu_id=?",target);
-                    db.update("""
-                        UPDATE async_task SET input_data=input_data || jsonb_build_object('reviewMode','smart'),
-                        result_data=result_data || jsonb_build_object('model','approved-model','confidence','high','typeConfidence','high',
-                        'ambiguous',false,'color','米白') WHERE task_id=?
-                        """,selection.taskId());
-                    var ready=new EntryMediaProcessor.SmartReview(selection.taskId(),target,"entry","entry");
-                    productAi.onSmartReview(ready);
-                    assertEquals(false,productAi.preview(List.of(target)).getFirst().get("saved"),"含推测维度不得自动采纳");
-                    db.update("UPDATE async_task SET result_data=jsonb_set(result_data,'{sixDimCertainty,D}',to_jsonb('clear'::text)) WHERE task_id=?",selection.taskId());
-                    db.update("""
-                        UPDATE async_task SET completed_at=now()-interval '10 minutes',
-                          result_data=result_data || jsonb_build_object('autoNote',?::text) WHERE task_id=?
-                        """,ProductAiReview.AUTO_WAIT,selection.taskId());
-                    var expired=service.analysis(id).getFirst();
-                    assertEquals(false,expired.get("autoPending"));
-                    assertEquals(true,expired.get("canAdopt"));
-                    assertTrue(expired.get("autoNote").toString().contains("超时"));
-                    productAi.onSmartReview(ready);
-                    assertEquals(false,productAi.preview(List.of(target)).getFirst().get("saved"));
-                    db.update("UPDATE async_task SET completed_at=now() WHERE task_id=?",selection.taskId());
-                    productAi.onSmartReview(new EntryMediaProcessor.SmartReview(selection.taskId(),target,"entry","not-owner"));
-                    assertEquals(false,productAi.preview(List.of(target)).getFirst().get("saved"));
-                    productAi.onSmartReview(ready);
-                    var applied=productAi.preview(List.of(target)).getFirst();
-                    assertEquals(true,applied.get("automatic"),applied.toString());
-                    assertEquals("米白",db.queryForObject("SELECT color_primary_name FROM rspu_master WHERE rspu_id=?",String.class,target));
-                    assertEquals(false,db.queryForObject("SELECT coalesce(manual_override_fields->'/sixDimTags'->>'active','false')='true' FROM rspu_master WHERE rspu_id=?",Boolean.class,target));
+                    verifySmartReview(selection,filter);
                 } else if (existingStyle) {
                     // 新一轮视觉任务失败且未携带草稿，旧建议仍可手动采纳，不能重复收费。
                     String failed=UUID.randomUUID().toString();
@@ -800,7 +839,7 @@ class EntryExcelIT extends CatalogPriceChecks {
                     String code=db.queryForObject("SELECT rspu_code FROM rspu_master WHERE rspu_id=?",String.class,target);
                     db.update("""
                         UPDATE rspu_master SET six_dim_tags=six_dim_tags-'D',color_primary_name=NULL,
-                            manual_override_fields=(manual_override_fields-'/sixDimTags') || '{"/colorPrimaryName":{"active":true}}'::jsonb
+                            manual_override_fields=(manual_override_fields-'/sixDimTags/D') || '{"/colorPrimaryName":{"active":true}}'::jsonb
                         WHERE rspu_id=?
                         """,target);
                     db.update("UPDATE async_task SET result_data=result_data || jsonb_build_object('color','米白') WHERE task_id=?",selection.taskId());
@@ -837,7 +876,7 @@ class EntryExcelIT extends CatalogPriceChecks {
                     assertEquals(1,retry.processed(),retry.toString());
                     var recovered=awaitMedia(id);
                     assertEquals(draft,recovered.get("draft"));
-                    assertEquals("suggest",recovered.get("mode"));
+                    assertEquals("manual",recovered.get("mode"));
                     assertEquals(false,recovered.get("recognize"));
                     assertEquals(true,recovered.get("vectorReady"));
                     models.verify(calls,postRequestedFor(urlEqualTo("/chat/completions")));
@@ -857,6 +896,59 @@ class EntryExcelIT extends CatalogPriceChecks {
             assertThrows(com.rsdp.exception.BusinessException.class,()->service.supplement(id,approval));
             assertEquals(1,service.get(id).drafts().getFirst().attempts());
         } finally { SecurityContextHolder.clearContext(); }
+    }
+
+    private void verifySmartReview(ProductAiService.Selection selection, AiReportQuery filter) {
+        String target=selection.rspuId(), task=selection.taskId();
+        db.update("UPDATE rspu_master SET color_primary_name=null,color_primary_hsv=null WHERE rspu_id=?",target);
+        db.update("""
+            UPDATE async_task SET completed_at=now()-interval '10 minutes',
+              input_data=input_data || '{"reviewMode":"smart","reviewOwner":"entry"}'::jsonb,
+              result_data=result_data || jsonb_build_object('model','approved-model','confidence','high',
+                'typeConfidence','high','ambiguousDimensions',jsonb_build_array('E'),'color','米白','autoNote',?::text)
+            WHERE task_id=?
+            """,ProductAiReview.AUTO_WAIT,task);
+        var ready=new EntryMediaProcessor.SmartReview(task,target,"entry","entry");
+        var expired=service.analysis(filter.batch()).getFirst();
+        assertEquals(false,expired.get("autoPending"));
+        assertEquals(true,expired.get("canAdopt"));
+        assertTrue(expired.get("autoNote").toString().contains("超时"));
+        productAi.onSmartReview(ready);
+        assertNull(db.queryForObject("SELECT six_dim_tags->>'A' FROM rspu_master WHERE rspu_id=?",String.class,target));
+
+        String start="UPDATE async_task SET completed_at=now(),result_data=result_data || jsonb_build_object('autoNote',?::text) WHERE task_id=?";
+        db.update(start,ProductAiReview.AUTO_WAIT,task);
+        productAi.onSmartReview(new EntryMediaProcessor.SmartReview(task,target,"entry","not-owner"));
+        assertNull(db.queryForObject("SELECT six_dim_tags->>'A' FROM rspu_master WHERE rspu_id=?",String.class,target));
+        db.update(start,ProductAiReview.AUTO_WAIT,task);
+        var waiting=service.analysis(filter.batch()).getFirst();
+        assertEquals(true,waiting.get("autoPending"));
+        assertEquals(List.of(),waiting.get("missingFields"));
+        assertFalse(Boolean.TRUE.equals(waiting.get("canAdopt")));
+        productAi.onSmartReview(ready);
+        productAi.onSmartReview(ready);
+        var partial=productAi.preview(List.of(target)).getFirst();
+        assertEquals(List.of("A","B","C","F"),partial.get("automaticDimensions"),partial.toString());
+        assertEquals(List.of("D","E"),partial.get("pendingDimensions"));
+        assertEquals(false,partial.get("saved"));
+        assertEquals(true,partial.get("automatic"));
+        assertEquals("米白",db.queryForObject("SELECT color_primary_name FROM rspu_master WHERE rspu_id=?",String.class,target));
+        assertEquals(1L,productAi.report(filter).summary().get("pending"));
+        for (String axis:List.of("D","E")) {
+            var part=new ProductAiService.Selection(target,task,selection.imageId(),selection.revision(),List.of(axis));
+            var command=new ProductAiService.Command(ProductAiService.Action.fill,List.of(part),false);
+            assertEquals(1,productAi.execute(command).processed());
+            assertEquals(0,productAi.execute(command).processed());
+        }
+        var applied=productAi.preview(List.of(target)).getFirst();
+        assertEquals(true,applied.get("saved"));
+        assertEquals(partial.get("automaticDimensions"),applied.get("automaticDimensions"));
+        assertEquals(List.of(),applied.get("pendingDimensions"));
+        assertEquals(0L,productAi.report(filter).summary().get("pending"));
+        var marks=db.queryForObject("SELECT manual_override_fields::text FROM rspu_master WHERE rspu_id=?",String.class,target);
+        assertEquals(List.of("/sixDimTags/D","/sixDimTags/E"),com.rsdp.util.ManualOverrideFields.activePointers(marks)
+            .stream().filter(k->k.startsWith("/sixDimTags")).toList());
+        assertEquals("manual",db.queryForObject("SELECT result_data#>>'{fieldSaves,D,mode}' FROM async_task WHERE task_id=?",String.class,task));
     }
 
     private void verifyTypeCorrection(AiReportQuery filter,ProductAiService.Selection selection) {

@@ -2,7 +2,6 @@ package com.rsdp.service.entry;
 
 import com.rsdp.service.ai.AiCallLedger;
 import com.rsdp.service.identity.SecurityUserDetailsService;
-import com.rsdp.service.product.ProductQueryService;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.rsdp.entity.RspuMaster;
@@ -14,7 +13,6 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -36,17 +34,9 @@ public class ProductAiService {
     private final ProductAiReview reviews;
     private final EntryMedia media;
     private final DataScopeHelper access;
-    private final ProductQueryService query;
     private final SecurityUserDetailsService users;
     private final PlatformTransactionManager transactions;
     private final JdbcTemplate db;
-
-    @Value("${rsdp.ai.auto-adopt-scopes:}")
-    private String scopes;
-    @Value("${rsdp.ai.auto-review-fields:}")
-    private String manualFields="";
-    @Value("${rsdp.ai.mock.enabled:false}")
-    private boolean mock;
 
     public record Selection(@NotBlank @Size(max=64) String rspuId,@Size(max=64) String taskId,
                             @Size(max=64) String imageId,Long revision,
@@ -163,12 +153,11 @@ public class ProductAiService {
         }
         if (command.action()==Action.fill) {
             if (item.taskId()==null) throw new BusinessException("缺少建议版本");
-            var change=reviews.fill(row,item.fields());
-            apply(row,item.taskId(),change,false,item.fields());
+            reviews.fill(row,item.fields());
             return;
         }
         if (command.action()==Action.adopt) {
-            save(row,item.taskId(),false,command.extras());
+            reviews.adopt(row,item.taskId(),command.extras());
             return;
         }
         if (command.action()==Action.retry) {
@@ -180,43 +169,12 @@ public class ProductAiService {
         media.queueCatalog(id,row,true,false);
     }
 
-    private void save(Map<String,Object> row,String taskId,boolean automatic,boolean extras) {
-        var request=reviews.change(row,taskId,extras);
-        if (automatic) {
-            String scope=row.get("model")+"/"+row.get("category")+"/";
-            var permitted=Arrays.stream(scopes.split(",")).map(String::strip).toList();
-            if (!permitted.contains(scope+"color") || ProductAiFields.manual(manualFields,row,"color")) request.setColorPrimaryName(null);
-            if (!permitted.contains(scope+"fabric") || ProductAiFields.manual(manualFields,row,"fabric")) request.setFabricTags(null);
-            if (!permitted.contains(scope+"scene") || ProductAiFields.manual(manualFields,row,"scene")) request.setSceneTags(null);
-        }
-        apply(row,taskId,request,automatic,null);
-    }
-
-    private void apply(Map<String,Object> row,String taskId,com.rsdp.dto.request.ProductUpdateRequest request,
-                       boolean automatic,List<String> fields) {
-        var warning=query.applyRecognition((String)row.get("rspuId"),request,automatic);
-        if (warning!=null && !warning.isBlank()) throw new BusinessException("六维建议需逐项核对");
-        reviews.adopted(taskId,request,fields,automatic);
-    }
-
-    boolean allowed(Map<String,Object> row) {
-        if (ProductAiReview.AXES.stream().anyMatch(k->ProductAiFields.manual(manualFields,row,k))
-            || Boolean.TRUE.equals(row.get("fillType")) && ProductAiFields.manual(manualFields,row,"type")
-            || Boolean.TRUE.equals(row.get("fillStyle")) && ProductAiFields.manual(manualFields,row,"style")) return false;
-        return !mock && row.get("model") instanceof String model && !model.isBlank() && !"disabled".equalsIgnoreCase(model)
-            && Boolean.TRUE.equals(row.get("canAdopt")) && Boolean.TRUE.equals(row.get("reliable"))
-            && "done".equals(row.get("status")) && "smart".equals(row.get("mode"))
-            && Arrays.stream(scopes.split(",")).map(String::strip)
-                .anyMatch(key->key.equals(row.get("model")+"/"+row.get("category")));
-    }
-
-    /** 异步完成后重新加载操作人和权限。未验收或失权时保留建议，不影响识别结果。 */
+    /** 仅首次录入的当前主图可自动补空。锁内重新校验操作人、来源、建议和逐维保护。 */
     @EventListener
     public void onSmartReview(EntryMediaProcessor.SmartReview event) {
         var previous=SecurityContextHolder.getContext();
-        String note="未达到已验收的自动采纳条件，请人工复核";
+        String note="未满足智能采纳条件，请人工复核";
         try {
-            if (!allowed(reviews.one(event.target()))) return;
             var user=users.loadUserByUsername(event.username());
             if (!user.isEnabled()) return;
             var context=SecurityContextHolder.createEmptyContext();
@@ -224,29 +182,34 @@ public class ProductAiService {
             SecurityContextHolder.setContext(context);
             if (!event.owner().equals(SecurityOperatorContext.currentUserId())
                 || !SecurityOperatorContext.hasAuthority("product:update") || !SecurityOperatorContext.hasAuthority("product:import")) return;
-            new TransactionTemplate(transactions).executeWithoutResult(status->{
-                var row=lock(event.target());
-                if (!allowed(row) || !Boolean.TRUE.equals(db.queryForObject("""
-                    SELECT EXISTS (SELECT FROM product_entry_task e JOIN product_entry_draft d USING(task_id)
-                        JOIN rspu_factory_mapping m ON m.factory_code=e.factory_code AND m.rspu_id=d.target_id AND m.status='active'
-                        WHERE d.draft_id=? AND e.owner_id=? AND d.target_id=? AND d.state='done' AND e.source_kind='excel')
-                    """,Boolean.class,row.get("draft"),event.owner(),event.target())))
-                    throw new BusinessException("录入来源已变更");
-                save(row,event.taskId(),true,true);
-                if (db.update("""
-                    UPDATE async_task SET result_data=(result_data-'autoNote') || jsonb_build_object('automatic',true)
-                    WHERE task_id=? AND completed_at > clock_timestamp()-make_interval(secs => ?)
-                    """,event.taskId(),ProductAiReview.AUTO_SECONDS)!=1)
-                    throw new BusinessException("智能采纳超时，已转人工复核");
-            });
-            note=null;
+            if (Boolean.TRUE.equals(new TransactionTemplate(transactions).execute(status -> adoptSmart(event)))) note=null;
         } catch (RuntimeException ex) {
             log.warn("自动采纳转人工 task={}",event.taskId(),ex);
             note="权限、商品或建议需重新核对";
         } finally {
             SecurityContextHolder.setContext(previous);
-            if (note!=null) db.update("UPDATE async_task SET result_data=result_data || jsonb_build_object('autoNote',?::text) WHERE task_id=?",
-                note,event.taskId());
+            if (note!=null) db.update("""
+                UPDATE async_task SET result_data=result_data || jsonb_build_object('autoNote',?::text)
+                WHERE task_id=? AND result_data->>'autoNote'=?
+                """,note,event.taskId(),ProductAiReview.AUTO_WAIT);
         }
+    }
+
+    private boolean adoptSmart(EntryMediaProcessor.SmartReview event) {
+        var row=lock(event.target());
+        if (!event.taskId().equals(row.get("taskId")) || !Boolean.TRUE.equals(row.get("autoPending"))) return false;
+        if (!Boolean.TRUE.equals(db.queryForObject("""
+            SELECT EXISTS (SELECT FROM product_entry_task e JOIN product_entry_draft d USING(task_id)
+                JOIN rspu_factory_mapping m ON m.factory_code=e.factory_code AND m.rspu_id=d.target_id AND m.status='active'
+                WHERE d.draft_id=? AND e.owner_id=? AND d.target_id=? AND d.state='done' AND e.source_kind='excel')
+            """,Boolean.class,row.get("draft"),event.owner(),event.target()))) return false;
+        if (!reviews.saveAutomatic(row)) return false;
+        if (db.update("""
+            UPDATE async_task SET result_data=(result_data-'autoNote') || jsonb_build_object('automatic',true)
+            WHERE task_id=? AND input_data->>'reviewOwner'=? AND result_data->>'autoNote'=?
+              AND completed_at > clock_timestamp()-make_interval(secs => ?)
+            """,event.taskId(),event.owner(),ProductAiReview.AUTO_WAIT,ProductAiReview.AUTO_SECONDS)!=1)
+            throw new BusinessException("智能采纳已过期，请人工复核");
+        return true;
     }
 }

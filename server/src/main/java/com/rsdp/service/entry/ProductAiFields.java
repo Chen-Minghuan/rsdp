@@ -36,9 +36,12 @@ final class ProductAiFields {
         return out;
     }
 
-    // 仅可缩小验收范围。基础项需整组保存，任一要求人工即整组转人工。
-    static boolean manual(String config,Map<String,Object> row,String field) {
-        String prefix=row.get("model")+"/"+row.get("category")+"/";
-        return Arrays.stream(config.split(",")).map(String::strip).anyMatch((prefix+field)::equals);
+    static Set<String> conflicts(JsonNode result) {
+        if (!result.hasNonNull("sixDimWarning")) return Set.of();
+        var blocked = new HashSet<String>();
+        result.path("conflictDimensions").forEach(axis -> blocked.add(axis.asText()));
+        blocked.retainAll(ProductAiReview.AXES);
+        // 老任务只有整组警告，不能据此推断其余维度安全。
+        return blocked.isEmpty() ? Set.copyOf(ProductAiReview.AXES) : blocked;
     }
 }

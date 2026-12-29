@@ -16,10 +16,11 @@ class ProductAiFieldsTest {
             (com.fasterxml.jackson.databind.node.ObjectNode)node).keySet());
     }
 
-    @Test void manualVetoIsScopedToOneModelCategoryAndField() {
-        Map<String,Object> row=Map.of("model","test","category","FS");
-        assertTrue(ProductAiFields.manual(" other/FS/type, test/FS/A ",row,"A"));
-        assertFalse(ProductAiFields.manual("test/DT/A,test/FS/style",row,"A"));
-        assertFalse(ProductAiFields.manual("",row,"A"));
+    @Test void conflictsAreScopedOnlyWithExplicitEvidence() throws Exception {
+        var json=new ObjectMapper();
+        var result=json.createObjectNode().put("sixDimWarning","结构冲突");
+        assertEquals(Set.copyOf(ProductAiReview.AXES),ProductAiFields.conflicts(result));
+        result.putArray("conflictDimensions").add("D");
+        assertEquals(Set.of("D"),ProductAiFields.conflicts(result));
     }
 }

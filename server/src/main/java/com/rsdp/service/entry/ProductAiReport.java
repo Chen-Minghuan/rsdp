@@ -86,7 +86,7 @@ class ProductAiReport {
                 advice.task_id IS NOT NULL AS suggested,
                 (advice.task_id IS NOT NULL OR %s) AS recognized,
                 (advice.result_data->>'automatic'='true' OR advice.result_data->'adoptedFields' IS NOT NULL) AS adopted,
-                coalesce(p.manual_override_fields->'/sixDimTags'->>'active','false')<>'true' AS editable,
+                (%s) AS editable,
                 EXISTS (SELECT FROM product_image_embedding v WHERE v.image_id=i.image_id
                    AND v.source_revision=i.content_revision AND v.profile_id=:profile) AS encoded,
                 (nullif(trim(p.product_type_code),'') IS NULL) AS empty_type,
@@ -99,7 +99,7 @@ class ProductAiReport {
                   (SELECT FROM rspu_scene sc WHERE sc.rspu_id=p.rspu_id)) AS empty_scene
               FROM visible p %s
             ), snapshot AS (
-              SELECT *,suggested AND NOT running AND NOT saved AND editable AS pending FROM facts
+              SELECT *,suggested AND NOT running AND editable AS pending FROM facts
             )
             SELECT grouping(category_code) AS overall,category_code AS category,count(*) AS total,
               count(*) FILTER (WHERE recognized) AS recognized,count(*) FILTER (WHERE NOT has_image) AS no_image,
@@ -116,7 +116,7 @@ class ProductAiReport {
                   (SELECT rspu_id FROM snapshot WHERE %s ORDER BY rspu_id LIMIT :size OFFSET :offset) x) END AS ids
             FROM snapshot GROUP BY GROUPING SETS ((),(category_code)) ORDER BY overall DESC,total DESC,category
             """.formatted(ProductAiReview.RUNNING,ProductAiReview.FAILED,ProductAiReview.SAVED,
-                ProductAiReview.LEGACY,ProductAiReview.COVER,state,state),params);
+                ProductAiReview.LEGACY,ProductAiReview.EDITABLE,ProductAiReview.COVER,state,state),params);
         var summary=counts.getFirst();
         var ids=(String)summary.remove("ids");
         var page=PageResult.of(((Number)summary.get("matches")).longValue(),q.page(),q.size(),

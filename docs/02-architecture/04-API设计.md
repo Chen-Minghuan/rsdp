@@ -2565,15 +2565,17 @@ scripts/test_product_entry.sh 默认使用临时 pgvector 和 WireMock。可设�
 
 ### 2026-12-21 阶段 06.5 商品主图识别与复核
 
-Excel 草稿新增可选 `reviewMode`。旧草稿按 `manual` 处理。`suggest` 和 `smart` 转人工的结果不预选。只有首次确认并勾选识别的智能模式任务会尝试自动采纳。补跑与重试继承原复核模式，均不触发自动写入。智能任务完成后最多等待 120 秒，前端依据 `autoPending` 轮询，超时转人工复核。主图建议可包含模型、置信度、推测维度、可补空的主色和面料、场景字典码。旧任务没有这些字段时仍可核对原有建议。
+Excel 草稿的 `reviewMode` 支持 `smart` 和 `manual`。管理端新建默认 `smart`。未传模式或旧草稿传 `suggest` 时按 `manual` 处理。首次确认入库并勾选识别后，智能模式按 A–F 独立补空。整图须高置信，二级类型须已确定或能高置信补齐。仅保存有明确证据、无备选且未冲突、未被人工保护或判错的维度。向量失败不影响成功的视觉判断。首次补识别能关联原 Excel 草稿时沿用其模式。补跑、重试及历史建议始终由人工确认。
+
+智能采纳期间 `autoPending=true`，暂不开放人工采纳，最长 120 秒。超时、失权或保存失败时保留建议。配置说明见[智能模式启用边界](../05-status/阶段06.5识别复核.md#智能模式启用边界)。
 
 | 接口 | 参数和行为 |
 |---|---|
 | GET `/api/v1/products` 和 `/status-counts` 子路径 | `aiStatus` 可选 noImage、unrecognized、missing、pending、failed、running，表示缺少主图、有主图未识别、六维不完整、有建议待核、失败步骤、在途。沿用原目录和所有权规则，需商品更新权限。`entryBatch` 限本人有导入权限的已入库批次，仍按销售页签分页 |
-| POST `/api/v1/products/ai-review/preview` | `ids` 为 1 至 500 个 RSPU 主键。仅返回可维护商品当前主图、任务版本与建议。`taskId` 为最新任务，`suggestionTaskId` 为同商品、同主图版本和同品类的最近有效建议任务。`historical` 表示建议来自更早的任务，须显式选择。`retryable` 表示有可重试步骤。Excel 图片任务复用这些字段。字段 `saved` 表示 A–F 完整，`canAdopt` 表示可确认，`automatic` 表示智能采纳成功 |
+| POST `/api/v1/products/ai-review/preview` | `ids` 为 1 至 500 个 RSPU 主键。仅返回可维护商品当前主图、任务版本与建议。`taskId` 为最新任务，`suggestionTaskId` 为同商品、同主图版本和同品类的最近有效建议任务。`historical` 表示建议来自更早的任务，须显式选择。`retryable` 表示有可重试步骤。Excel 图片任务复用这些字段。字段 `saved` 表示 A–F 完整，`canAdopt` 表示可整款确认，`automatic` 表示发生过智能采纳，部分采纳时 `saved` 仍为 false。`automaticDimensions` 仅列出当前值与自动保存记录一致且未被人工改动的维度，`pendingDimensions` 为未受保护的空维度，`ambiguousDimensions` 为存在备选的维度 |
 | POST `/api/v1/products/ai-review/execute` | `action` 为 adopt、missing、retry 或单款 recognize。`items` 为预览的 rspuId、taskId、imageId、revision，最多 500 款，不可重复。adopt 的 taskId 取 suggestionTaskId，其余动作取最新 taskId，首次补识别允许为空。adopt 可用 `extras` 明确同意一并补齐主色、面料和场景。返回 processed 和 skipped，逐项列出未处理的 rspuId 和 reason |
 
-两个 POST 同时要求 product:read、product:update，执行时重新判断归属、最新任务、主图版本和在途状态。客户端不上传标签值。商品与主图加锁，逐款独立事务，沿用主档字典校验、人工修订保护和审计。已存在部分标签时由人工编辑补齐。识别、向量可调用外部服务，预览和采纳不会调用模型。识别失败不影响已入库商品。
+两个 POST 同时要求 product:read、product:update，执行时重新判断归属、最新任务、主图版本和在途状态。客户端不上传标签值。商品与主图加锁，逐款独立事务，沿用主档字典校验、人工修订保护和审计。已存在部分标签时仅允许按字段补空。识别、向量可调用外部服务，预览和采纳不会调用模型。识别失败不影响已入库商品。
 
 ### 2026-12-22 阶段 07 第一批 · AI 识别管理
 
@@ -2583,7 +2585,7 @@ Excel 草稿新增可选 `reviewMode`。旧草稿按 `manual` 处理。`suggest`
 | --- | --- |
 | /report | 必填 page（从 1 起）和 size（1–500）。factory、category 为代码，batch 为录入任务 ID，keyword 搜名称、编码或主键。state 可选 all、recognized、unrecognized、noImage、running、failed、pending、missing、vector、type、style、color、material、fabric、scene。仅限制 products 分页主键。summary 和 categories 为范围内总计和分品类快照。model、from、to 仅筛选 usage 和 quality，日期格式 YYYY-MM-DD，按北京时间含首尾。dailyBudget 和 today 仅平台可见 |
 | /preview | 仍为 ids 数组，1–500 款。新增 missingFields（可补字段白名单）、material（材质代码）、unknownDimensions、verdicts、adopted、visionTaskId 和 chatEstimate、vectorEstimate（每次请求估价，空表示未知）。历史可追溯建议要同版主图、同品类和兼容二级类型。缺少可信版本的旧结果不能直接采纳 |
-| /execute | 保留 adopt、missing、retry、recognize。vector 仅补当前版本及配置缺少的向量，用最新 taskId。fill 按商品传 suggestionTaskId 作为 taskId，另传 fields 非空子集，范围为 type、style、A–F、color、material、fabric、scene。示例 `{"action":"fill","items":[{"rspuId":"RSPU-…","taskId":"TASK-…","imageId":"IMG-…","revision":1,"fields":["material"]}]}`。只传字段名，服务端锁后重取建议、保护位、分类和原值。选中六维且需补建议二级类型时须一起确认。人工采纳沿用整组六维保护。仅投递任务的 processed 表示已提交，fill 和 adopt 表示已保存 |
+| /execute | 保留 adopt、missing、retry、recognize。vector 仅补当前版本及配置缺少的向量，用最新 taskId。fill 按商品传 suggestionTaskId 作为 taskId，另传 fields 非空子集，范围为 type、style、A–F、color、material、fabric、scene。示例 `{"action":"fill","items":[{"rspuId":"RSPU-…","taskId":"TASK-…","imageId":"IMG-…","revision":1,"fields":["material"]}]}`。只传字段名，服务端锁后重取建议、保护位、分类和原值。缺二级类型时须一并确认建议类型，无类型建议时先手选。人工确认或清空按 `/sixDimTags/A` 至 `/sixDimTags/F` 分别保护，历史 `/sixDimTags` 仍保护整组。仅投递任务的 processed 表示已提交，fill 和 adopt 表示已保存 |
 | /feedback | item 使用与 fill 相同的版本标识，verdicts 为 1–12 个有建议的字段（type、style、color、material、fabric、scene、A–F）到 correct、incorrect、corrected 的映射。示例 `{"item":{"rspuId":"RSPU-…","taskId":"TASK-…","imageId":"IMG-…","revision":1},"verdicts":{"B":"incorrect"}}`。最后一次评价生效，判错或已修正项禁止再次采纳。成功返回 true，不编辑商品 |
 
 复核与补跑约定如下。

@@ -10,7 +10,12 @@ import java.util.UUID;
 public record EntryTaskRequest(long revision, @Valid @NotNull ExcelAiMappingRequest settings,
                                Map<Integer, Specification> specifications, Map<Integer,Component> references,
                                boolean recognize, boolean vectorize, Book book,
-                               @jakarta.validation.constraints.Pattern(regexp="manual|smart|suggest") String reviewMode) {
+                               @jakarta.validation.constraints.Pattern(regexp="manual|smart") String reviewMode) {
+    /** 旧版仅建议和未选模式的草稿恢复为人工复核，不扩大自动写入范围。 */
+    public EntryTaskRequest {
+        if (reviewMode == null || "suggest".equals(reviewMode)) reviewMode = "manual";
+    }
+
     /** 旧草稿沿用人工复核。 */
     public EntryTaskRequest(long revision, ExcelAiMappingRequest settings, Map<Integer,Specification> specifications,
                             Map<Integer,Component> references, boolean recognize, boolean vectorize, Book book) {

@@ -82,8 +82,7 @@ class EntryMedia {
         try {
             return ledger.open(cipher,EntryTaskRequest.class).reviewMode();
         } catch (RuntimeException ex) {
-            // 旧版设置无法读取时禁止预选。
-            return "suggest";
+            return "manual";
         }
     }
 
@@ -97,7 +96,7 @@ class EntryMedia {
             .put("revision",cover.getContentRevision()).put("recognize",recognize).put("vectorize",vectorize);
         if (draft!=null) input.put("entryDraft",draft.toString());
         if (mode==null && "excel".equals(channel) && !"initial".equals(attempt)) mode=originalMode(draft);
-        input.put("reviewMode",mode==null?"manual":mode);
+        input.put("reviewMode",mode==null ? "manual" : mode);
         if ("initial".equals(attempt) && "smart".equals(mode) && SecurityOperatorContext.hasAuthority("product:update")
                 && SecurityOperatorContext.hasAuthority("product:import")) {
             input.put("reviewOwner",SecurityOperatorContext.currentUserId());
@@ -143,15 +142,11 @@ class EntryMedia {
         return reviews.batch(batch);
     }
 
-    com.rsdp.dto.request.ProductUpdateRequest suggestion(String batch,UUID draft,String taskId,String target) {
+    void adopt(String batch,UUID draft,String taskId,String target) {
         var row=reviews.one(target);
         if (!draft.equals(row.get("draft")) || !batch.equals(row.get("batch")))
             throw new BusinessException("任务来源已变更");
-        return reviews.change(row,taskId,false);
-    }
-
-    void adopted(String task,com.rsdp.dto.request.ProductUpdateRequest change) {
-        reviews.adopted(task,change,null,false);
+        reviews.adopt(row,taskId,false);
     }
 
     void retry(UUID draft,String target,String previous) {
