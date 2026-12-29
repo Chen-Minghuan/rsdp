@@ -30,14 +30,18 @@ export function useImportOptions({
     else if (selected && !codes.includes(selected)) defaultFactoryCode.value = ''
   }, { immediate: true })
 
+  const visibleFactories = computed(() => factoryOnly.value
+    ? factoryOptions.value.filter(f => boundFactories.value.includes(f.factoryCode))
+    : factoryOptions.value)
+  const factoryNames = computed(() => new Map(visibleFactories.value.map(f => [f.factoryCode, f.factoryName])))
+
   /**
    * 工厂选择器选项：按等级分组 + 组内按编码排序；
    * label 含名称/编码，地区作为辅助描述，搜索对三者全文匹配（NSelect filter 默认按 label）。
    */
   const factorySelectOptions = computed(() => {
     const groups = new Map<string, Factory[]>()
-    for (const f of factoryOptions.value) {
-      if (factoryOnly.value && !boundFactories.value.includes(f.factoryCode)) continue
+    for (const f of visibleFactories.value) {
       const key = f.factoryLevel && FACTORY_LEVEL_ORDER[f.factoryLevel] != null ? f.factoryLevel : 'Z'
       if (!groups.has(key)) groups.set(key, [])
       groups.get(key)!.push(f)
@@ -109,7 +113,7 @@ export function useImportOptions({
   }
 
   return {
-    categoryOptions, productLevelOptions, materialOptions, factoryOnly, factorySelectOptions,
+    categoryOptions, productLevelOptions, materialOptions, factoryOnly, factorySelectOptions, factoryNames,
     factorySelectFilter, categorySelectOptions, loadCategoryDicts, loadProductLevelDicts,
     loadMaterialDicts, loadFactories
   }

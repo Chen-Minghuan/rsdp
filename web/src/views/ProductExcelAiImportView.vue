@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
   NAlert, NButton, NCard, NCheckbox, NCollapse, NCollapseItem, NDataTable, NInput, NInputNumber,
-  NList, NListItem, NModal, NProgress, NRadioButton, NRadioGroup, NSelect, NSpace, NSpin, NTag, NText,
+  NModal, NProgress, NRadioButton, NRadioGroup, NSelect, NSpace, NSpin, NTag, NText,
   NUpload, NUploadDragger, useDialog, useMessage
 } from 'naive-ui'
 import {
@@ -24,6 +24,7 @@ import EntryPriceReview from '@/components/excel-import/EntryPriceReview.vue'
 import EntryBookReview from '@/components/excel-import/EntryBookReview.vue'
 import { useEntryNavigation } from '@/components/excel-import/useEntryNavigation'
 import EntryConfirmation from '@/components/excel-import/EntryConfirmation.vue'
+import EntryRecords from '@/components/excel-import/EntryRecords.vue'
 
 const entry = useEntryTask()
 const message = useMessage()
@@ -87,7 +88,7 @@ function downloadStandardTemplate() {
 }
 
 const {
-  categoryOptions, productLevelOptions, materialOptions, factoryOnly, factorySelectOptions,
+  categoryOptions, productLevelOptions, materialOptions, factoryOnly, factorySelectOptions, factoryNames,
   factorySelectFilter, categorySelectOptions, loadCategoryDicts, loadProductLevelDicts,
   loadMaterialDicts, loadFactories
 } = useImportOptions({
@@ -403,33 +404,14 @@ async function goToConfirmStep() {
       </div>
     </section>
 
-    <n-card v-if="currentStep === 1 && entry.records.length" title="录入记录" size="small">
-      <n-list>
-        <n-list-item v-for="record in entry.records" :key="record.id">
-          <div class="record">
-            <div>
-              <strong>{{ record.name }}</strong>
-              <small>工厂 {{ record.factory || '待选择' }} · 第 {{ record.sheet + 1 }} 张表 · 从第 {{ record.first_row }} 行开始</small>
-            </div>
-            <n-tag v-if="record.collection" size="small">同厂批次 {{ record.collection.slice(0, 8) }}</n-tag>
-            <div v-if="record.total" class="progress">
-              <small>已入库 {{ record.done }} / {{ record.total }}</small>
-              <n-progress type="line" :percentage="record.done * 100 / record.total" :height="5" :show-indicator="false" />
-            </div>
-            <n-button v-if="record.unmapped" :disabled="entry.busy" :loading="uploading" @click="store.openLinkedSource(record.id)">继续配置</n-button>
-            <n-button v-else :disabled="entry.busy || uploading" @click="entry.resume(record.id)">
-              {{ record.remaining ? '继续处理 ' + record.remaining + ' 件' : '查看结果与 AI 建议' }}
-            </n-button>
-            <n-button
-              quaternary type="error" :disabled="entry.busy || uploading || record.active"
-              :aria-label="'删除录入记录 ' + record.name" @click="confirmRecordDeletion(record)"
-            >
-              {{ record.active ? '执行中，暂不可删' : '删除记录' }}
-            </n-button>
-          </div>
-        </n-list-item>
-      </n-list>
-    </n-card>
+    <EntryRecords
+      v-if="currentStep === 1 && entry.records.length"
+      :records="entry.records"
+      :factory-names="factoryNames"
+      :busy="entry.busy || uploading"
+      @open="record => record.unmapped ? store.openLinkedSource(record.id) : entry.resume(record.id)"
+      @remove="confirmRecordDeletion"
+    />
 
     <n-alert v-if="currentStep > 1 && fileList.length > 1" type="info">
       已关联 {{ fileList.length }} 份资料。逐份核对列映射和品类，保存后从录入记录继续同批其他文件。

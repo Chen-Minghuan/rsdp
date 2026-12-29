@@ -40,7 +40,8 @@ function bookRow(d: EntryDraft) {
 const quoted = computed(() => (entry.summary?.details ?? []).map(r => Object.keys(r.amounts ?? {}).length).filter(Boolean))
 const query = ref('')
 const page = ref(1)
-const filter = ref('remaining')
+// 从录入记录打开全部排除的批次时，直接展示排除明细。
+const filter = ref(entry.task?.drafts.length && entry.task.drafts.every(d => d.state === 'excluded') ? 'excluded' : 'remaining')
 const labels = { ready: '可入库', blocked: '待复核', done: '已入库', failed: '写入失败', excluded: '已排除' }
 const identities = computed(() => new Map(excel.previewData.map(row => {
   const identity = entryIdentity(excel, row)
