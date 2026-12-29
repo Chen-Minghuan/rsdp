@@ -127,7 +127,7 @@ public class AiRecognitionPersistenceService {
         return productName;
     }
 
-    /** 统一录入只留识别证据，正式标签及品类由操作人核对后通过商品编辑保存。 */
+    /** 统一录入先留识别证据，自动补空或人工采纳均通过商品编辑保存。 */
     @Transactional
     public void saveSuggestion(String taskId, String rspuId, String imageId, long revision,
                                String model, AiLabels labels, int processingTime) {

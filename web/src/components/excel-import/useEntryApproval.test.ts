@@ -19,22 +19,33 @@ describe('主图建议复核', () => {
     expect(useEntryApproval(rows).groups.value.check.map(j => j.taskId)).toEqual(['task5'])
   })
 
-  it('人工复核预选完整建议，智能转人工须显式勾选', () => {
+  it('智能模式不进入人工通过清单，即使全选也不混入', () => {
     const rows = ref([job(1), job(2, { mode: 'smart' }), job(3, { mode: 'manual' })])
     const selection = useEntryApproval(rows)
     expect(selection.selected.value.map(j => j.taskId)).toEqual(['task1', 'task3'])
     selection.toggle(true, rows.value[1])
-    expect(selection.selected.value.map(j => j.taskId)).toEqual(['task1', 'task2', 'task3'])
+    expect(selection.selected.value.map(j => j.taskId)).toEqual(['task1', 'task3'])
+    expect(selection.groups.value.recommended).toHaveLength(2)
   })
 
-  it('部分自动采纳进入逐款核对，补齐后移出待复核队列', () => {
-    const row = job(1, { mode: 'smart', automatic: true, canAdopt: false, automaticDimensions: ['A', 'B', 'C', 'D'],
+  it('智能批次跳过在途、旧建议和无权限项，六维已齐仍可补场景', () => {
+    const row = job(1, { mode: 'smart', automatic: true, canAdopt: false, current: true, canComplete: true,
+      suggestionTaskId: 'vision1', automaticDimensions: ['A', 'B', 'C', 'D'],
       pendingDimensions: ['E', 'F'], reviewReason: '六维部分已填，请人工补齐' })
     const rows = ref([row])
     const selection = useEntryApproval(rows)
     expect(selection.selected.value).toHaveLength(0)
-    expect(selection.groups.value.check).toHaveLength(1)
-    rows.value = [{ ...row, saved: true, pendingDimensions: [] }]
+    expect(selection.groups.value.check).toHaveLength(0)
+    expect(selection.completions.value).toEqual([{ draft: '1', taskId: 'vision1', complete: true }])
+    for (const change of [{ running: true }, { autoPending: true }, { reviewBlocked: true }, { historical: true },
+      { canComplete: false }, { current: false }, { suggestionTaskId: undefined }, { visionReady: false }]) {
+      rows.value = [{ ...row, ...change }]
+      expect(selection.completions.value).toHaveLength(0)
+    }
+    rows.value = [{ ...row, saved: true, pendingDimensions: [], missingFields: ['scene'] }]
+    expect(selection.completions.value).toHaveLength(1)
+    rows.value = [{ ...row, saved: true, pendingDimensions: [], canComplete: false }]
+    expect(selection.completions.value).toHaveLength(0)
     expect(selection.groups.value.check).toHaveLength(0)
   })
 

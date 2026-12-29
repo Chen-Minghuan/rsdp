@@ -179,23 +179,23 @@ function expand(d: EntryDraft) {
       />
       <details v-if="entry.missing.length && !entry.task.active" class="options" :open="!counts.blocked && !entry.done.length">
         <summary>
-          入库后处理主图 · {{ [entry.recognize && (entry.reviewMode === 'smart' ? '千问识别并智能采纳' : '千问识别后人工复核'), entry.vectorize && '生成向量'].filter(Boolean).join('、') || '已关闭' }}
+          入库后处理主图 · {{ [entry.recognize && (entry.reviewMode === 'smart' ? '识别并自动写入' : '千问识别后人工复核'), entry.vectorize && '生成向量'].filter(Boolean).join('、') || '已关闭' }}
           <span v-if="entry.recognize || entry.vectorize">外部调用可能产生费用</span>
         </summary>
         <n-space vertical>
           <n-space align="center">
             <strong>入库后处理主图</strong>
-            <n-checkbox v-model:checked="entry.recognize" :disabled="entry.busy">千问识别六维、风格与二级类型</n-checkbox>
+            <n-checkbox v-model:checked="entry.recognize" :disabled="entry.busy">千问识别商品特征、风格与二级类型</n-checkbox>
             <n-checkbox v-model:checked="entry.vectorize" :disabled="entry.busy">生成以图搜图向量</n-checkbox>
           </n-space>
           <n-space v-if="entry.recognize" align="center">
             <span>识别后</span>
             <n-radio-group v-model:value="entry.reviewMode" size="small">
-              <n-radio-button value="smart">智能采纳</n-radio-button>
+              <n-radio-button value="smart">自动写入</n-radio-button>
               <n-radio-button value="manual">人工复核</n-radio-button>
             </n-radio-group>
             <n-text depth="3">
-              {{ entry.reviewMode === 'smart' ? '逐维保存高置信度的明确标签，推测、冲突和缺失项由人工复核。'
+              {{ entry.reviewMode === 'smart' ? '六维自动保存最贴近的标签，并补充适用场景、主色和面料。保留已有值和人工修改，备选可在商品详情查看。'
                 : '识别结果须人工确认后保存，完整建议可批量通过。' }}
             </n-text>
           </n-space>
@@ -257,7 +257,7 @@ function expand(d: EntryDraft) {
       />
       <EntryFollowup v-if="entry.done.length && !entry.task.active" ref="followup" :key="'followup-' + entry.task.id" :images="images" />
       <div class="footer" :class="{ docked: !summarized && (visible.length > 6 || expanded), settled: summarized }">
-        <span v-if="finished && !entry.dirty">商品已入库，主图和厂号可分别核对。</span>
+        <span v-if="finished && !entry.dirty">商品已入库，可在商品详情查看和修改六维标签。</span>
         <span v-else>
           <template v-if="!entry.selected.length && reviewing">请先复核上方商品，通过后自动勾选</template>
           <template v-else>已选 <strong>{{ entry.selected.length }}</strong> 款</template>
@@ -315,7 +315,7 @@ function expand(d: EntryDraft) {
         </details>
         <p v-if="entry.recognize || entry.vectorize">
           入库后将发送新建商品的主图，用于{{ [entry.recognize && '千问识别', entry.vectorize && '生成向量'].filter(Boolean).join('、') }}。外部调用可能产生费用，无主图的商品会跳过。
-          <template v-if="entry.recognize">{{ entry.reviewMode === 'smart' ? '符合条件的维度将自动保存，其余待复核。' : '所有建议均须人工确认。' }}</template>
+          <template v-if="entry.recognize">{{ entry.reviewMode === 'smart' ? '六维标签自动写入，备选在商品详情查看。' : '所有建议均须人工确认。' }}</template>
         </p>
         <p>仅提交本次勾选商品。已有型号不会自动更新，未完成项保留在原任务。</p>
       </div>

@@ -96,7 +96,7 @@ public class SixDimSelectionService {
         return null;
     }
 
-    private static String configurationWarning(String category, Map<String,List<String>> tags) {
+    static String configurationWarning(String category, Map<String,List<String>> tags) {
         var bases = tags.getOrDefault("D", List.of());
         if ("DK".equals(category) && bases.contains("DK-板式落地侧板")
                 && tags.getOrDefault("C", List.of()).contains("DK-无明显侧件")) {
@@ -108,7 +108,7 @@ public class SixDimSelectionService {
         return null;
     }
 
-    private static String partitionWarning(String dim, String code, Map<String,List<String>> tags) {
+    static String partitionWarning(String dim, String code, Map<String,List<String>> tags) {
         if (!dim.equals("A") && !dim.equals("C")) return null;
         boolean outline = dim.equals("A");
         for (String other : tags.getOrDefault(outline ? "C" : "A", List.of())) {
@@ -122,9 +122,9 @@ public class SixDimSelectionService {
         return null;
     }
 
-    private record Candidate(String code, boolean ambiguous) {}
+    record Candidate(String code, boolean ambiguous) {}
 
-    private Candidate resolveCandidate(String category, String dim, String raw) {
+    Candidate resolveCandidate(String category, String dim, String raw) {
         String alias = EQUIVALENTS.getOrDefault(dim + ":" + raw, raw);
         String code = "E".equals(dim) && alias.contains("=") ? resolver.resolveAiMaterial(alias)
             : resolver.resolveSixDimCode(dim, category, alias);
@@ -271,7 +271,7 @@ public class SixDimSelectionService {
         return null;
     }
 
-    private static boolean conflicts(String dim, String code, List<String> chosen,
+    static boolean conflicts(String dim, String code, List<String> chosen,
                                      Map<String,List<String>> tags, boolean singleOutline) {
         if (singleOutline && dim.equals("A") && !chosen.isEmpty()) return true;
         for (String previous : chosen) {
@@ -289,14 +289,14 @@ public class SixDimSelectionService {
         return code.substring(code.indexOf('-') + 1);
     }
 
-    private record Scope(Map<String,Set<String>> allowed, boolean singleOutline) {
+    record Scope(Map<String,Set<String>> allowed, boolean singleOutline) {
         boolean accepts(String dim, String code) {
             return code != null && !("A".equals(dim) && LEGACY_OFFICE_CATEGORIES.contains(code))
                 && (!allowed.containsKey(dim) || allowed.get(dim).contains(code));
         }
     }
 
-    private Scope scope(String category, String type) {
+    Scope scope(String category, String type) {
         Map<String,Set<String>> allowed = new HashMap<>();
         boolean singleOutline = false;
         if (type != null && !type.isBlank()) {

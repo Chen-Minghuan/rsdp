@@ -97,7 +97,7 @@ class EntryMedia {
         if (draft!=null) input.put("entryDraft",draft.toString());
         if (mode==null && "excel".equals(channel) && !"initial".equals(attempt)) mode=originalMode(draft);
         input.put("reviewMode",mode==null ? "manual" : mode);
-        if ("initial".equals(attempt) && "smart".equals(mode) && SecurityOperatorContext.hasAuthority("product:update")
+        if (recognize && "excel".equals(channel) && "smart".equals(mode) && SecurityOperatorContext.hasAuthority("product:update")
                 && SecurityOperatorContext.hasAuthority("product:import")) {
             input.put("reviewOwner",SecurityOperatorContext.currentUserId());
         }
@@ -142,11 +142,17 @@ class EntryMedia {
         return reviews.batch(batch);
     }
 
-    void adopt(String batch,UUID draft,String taskId,String target) {
-        var row=reviews.one(target);
-        if (!draft.equals(row.get("draft")) || !batch.equals(row.get("batch")))
+    void adopt(String batch,ProductEntryService.Adoption item,String target) {
+        var row=item.complete() ? reviews.forAutomatic(target) : reviews.one(target);
+        if (!item.draft().equals(row.get("draft")) || !batch.equals(row.get("batch")))
             throw new BusinessException("任务来源已变更");
-        reviews.adopt(row,taskId,false);
+        if (!item.complete()) {
+            reviews.adopt(row,item.taskId(),false);
+            return;
+        }
+        if (!item.taskId().equals(row.get("suggestionTaskId")) || Boolean.TRUE.equals(row.get("autoPending"))
+                || !Boolean.TRUE.equals(row.get("canComplete")) || !reviews.saveAutomatic(row,null))
+            throw new BusinessException("当前主图没有可补齐的识别信息");
     }
 
     void retry(UUID draft,String target,String previous) {

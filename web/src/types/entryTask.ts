@@ -61,6 +61,9 @@ export interface EntryMediaJob {
   automaticDimensions?: string[]
   pendingDimensions?: string[]
   ambiguousDimensions?: string[]
+  alternatives?: Record<string, string[]>
+  canComplete?: boolean
+  fieldSaves?: Record<string, { value: string | string[]; mode: 'manual' | 'automatic'; at: string }>
   fieldEdits?: Record<string, { value?: string | string[]; kind: 'edited' | 'cleared'; at: string }>
   mode?: ReviewMode
   saved?: boolean

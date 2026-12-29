@@ -11,7 +11,6 @@ export interface ProductAiRow extends Omit<EntryMediaJob, 'draft' | 'imageId' | 
   adopted?: boolean
   visionTaskId?: string
   fieldSuggestions?: Record<string, string[]>
-  fieldSaves?: Record<string, { value: string | string[]; mode: 'manual' | 'automatic'; at: string }>
   verdicts?: Record<string, AiVerdict>
   retryVision?: boolean
   retryVector?: boolean

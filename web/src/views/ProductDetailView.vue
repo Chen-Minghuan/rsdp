@@ -36,6 +36,7 @@ import BasicInfoTab from '@/components/product/BasicInfoTab.vue'
 import VariantRskuTab from '@/components/product/VariantRskuTab.vue'
 import AiInsightTab from '@/components/product/AiInsightTab.vue'
 import ProductAiReview from '@/components/product/ProductAiReview.vue'
+import type { ProductAiRow } from '@/types/productAi'
 import SixDimFields from '@/components/product/SixDimFields.vue'
 import MergeProductDialog from '@/components/MergeProductDialog.vue'
 
@@ -98,6 +99,7 @@ const loading = ref(false)
 const errorMessage = ref('')
 const successMessage = ref('')
 const detail = ref<ProductDetail | null>(null)
+const aiAdvice = ref<ProductAiRow>()
 
 const {
   isFavorited,
@@ -693,6 +695,7 @@ onBeforeUnmount(() => confirmation?.destroy())
               </div>
               <BasicInfoTab
                 :key="rspuId" :detail="detail"
+                :advice="aiAdvice"
                 :can-edit="canUpdateProduct && canManageProduct && detail.rspu.status !== 'processing'" @saved="loadDetail"
                 :style-options="positioningOptions" :material-options="materialOptions"
                 :fabric-options="fabricOptions" :scene-options="sceneOptions"
@@ -700,7 +703,7 @@ onBeforeUnmount(() => confirmation?.destroy())
               />
               <ProductAiReview
                 v-if="canUpdateProduct && canManageProduct && detail.rspu.status !== 'processing'"
-                :key="rspuId" :ids="[rspuId]" compact :updated="detail.rspu.updatedAt" @saved="loadDetail"
+                :key="rspuId" :ids="[rspuId]" compact :updated="detail.rspu.updatedAt" @saved="loadDetail" @advice="aiAdvice = $event"
               />
             </section>
           </div>

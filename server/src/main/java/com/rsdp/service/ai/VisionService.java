@@ -118,6 +118,16 @@ public class VisionService {
     /** 结合品类、类型和规格上下文识别商品图片。 */
     public AiLabels recognizeTypedImage(InputStream croppedImageStream, byte[] originalImageBytes,
                                  String categoryCode, String typeCode, ProductVisionContext context) {
+        return recognize(croppedImageStream, originalImageBytes, categoryCode, typeCode, context, false);
+    }
+
+    /** Excel 自动采纳时在原视觉请求内为每维选取最接近的合法候选。 */
+    public AiLabels recognizeForAdoption(InputStream image, String categoryCode, String typeCode) {
+        return recognize(image, null, categoryCode, typeCode, ProductVisionContext.EMPTY, true);
+    }
+
+    private AiLabels recognize(InputStream croppedImageStream, byte[] originalImageBytes,
+                               String categoryCode, String typeCode, ProductVisionContext context, boolean complete) {
         try (croppedImageStream) {
             byte[] croppedBytes = croppedImageStream.readAllBytes();
             if (croppedBytes.length == 0) {
@@ -129,7 +139,7 @@ public class VisionService {
             }
 
             boolean dual = originalImageBytes != null && originalImageBytes.length > 0;
-            String userPrompt = (dual ? DUAL_IMAGE_NOTE : "") + visionProductLabels().buildUserPrompt(categoryCode, typeCode) + context.prompt();
+            String userPrompt = (dual ? DUAL_IMAGE_NOTE : "") + visionProductLabels().buildUserPrompt(categoryCode, typeCode, complete) + context.prompt();
             String subject = Base64.getEncoder().encodeToString(croppedBytes);
             OpenAiChatMessage user = dual
                 ? OpenAiChatMessage.multiVision("user", userPrompt, List.of(subject, Base64.getEncoder().encodeToString(originalImageBytes)))

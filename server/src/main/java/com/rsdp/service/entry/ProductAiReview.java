@@ -1,6 +1,7 @@
 package com.rsdp.service.entry;
 
 import com.rsdp.service.dictionary.DictResolverService;
+import com.rsdp.service.dictionary.DictService;
 import com.rsdp.service.product.ProductQueryService;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -20,7 +21,9 @@ public class ProductAiReview {
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private final DictResolverService dicts;
+    private final DictService dictionaries;
     private final SmartAdoption smart;
+    private final EntryTagChoices choices;
     private final ProductQueryService products;
     @org.springframework.beans.factory.annotation.Value("${rsdp.ai.mock.enabled:false}")
     private boolean mock;
@@ -144,23 +147,30 @@ public class ProductAiReview {
         return "EXISTS (SELECT FROM rspu_master p "+COVER+" WHERE p.rspu_id=rspu_master.rspu_id AND "+clause+")";
     }
 
+    private enum View { SUMMARY, DETAIL, AUTOMATIC }
+
     List<Map<String,Object>> batch(String batch) {
-        return query("""
+        return query(View.SUMMARY,"""
             p.rspu_id IN (SELECT target_id FROM product_entry_draft WHERE task_id=? AND state='done')
             AND d.task_id=? AND (t.task_type='entry_media' OR advice.task_id IS NOT NULL)
             """,batch,batch);
     }
 
     Map<String,Object> one(String target) {
-        return catalog(List.of(target)).stream().findFirst().orElseThrow(()->new BusinessException("商品已变更"));
+        return query(View.SUMMARY,"p.rspu_id=?",target).stream().findFirst().orElseThrow(()->new BusinessException("商品已变更"));
+    }
+
+    Map<String,Object> forAutomatic(String target) {
+        return query(View.AUTOMATIC,"p.rspu_id=?",target).stream().findFirst().orElseThrow(()->new BusinessException("商品已变更"));
     }
 
     List<Map<String,Object>> catalog(List<String> targets) {
         if (targets.isEmpty()) return List.of();
-        return query("p.rspu_id IN ("+String.join(",",Collections.nCopies(targets.size(),"?"))+")",targets.toArray());
+        return query(targets.size()==1 ? View.DETAIL : View.SUMMARY,
+            "p.rspu_id IN ("+String.join(",",Collections.nCopies(targets.size(),"?"))+")",targets.toArray());
     }
 
-    private List<Map<String,Object>> query(String where,Object... values) {
+    private List<Map<String,Object>> query(View view,String where,Object... values) {
         var params=new ArrayList<Object>();
         params.add(ProductVectorProfile.CURRENT);
         Collections.addAll(params,values);
@@ -219,6 +229,7 @@ public class ProductAiReview {
             ) d ON d.matches=1
             WHERE p.deleted_at IS NULL AND %s ORDER BY p.rspu_id
             """.formatted(AUTO_SECONDS,RUNNING,SAVED,FAILED,LEGACY,READY,COVER,where),params.toArray());
+        var activeCodes=new HashMap<String,Set<String>>();
         for (var row:rows) {
             var verdictData=(String)row.remove("verdict_data");
             boolean current=Boolean.TRUE.equals(row.get("visionReady"));
@@ -269,6 +280,14 @@ public class ProductAiReview {
                 var verdicts=verdictData==null?json.createObjectNode():json.readTree(verdictData);
                 row.put("verdicts",verdicts);
                 var result=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(data);
+                boolean smartTask="smart".equals(row.get("mode")) && !historical && !Boolean.TRUE.equals(row.get("running"));
+                boolean automatic=view==View.AUTOMATIC && smartTask;
+                if (automatic && !pendingAxes.isEmpty()) {
+                    row.put("autoPatch",choices.prepare(row,result,originals,true));
+                } else if (view==View.DETAIL && !historical && !result.has("alternatives") && !result.path("ambiguousDimensions").isEmpty()) {
+                    choices.prepare(row,result,originals,false);
+                }
+                if (!historical && result.path("alternatives").isObject()) row.put("alternatives",result.get("alternatives"));
                 if (oldAdvice) {
                     result.put("suggestedStyle",dicts.resolveCodeByName("style",result.path("style").asText("")));
                     result.put("color",result.path("colorPrimaryName").asText(""));
@@ -309,7 +328,7 @@ public class ProductAiReview {
                 boolean latest=Objects.equals(row.get("suggestionTaskId"),row.get("taskId"));
                 boolean pending=waiting && withinWindow && latest && !historical && "smart".equals(row.get("mode"));
                 row.put("autoPending",pending);
-                row.put("autoNote",waiting && !pending ? "智能采纳已超时，请人工复核" : note);
+                row.put("autoNote",waiting && !pending ? "自动保存已超时" : note);
                 row.put("confidence",result.path("confidence").asText(""));
                 row.put("model",result.path("model").asText(""));
                 if (!result.hasNonNull("model")) {
@@ -320,9 +339,13 @@ public class ProductAiReview {
                     && !protectedFields.contains("/colorPrimaryHsv") && usableColor(result.path("color").asText("")))
                     row.put("color",result.path("color").asText().strip());
                 for (String key:List.of("material","fabric","scene")) {
-                    if (Boolean.TRUE.equals(row.get("empty_"+key)) && !protectedFields.contains("/"+key+"Tags")
-                            && result.path(key).isArray() && !result.path(key).isEmpty())
-                        row.put(key,json.convertValue(result.path(key),List.class));
+                    if (!Boolean.TRUE.equals(row.get("empty_"+key)) || protectedFields.contains("/"+key+"Tags")
+                            || !suggestions.containsKey(key)) continue;
+                    // 旧批次可能包含已停用的编码，不能让它们阻断同款其余有效字段的保存。
+                    var valid=activeCodes.computeIfAbsent(key,k -> dictionaries.listByType(k).stream()
+                        .map(item -> item.getDictCode()).collect(java.util.stream.Collectors.toSet()));
+                    var codes=suggestions.get(key).stream().filter(valid::contains).distinct().toList();
+                    if (!codes.isEmpty()) row.put(key,codes);
                 }
                 row.put("style",result.path("style").asText(""));
                 row.put("styleCode",result.path("suggestedStyle").asText(""));
@@ -340,13 +363,21 @@ public class ProductAiReview {
                 missing.retainAll(suggestions.keySet());
                 missing.removeAll(conflicts);
                 missing.removeAll(rejected);
-                if (SeatEvidence.needsReview(result,tags.get("C"))) {
+                if (SeatEvidence.needsReview(result,tags.get("C")) && (!automatic || "ARMCHAIR".equals(row.get("typeCode")))) {
                     missing.remove("C");
                     if ("ARMCHAIR".equals(row.get("typeCode"))) missing.remove("type");
                 }
                 row.put("missingFields",pending ? List.of() : missing);
+                if (automatic) {
+                    boolean needsType=emptyType && suggestions.containsKey("type");
+                    row.put("autoFields",smart.select(result,missing,needsType));
+                }
+                boolean canCompleteAxes=!protectedType
+                    && (!emptyType || (!rejected.contains("type") && (!suggestions.containsKey("type") || smart.enabled(result,"type"))))
+                    && pendingAxes.stream().anyMatch(key -> !rejected.contains(key) && smart.enabled(result,key)
+                        && (suggestions.containsKey(key) || !result.has("alternatives")));
+                row.put("canComplete",smartTask && !pending && (canCompleteAxes || !smart.independent(result,missing).isEmpty()));
                 if (pending) {
-                    row.put("autoFields",smart.select(result,missing,emptyType));
                     row.put("reviewReason",AUTO_WAIT);
                 } else if (Boolean.TRUE.equals(row.get("running"))) row.put("reviewReason","新任务处理中");
                 else if (Boolean.TRUE.equals(row.get("saved"))) row.put("reviewReason","已有标注");
@@ -377,13 +408,25 @@ public class ProductAiReview {
         save(row,fields,false);
     }
 
-    boolean saveAutomatic(Map<String,Object> row) {
+    boolean saveAutomatic(Map<String,Object> row,String eventOwner) {
         if (mock || !(row.get("autoFields") instanceof List<?> fields) || fields.isEmpty()) return false;
-        save(row,fields,true);
+        // 旧批次不追补风格。仅补主色、面料或场景时，保留原六维建议与冲突记录。
+        var selected=eventOwner!=null ? fields : fields.stream().filter(key -> !"style".equals(key)).toList();
+        boolean tags=selected.stream().anyMatch(AXES::contains);
+        if (selected.isEmpty() || (tags && row.get("autoPatch")==null)) return false;
+        save(row,selected,true);
+        int changed=db.update("""
+            UPDATE async_task SET result_data=((CASE WHEN ? THEN result_data-'sixDimWarning'-'conflictDimensions' ELSE result_data END)-'autoNote')
+                || ?::jsonb || '{"automatic":true}'::jsonb
+            WHERE task_id=? AND input_data->>'reviewMode'='smart'
+              AND (?::text IS NULL OR (input_data->>'reviewOwner'=? AND result_data->>'autoNote'=?
+                AND completed_at > clock_timestamp()-make_interval(secs => ?)))
+            """,tags,tags ? row.get("autoPatch").toString() : "{}",row.get("suggestionTaskId"),eventOwner,eventOwner,AUTO_WAIT,AUTO_SECONDS);
+        if (changed!=1) throw new BusinessException("自动保存已过期");
         return true;
     }
 
-    private ProductUpdateRequest changes(Map<String,Object> row,List<?> fields) {
+    private ProductUpdateRequest changes(Map<String,Object> row,List<?> fields,boolean automatic) {
         var change=new ProductUpdateRequest();
         if (fields.contains("type")) change.setProductTypeCode((String)row.get("typeCode"));
         if (fields.contains("style")) change.setStyleCodes(List.of((String)row.get("styleCode")));
@@ -394,7 +437,9 @@ public class ProductAiReview {
         var axes=new LinkedHashMap<String,List<String>>();
         for (String key:AXES) if (fields.contains(key)) axes.put(key,values((Map<?,?>)row.get("tags"),key));
         if (!axes.isEmpty()) {
-            if (Boolean.TRUE.equals(row.get("fillType")) && !fields.contains("type")) throw new BusinessException("请先确认六维适用的二级类型");
+            if (Boolean.TRUE.equals(row.get("fillType")) && !fields.contains("type")
+                    && !(automatic && Objects.toString(row.get("typeCode"),"").isBlank()))
+                throw new BusinessException("请先确认六维适用的二级类型");
             change.setSixDimTagChanges(axes);
         }
         return change;
@@ -405,7 +450,7 @@ public class ProductAiReview {
     }
 
     private void save(Map<String,Object> row,List<?> fields,boolean automatic) {
-        var change=changes(row,fields);
+        var change=changes(row,fields,automatic);
         String warning=products.applyRecognition((String)row.get("rspuId"),change,automatic);
         if (warning!=null && !warning.isBlank()) throw new BusinessException("六维建议需逐项核对");
         String fieldNames=json.valueToTree(fields).toString();

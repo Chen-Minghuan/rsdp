@@ -1,4 +1,14 @@
 import type { AiAction, ProductAiRow } from '@/types/productAi'
+import type { ProductDetail } from '@/types/product'
+
+/** 只为当前商品、同一版本主图显示备选，不复用旧任务或换图前的结果。 */
+export function currentTagAdvice(row: ProductAiRow | undefined, detail: ProductDetail) {
+  const cover = detail.images?.find(image => image.primary)
+  if (!row?.current || !row.visionReady || row.historical || row.running || row.autoPending || row.reviewBlocked
+    || row.rspuId !== detail.rspu.rspuId || row.category !== detail.rspu.categoryCode
+    || !cover || cover.imageId !== row.imageId || row.revision == null || cover.contentRevision !== row.revision) return
+  return row
+}
 
 export const aiFilters = [
   { value: 'pending', label: '有建议待复核' }, { value: 'missing', label: '六维不完整' },
@@ -10,10 +20,16 @@ export function aiLabel(row: ProductAiRow) {
   if (row.running) return '处理中'
   if (row.autoPending) return '智能采纳中'
   if (!row.imageId) return '缺少主图'
-  if (row.canAdopt) return '识别成功 · 待复核'
+  if (row.mode !== 'smart' && row.canAdopt) return '识别成功 · 待复核'
   const automatic = row.automaticDimensions?.length
   const fullyAutomatic = automatic == null ? row.automatic : automatic === 6
   if (row.saved) return fullyAutomatic ? '六维已智能采纳' : '六维已保存'
+  if (row.mode === 'smart' && row.current) {
+    if (row.historical) return '历史识别结果'
+    if (row.reviewBlocked) return row.reviewReason || '无法自动保存'
+    if (!row.pendingDimensions?.length) return '保留人工修改'
+    return (automatic ? '已自动保存 ' + automatic + ' 维 · ' : '') + '缺 ' + row.pendingDimensions.length + ' 维'
+  }
   if (automatic && row.pendingDimensions?.length) return '已自动保存 ' + automatic + ' 维 · 待复核 ' + row.pendingDimensions.length + ' 维'
   if (row.reviewReason) return row.reviewReason
   if (row.failed) return '有失败步骤'
@@ -33,6 +49,13 @@ export function eligibleFor(row: ProductAiRow, action: AiAction) {
 
 export const aiFields: Record<string, string> = {
   type: '二级类型', style: '风格', color: '主色', material: '材质', fabric: '面料', scene: '场景'
+}
+
+/** 已写入的独立字段也有采纳记录。排除后续人工改动和已重新出现的空项。 */
+export function automaticLabels(row: ProductAiRow) {
+  const extras = ['scene', 'color', 'fabric'].filter(key =>
+    row.fieldSaves?.[key]?.mode === 'automatic' && !row.fieldEdits?.[key] && !row.missingFields?.includes(key))
+  return [...(row.automaticDimensions || []), ...extras.map(key => aiFields[key])]
 }
 
 export function aiEstimate(action: AiAction, rows: ProductAiRow[]) {

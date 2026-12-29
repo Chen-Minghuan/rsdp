@@ -128,11 +128,15 @@ public class ProductAiService {
     }
 
     private Map<String,Object> lock(String target) {
+        return lock(target,false);
+    }
+
+    private Map<String,Object> lock(String target, boolean automatic) {
         var product=products.selectForUpdate(target);
         if (product==null) throw new BusinessException("商品已失效");
         access.assertCanManageRspu(product);
         db.queryForList("SELECT image_id FROM image_assets WHERE rspu_id=? AND is_primary AND deleted_at IS NULL FOR UPDATE",target);
-        var row=reviews.one(target);
+        var row=automatic ? reviews.forAutomatic(target) : reviews.one(target);
         if (Boolean.TRUE.equals(row.get("running"))) throw new BusinessException("已有识别任务在途");
         if (row.get("imageId")==null) throw new BusinessException("商品没有主图");
         return row;
@@ -169,11 +173,11 @@ public class ProductAiService {
         media.queueCatalog(id,row,true,false);
     }
 
-    /** 仅首次录入的当前主图可自动补空。锁内重新校验操作人、来源、建议和逐维保护。 */
+    /** Excel 智能识别只补当前主图的空项。锁内重新校验操作人、来源、建议和逐维保护。 */
     @EventListener
     public void onSmartReview(EntryMediaProcessor.SmartReview event) {
         var previous=SecurityContextHolder.getContext();
-        String note="未满足智能采纳条件，请人工复核";
+        String note="没有可自动写入的识别信息，已保留商品原值";
         try {
             var user=users.loadUserByUsername(event.username());
             if (!user.isEnabled()) return;
@@ -184,8 +188,8 @@ public class ProductAiService {
                 || !SecurityOperatorContext.hasAuthority("product:update") || !SecurityOperatorContext.hasAuthority("product:import")) return;
             if (Boolean.TRUE.equals(new TransactionTemplate(transactions).execute(status -> adoptSmart(event)))) note=null;
         } catch (RuntimeException ex) {
-            log.warn("自动采纳转人工 task={}",event.taskId(),ex);
-            note="权限、商品或建议需重新核对";
+            log.warn("自动采纳未完成 task={}",event.taskId(),ex);
+            note="自动保存失败，请检查权限或商品状态";
         } finally {
             SecurityContextHolder.setContext(previous);
             if (note!=null) db.update("""
@@ -196,20 +200,13 @@ public class ProductAiService {
     }
 
     private boolean adoptSmart(EntryMediaProcessor.SmartReview event) {
-        var row=lock(event.target());
+        var row=lock(event.target(),true);
         if (!event.taskId().equals(row.get("taskId")) || !Boolean.TRUE.equals(row.get("autoPending"))) return false;
         if (!Boolean.TRUE.equals(db.queryForObject("""
             SELECT EXISTS (SELECT FROM product_entry_task e JOIN product_entry_draft d USING(task_id)
                 JOIN rspu_factory_mapping m ON m.factory_code=e.factory_code AND m.rspu_id=d.target_id AND m.status='active'
                 WHERE d.draft_id=? AND e.owner_id=? AND d.target_id=? AND d.state='done' AND e.source_kind='excel')
             """,Boolean.class,row.get("draft"),event.owner(),event.target()))) return false;
-        if (!reviews.saveAutomatic(row)) return false;
-        if (db.update("""
-            UPDATE async_task SET result_data=(result_data-'autoNote') || jsonb_build_object('automatic',true)
-            WHERE task_id=? AND input_data->>'reviewOwner'=? AND result_data->>'autoNote'=?
-              AND completed_at > clock_timestamp()-make_interval(secs => ?)
-            """,event.taskId(),event.owner(),ProductAiReview.AUTO_WAIT,ProductAiReview.AUTO_SECONDS)!=1)
-            throw new BusinessException("智能采纳已过期，请人工复核");
-        return true;
+        return reviews.saveAutomatic(row,event.owner());
     }
 }

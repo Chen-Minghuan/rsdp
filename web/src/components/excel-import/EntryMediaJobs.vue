@@ -8,6 +8,7 @@ import { adoptEntryMedia, entryMediaJobs, fillEntryMedia, retryEntryMedia } from
 import { getTaskStatus } from '@/api/task'
 import { useUserStore } from '@/stores/user'
 import { PERMISSIONS } from '@/utils/constants'
+import { aiLabel, automaticLabels } from '@/utils/productAi'
 import type { DictItem } from '@/types/dict'
 import type { EntryDraft, EntryMediaJob } from '@/types/entryTask'
 import type { TaskItem } from '@/types/task'
@@ -29,10 +30,10 @@ const open = ref(false)
 const busy = ref(false)
 const approving = ref(false)
 const page = ref(1)
-const ready = computed(() => jobs.value.filter(j => j.status === 'done' && !failed(j)).length)
-const automaticCount = computed(() => jobs.value.filter(j => j.automaticDimensions?.length ?? j.automatic).length)
+const ready = computed(() => jobs.value.filter(j => j.status === 'done' && !j.autoPending && !failed(j)).length)
+const automaticCount = computed(() => jobs.value.filter(j => automaticLabels(j).length || (!j.automaticDimensions && j.automatic)).length)
 const writable = computed(() => user.hasPermission(PERMISSIONS.PRODUCT_UPDATE))
-const { filter, groups, visible, eligible, chosen, selected, toggle } = useEntryApproval(jobs)
+const { filter, groups, visible, eligible, chosen, selected, toggle, completions } = useEntryApproval(jobs)
 const filters = { check: '逐款核对', recommended: '可批量通过', failed: '处理失败', all: '全部' }
 const sources = computed(() => new Map(props.drafts.map(d => [
   d.id, d.rows[0] < 0 ? '画册拆款 #' + -d.rows[0] : '第 ' + d.rows.join('、') + ' 行'
@@ -92,20 +93,23 @@ function startFill() {
 watch(filter, () => { page.value = 1 })
 watch(visible, rows => { page.value = Math.min(page.value, Math.max(1, Math.ceil(rows.length / 10))) })
 
-async function submit(fill: boolean) {
-  if (busy.value || !writable.value || (!fill && (!selected.value.length || error.value))) return
+async function submit(action: 'fill' | 'adopt' | 'complete') {
+  const fill = action === 'fill'
+  const items = action === 'complete' ? completions.value
+    : selected.value.map(({ draft, taskId, suggestionTaskId }) => ({ draft, taskId: suggestionTaskId ?? taskId }))
+  if (busy.value || !writable.value || (!fill && (!items.length || error.value))) return
   busy.value = true
   approving.value = !fill
   try {
     const result = fill
       ? await fillEntryMedia(props.id, scope.value, recognize.value, vectorize.value)
-      : await adoptEntryMedia(props.id, selected.value.map(({ draft, taskId, suggestionTaskId }) => ({ draft, taskId: suggestionTaskId ?? taskId })))
-    const info = (fill ? '已提交 ' : '已通过复核 ') + result.processed + ' 款'
+      : await adoptEntryMedia(props.id, items)
+    const info = (fill ? '已提交 ' : action === 'complete' ? '已补齐识别信息 ' : '已通过复核 ') + result.processed + ' 款'
     if (result.skipped.length) message.warning(info + '，跳过 ' + result.skipped.length + ' 款，请核对最新状态')
     else message.success(info)
     showFill.value = false
     if (fill) show('all')
-    open.value = true
+    if (action !== 'complete') open.value = true
     await refresh()
   } catch (e) {
     message.error(e instanceof Error ? e.message : '提交失败，请刷新')
@@ -183,19 +187,22 @@ async function act(job: EntryMediaJob, retry: boolean) {
   <section ref="panel" class="media">
     <div class="toolbar">
       <div class="headline">
-        <strong>主图复核</strong>
+        <strong>主图识别</strong>
         <span v-if="jobs.length">六维已保存 {{ jobs.filter(j => j.saved).length }} / {{ jobs.length }} 款</span>
         <span v-else-if="!error">本次录入暂无图片任务</span>
         <span v-if="jobs.length" class="subtle">
           已识别 {{ jobs.filter(j => (j.visionReady && j.current !== false) || j.alreadyRecognized).length }} 款 ·
           已生成向量 {{ jobs.filter(j => j.vectorReady).length }} 款
-          <template v-if="automaticCount"> · 含智能采纳 {{ automaticCount }} 款</template>
+          <template v-if="automaticCount"> · 已自动写入 {{ automaticCount }} 款</template>
         </span>
         <n-text v-if="jobs.length && ready < jobs.length" depth="3">任务完成 {{ ready }} / {{ jobs.length }}</n-text>
         <n-text v-if="error" type="error">{{ error }}</n-text>
       </div>
       <n-space align="center" size="small">
         <n-button text size="small" :disabled="busy" @click="reload">刷新</n-button>
+        <n-button v-if="writable && completions.length" type="primary" size="small" :loading="approving" :disabled="busy || !!error" @click="submit('complete')">
+          一键补齐识别信息 {{ completions.length }} 款
+        </n-button>
         <n-button v-if="writable && options.length" size="small" :disabled="busy" @click="startFill">补识别与向量</n-button>
         <n-button
           v-if="jobs.length" size="small" :disabled="busy" :type="!open && priority !== 'all' ? 'primary' : 'default'"
@@ -205,6 +212,7 @@ async function act(job: EntryMediaJob, retry: boolean) {
         </n-button>
       </n-space>
     </div>
+    <p v-if="writable && completions.length" class="subtle">用本批识别结果补充六维、所需的二级类型、适用场景、主色和面料。只补空项，保留人工修改，无需重新识别。</p>
     <n-progress
       v-if="jobs.length && ready + groups.failed.length < jobs.length" type="line" :height="5"
       :percentage="Math.floor((ready + groups.failed.length) * 100 / jobs.length)" :show-indicator="false" style="margin-top:12px"
@@ -226,7 +234,7 @@ async function act(job: EntryMediaJob, retry: boolean) {
           >
             跨页全选 {{ eligible.length }} 款
           </n-checkbox>
-          <n-button size="small" type="primary" :loading="approving" :disabled="busy || !selected.length || !!error" @click="submit(false)">
+          <n-button size="small" type="primary" :loading="approving" :disabled="busy || !selected.length || !!error" @click="submit('adopt')">
             通过复核并保存 {{ selected.length }} 款
           </n-button>
         </n-space>
@@ -243,7 +251,7 @@ async function act(job: EntryMediaJob, retry: boolean) {
         <n-empty v-if="!visible.length" description="当前筛选下暂无商品" />
         <div v-for="job in visible.slice((page - 1) * 10, page * 10)" :key="job.draft" class="job">
           <n-checkbox
-            v-if="writable && job.canAdopt" :checked="chosen.has(job.taskId)" :disabled="busy"
+            v-if="writable && job.mode !== 'smart' && job.canAdopt" :checked="chosen.has(job.taskId)" :disabled="busy"
             :aria-label="'采纳 ' + job.code"
             @update:checked="(v: boolean) => toggle(v, job)"
           />
@@ -251,24 +259,23 @@ async function act(job: EntryMediaJob, retry: boolean) {
           <div class="detail">
             <n-space align="center" size="small">
               <strong>{{ job.name }}</strong><n-text depth="3">{{ job.code }}</n-text>
-              <n-tag size="small" :type="failed(job) || needCheck(job) ? 'warning' : job.canAdopt ? 'success' : 'default'">
-                {{ job.reviewReason || (job.canAdopt ? '推荐' : failed(job) ? '有失败步骤' : job.alreadyRecognized ? '已单独识别' : labels[job.status]) }}
+              <n-tag size="small" :type="failed(job) || needCheck(job) ? 'warning' : job.saved ? 'success' : 'default'">
+                {{ job.mode === 'smart' ? aiLabel(job) : job.reviewReason || (job.canAdopt ? '推荐' : failed(job) ? '有失败步骤' : job.alreadyRecognized ? '已单独识别' : labels[job.status]) }}
               </n-tag>
               <span v-if="job.typeName || job.typeCode || job.style">
                 {{ job.typeName || job.typeCode }} · {{ job.canAdopt && job.fillStyle === false ? '保留现有风格' : job.style || job.styleCode }}
               </span>
-              <n-text v-if="job.automaticDimensions?.length" type="success">
-                自动保存 {{ job.automaticDimensions.length }} 维
-                <template v-if="job.pendingDimensions?.length"> · 待复核 {{ job.pendingDimensions.join('、') }}</template>
-              </n-text>
               <n-text v-if="job.vectorReady" depth="3">向量已生成</n-text>
-              <n-text v-if="job.historical" type="warning">同版主图的历史建议，请手动复核</n-text>
-              <n-text v-if="job.autoNote && !job.saved" type="warning">{{ job.autoNote }}</n-text>
+              <n-text v-if="job.historical" type="warning">同版主图的历史建议</n-text>
+              <n-text v-if="job.autoNote && !job.saved && !job.autoPending && !job.canComplete" type="warning">{{ job.autoNote }}</n-text>
               <n-text v-if="job.errorMessage" type="error">{{ job.errorMessage }}</n-text>
             </n-space>
-            <EntryMediaTags v-if="job.tags" :job="job" />
+            <EntryMediaTags v-if="job.tags && job.mode !== 'smart'" :job="job" />
           </div>
-          <n-button v-if="needCheck(job) && canReview" type="primary" size="small" :disabled="busy" @click="show('check'); requested = job.draft">逐款核对</n-button>
+          <template v-if="job.mode === 'smart'">
+            <router-link v-if="user.hasPermission(PERMISSIONS.PRODUCT_READ)" :to="'/products/' + job.rspuId">商品详情 ↗</router-link>
+          </template>
+          <n-button v-else-if="needCheck(job) && canReview" type="primary" size="small" :disabled="busy" @click="show('check'); requested = job.draft">逐款核对</n-button>
           <n-button v-else-if="job.visionReady && job.current !== false && !job.reviewBlocked && !job.autoPending" size="small" :disabled="busy" @click="act(job, false)">完整复核</n-button>
           <n-button v-if="(job.retryable ?? failed(job)) && writable" size="small" :disabled="busy" @click="act(job, true)">重试失败步骤</n-button>
         </div>
@@ -288,14 +295,14 @@ async function act(job: EntryMediaJob, retry: boolean) {
         <n-select v-model:value="scope" :options="options" multiple filterable :max-tag-count="3" placeholder="按商品或原表行选择" />
         <n-checkbox v-model:checked="recognize">千问识别二级类型、风格和六维</n-checkbox>
         <n-checkbox v-model:checked="vectorize">生成以图搜图向量</n-checkbox>
-        <n-alert type="warning">仅向外部服务发送选中商品的主图，可能产生费用。跳过已完成的步骤、在途任务和无图商品。识别结果需另行确认。</n-alert>
+        <n-alert type="warning">仅向外部服务发送选中商品的主图，可能产生费用。跳过已完成的步骤、在途任务和无图商品。自动写入时会补充六维、场景、主色和面料的空项。</n-alert>
       </n-space>
       <template #footer>
         <n-space justify="end">
           <n-button :disabled="busy" @click="showFill = false">取消</n-button>
           <n-button
             type="primary" :loading="busy"
-            :disabled="!scope.length || !(recognize || vectorize)" @click="submit(true)"
+            :disabled="!scope.length || !(recognize || vectorize)" @click="submit('fill')"
           >
             确认补充
           </n-button>

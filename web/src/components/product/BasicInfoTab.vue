@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { ProductDetail } from '@/types/product'
+import type { ProductAiRow } from '@/types/productAi'
+import { currentTagAdvice } from '@/utils/productAi'
 import type { DictItem } from '@/types/dict'
 import { getSixDimSchema, sixDimValues } from '@/utils/sixDimLabels'
 import { SIX_DIM_KEYS, useSixDimCatalog } from '@/composables/useSixDimCatalog'
@@ -11,6 +13,7 @@ import SeatSideReview from './SeatSideReview.vue'
 
 const props = defineProps<{
   detail: ProductDetail
+  advice?: ProductAiRow
   canEdit?: boolean
   styleOptions: DictItem[]
   materialOptions: DictItem[]
@@ -25,7 +28,7 @@ const rspu = computed(() => props.detail.rspu)
 const category = computed(() => rspu.value.categoryCode)
 const type = computed(() => rspu.value.productTypeCode)
 const schema = computed(() => getSixDimSchema(category.value))
-const { types, profiles, dicts, error, typesLoading } = useSixDimCatalog(category, type)
+const { types, profiles, dicts, error, typesLoading, scopedOptions } = useSixDimCatalog(category, type)
 const selectedType = computed(() => types.value.find(item => item.code === type.value))
 const categoryName = computed(() => {
   const name = schema.value.categoryName
@@ -58,8 +61,10 @@ const notes = computed(() => [...new Set(profiles.value.map(p => p.layoutNote).f
 const dimensions = computed(() => {
   const dictionaries = { ...dicts.value, material: props.materialOptions, fabric: props.fabricOptions }
   const hint = entryTypeHint(type.value, profiles.value)
+  const advice = props.canEdit && currentTagAdvice(props.advice, props.detail)
   return SIX_DIM_KEYS.map(key => {
     const values = sixDimValues(rspu.value.sixDimTags?.[key])
+    const alternatives = advice ? advice.alternatives?.[key] ?? [] : []
     const descriptions = profiles.value.map(p => p.dims[key]?.description).filter(Boolean)
     const terms = values.map(value => {
       const [source, code] = key === 'E' ? value.split(':') : [key, value]
@@ -71,6 +76,9 @@ const dimensions = computed(() => {
       key,
       label: schema.value.dims[key]?.label || '维度 ' + key,
       value: values.map(value => dimensionLabel(key, value, dictionaries)).join('、'),
+      inferred: advice && advice.automaticDimensions?.includes(key) && advice.inferredDimensions?.includes(key),
+      alternatives: alternatives.filter(code => !values.includes(code) && scopedOptions(key).some(o => o.value === code))
+        .map(code => dimensionLabel(key, code, dictionaries)).join('、'),
       help: [...new Set([
         ...(descriptions.length ? descriptions : [schema.value.dims[key]?.description]),
         hint?.dim === key ? hint.hint : '', ...terms
@@ -98,7 +106,11 @@ const dimensions = computed(() => {
   <dl class="dimensions">
     <div v-for="dim in dimensions" :key="dim.key">
       <dt><b>{{ dim.key }}</b>{{ dim.label }}</dt>
-      <dd :class="{ missing: !dim.value }">{{ dim.value || '未标注' }}</dd>
+      <dd :class="{ missing: !dim.value }">
+        {{ dim.value || '未标注' }}
+        <span v-if="dim.inferred" class="inferred">推测</span>
+        <small v-if="dim.alternatives">备选 · {{ dim.alternatives }}</small>
+      </dd>
     </div>
   </dl>
   <SeatSideReview
@@ -132,6 +144,8 @@ button { border: none; cursor: pointer; background: none; color: #416656; paddin
 button:hover { text-decoration: underline; }
 .dimensions { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 18px; }
 .dimensions dt { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; }
+.dimensions small { display: block; margin-top: 3px; color: var(--rsdp-text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.inferred { display: inline-block; margin-left: 4px; color: #76552c; background: #faf3e8; border-radius: 4px; font-size: 12px; padding: 0 5px; }
 b { text-align: center; width: 19px; font: 600 12px/19px var(--rsdp-font-mono); background: #eaf1ec; color: #426353; border-radius: 5px; }
 .missing { color: var(--rsdp-text-secondary); }
 .definitions { padding: 16px; margin-top: 16px; background: var(--rsdp-serve-bg); border-radius: 8px; font-size: 13px; line-height: 1.7; }

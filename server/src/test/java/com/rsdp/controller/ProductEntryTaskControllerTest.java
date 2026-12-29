@@ -62,6 +62,9 @@ class ProductEntryTaskControllerTest {
         mvc.perform(post("/api/v1/products/entry-tasks/B2/analysis/adopt").contentType(MediaType.APPLICATION_JSON)
             .content("[{\"draft\":\""+draft+"\",\"taskId\":\"job\"}]")).andExpect(status().isOk());
         verify(service).adoptAnalysis("B2",java.util.List.of(new ProductEntryService.Adoption(draft,"job")));
+        mvc.perform(post("/api/v1/products/entry-tasks/B2/analysis/adopt").contentType(MediaType.APPLICATION_JSON)
+            .content("[{\"draft\":\""+draft+"\",\"taskId\":\"job\",\"complete\":true}]")).andExpect(status().isOk());
+        verify(service).adoptAnalysis("B2",java.util.List.of(new ProductEntryService.Adoption(draft,"job",true)));
         verify(service).reviews("B2");
         mvc.perform(post("/api/v1/products/entry-tasks/B2/reviews").contentType(MediaType.APPLICATION_JSON)
             .content("{\"draft\":\""+draft+"\",\"original\":\"old\",\"model\":\"new\"}")).andExpect(status().isOk());

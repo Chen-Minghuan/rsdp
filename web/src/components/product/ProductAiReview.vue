@@ -6,10 +6,10 @@ import {
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { previewAi, applyAi, feedbackAi } from '@/api/productAi'
 import type { ProductAiRow, AiAction, AiOutcome, AiVerdict } from '@/types/productAi'
-import { aiEstimate, aiFields, aiLabel, eligibleFor, reviewFields } from '@/utils/productAi'
+import { aiEstimate, aiFields, aiLabel, automaticLabels, eligibleFor, reviewFields } from '@/utils/productAi'
 
 const props = defineProps<{ ids: string[]; compact?: boolean; center?: boolean; updated?: string }>()
-const emit = defineEmits<{ saved: []; submitted: [ids: string[]] }>()
+const emit = defineEmits<{ saved: []; submitted: [ids: string[]]; advice: [row?: ProductAiRow] }>()
 const message = useMessage()
 const rows = ref<ProductAiRow[]>([])
 const error = ref('')
@@ -62,11 +62,15 @@ async function refresh() {
       excluded.value = data.filter(row => unchecked.has(row.rspuId)).map(row => row.rspuId)
     }
     rows.value = data
+    if (props.compact) emit('advice', data[0])
     error.value = data.length ? '' : '没有可维护的商品，请核对权限和归属。'
     if (finished) emit('saved')
     if (data.some(r => r.running || r.autoPending)) timer = setTimeout(refresh, 4000)
   } catch {
-    if (current === generation) error.value = '读取识别建议失败，请刷新重试'
+    if (current === generation) {
+      error.value = '读取识别建议失败，请刷新重试'
+      if (props.compact) emit('advice')
+    }
   } finally {
     if (current === generation) loading.value = false
   }
@@ -80,6 +84,7 @@ watch([() => props.ids.join(','), () => props.updated], () => {
   extras.value = false
   page.value = 1
   rows.value = []
+  if (props.compact) emit('advice')
   refresh()
 }, { immediate: true })
 onBeforeUnmount(() => { disposed = true; generation++; clearTimeout(timer) })
@@ -127,7 +132,7 @@ async function submit() {
     <n-space align="center" justify="space-between">
       <n-space align="center" :size="8">
         <strong>AI 商品识别</strong>
-        <n-tag v-if="compact && rows.length" size="small" :type="rows[0].canAdopt ? 'warning' : 'default'">{{ aiLabel(rows[0]) }}</n-tag>
+        <n-tag v-if="compact && rows.length" size="small" :type="rows[0].canAdopt && rows[0].mode !== 'smart' ? 'warning' : 'default'">{{ aiLabel(rows[0]) }}</n-tag>
         <span v-else-if="!compact">可维护 {{ rows.length }} / {{ ids.length }} 款</span>
       </n-space>
       <n-space>
@@ -164,7 +169,7 @@ async function submit() {
             <n-tag v-if="!compact" size="small">{{ aiLabel(row) }}</n-tag>
             <n-tag v-if="center" size="small" :type="row.vectorReady ? 'success' : 'default'">{{ row.vectorReady ? '向量就绪' : '缺向量' }}</n-tag>
             <n-text v-if="center && row.current" depth="3">已识别 · {{ row.missingFields?.length ? '有可补建议' : '已生成建议' }}</n-text>
-            <n-text v-if="row.automaticDimensions?.length" type="success">智能采纳 {{ row.automaticDimensions.join('、') }}</n-text>
+            <n-text v-if="automaticLabels(row).length" type="success">自动写入记录 · {{ automaticLabels(row).join('、') }}</n-text>
             <n-text v-else-if="row.adopted" type="success">已有采纳记录</n-text>
             <n-text v-if="row.model" depth="3">{{ row.model }} · {{ row.confidence || '未评级' }}</n-text>
             <n-text v-if="row.historical" type="warning">同版主图的历史建议，请手动复核</n-text>
@@ -237,7 +242,7 @@ async function submit() {
         <template v-else-if="estimate">
           预计最多 {{ estimate.chats }} 次视觉请求、{{ estimate.vectors }} 次向量请求，不含重试。
           {{ estimate.cost == null ? '未配置完整单价，费用未知。' : '估算 ¥' + estimate.cost + '，以实际账单为准。' }}
-          将向外部服务发送主图，识别建议仍需复核。
+          将向外部服务发送主图。自动采纳批次会补充六维、适用场景、主色和面料的空项，保留已有标注和人工修改。
         </template>
       </template>
     </n-modal>

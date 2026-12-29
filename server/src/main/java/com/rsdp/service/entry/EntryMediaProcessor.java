@@ -126,7 +126,7 @@ public class EntryMediaProcessor {
             db.update("UPDATE async_task SET progress=55,result_data=?::jsonb WHERE task_id=? AND status='processing'",
                 result.toString(),id);
             try {
-                suggest(id,product,image.getImageId(),revision,bytes,result);
+                suggest(id,product,image.getImageId(),revision,bytes,result,args.hasNonNull("reviewOwner"));
                 result.set("fieldSuggestions",json.valueToTree(ProductAiFields.suggestions(result)));
                 result.put("visionReady",true);
             } catch (Exception ex) {
@@ -158,16 +158,19 @@ public class EntryMediaProcessor {
         return labels==null?java.util.List.of():labels.stream().filter(StringUtils::hasText).limit(16).toList();
     }
 
-    private void suggest(String id,RspuMaster product,String image,long revision,byte[] bytes,ObjectNode result) {
+    private void suggest(String id,RspuMaster product,String image,long revision,byte[] bytes,ObjectNode result,boolean smart) {
         long start=System.nanoTime();
-        var labels=analyze(id,product.getCategoryCode(),product.getProductTypeCode(),revision,bytes,result);
+        var labels=analyze(id,product.getCategoryCode(),product.getProductTypeCode(),revision,bytes,result,smart);
         result.put("model",model);
         persistence.saveSuggestion(id,product.getRspuId(),image,revision,model,labels,
             (int)((System.nanoTime()-start)/1_000_000));
     }
 
     com.rsdp.dto.AiLabels analyze(String id,String category,String type,long revision,byte[] bytes,ObjectNode result) {
+        return analyze(id,category,type,revision,bytes,result,false);
+    }
 
+    private com.rsdp.dto.AiLabels analyze(String id,String category,String type,long revision,byte[] bytes,ObjectNode result,boolean smart) {
         vision.requireProductModel();
         if (StringUtils.hasText(type)) result.put("knownType",type);
         if (!StringUtils.hasText(type)) {
@@ -191,7 +194,9 @@ public class EntryMediaProcessor {
         }
         // 首轮猜测的扶手椅会把“无扶手”从词表中排除。先独立识别两侧，再用已证实的类型做本地校验。
         boolean verifyArms="FS".equals(category) && "ARMCHAIR".equals(type) && !result.hasNonNull("knownType");
-        var labels=vision.recognizeTypedImage(new ByteArrayInputStream(bytes),null,category,verifyArms ? null : type);
+        var input=new ByteArrayInputStream(bytes);
+        var labels=smart ? vision.recognizeForAdoption(input,category,verifyArms ? null : type)
+            : vision.recognizeTypedImage(input,null,category,verifyArms ? null : type);
         // 在独立对象上校验建议，避免变更已保存的分类或六维。
         var scope=new RspuMaster();
         scope.setCategoryCode(category);
@@ -205,10 +210,10 @@ public class EntryMediaProcessor {
                 result.remove(java.util.List.of("suggestedType","suggestedTypeName","typeConfidence"));
             }
         }
-        // 缺少逐维自评时保留已通过词表的候选供追溯，禁止把它当作有依据的推测采纳。
+        // 原始建议保留缺失自评的状态。智能模式在写入锁内按本次证据重选并标明推测。
         var levels=new java.util.LinkedHashMap<>(prediction.certainty());
         levels.replaceAll((axis,level)->labels.getSixDimCertainty().containsKey(axis)?level:"unknown");
-        result.put("promptVersion","product-v5");
+        result.put("promptVersion",smart ? "product-v6" : "product-v5");
         result.put("categoryCode",category).put("style",labels.getStyle()).put("imageRevision",revision);
         result.put("suggestedStyle",dicts.resolveCodeByName("style",labels.getStyle()));
         result.put("confidence",labels.getConfidence());

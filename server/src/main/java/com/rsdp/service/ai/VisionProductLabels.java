@@ -94,7 +94,7 @@ final class VisionProductLabels {
         - 材质（material）：%s
         - 面料（fabric）：%s
         六维按维度单独判断，不沿用整图 confidence。先确定同一主体及其可见部件，再逐维核对品类与二级类型候选。遮挡、画面裁断或相邻家具不能作为“无该部件”的证据。
-        sixDimCertainty 每维只填一个值：clear 表示能明确辨认；inferred 表示有依据但需推测；unknown 表示没有可核实依据或没有合法候选，此时主选与备选都返回 []。不要为了 A–F 齐全而从常见款式、风格或邻近商品猜标签。
+        %s
         同一特征有多个相近候选时，sixDimTags 只选最佳项，标记 inferred。不同且共存的特征可多选，按证据强弱排序，含推测项则该维标记 inferred。
         sixDimAlternatives 只记录有证据的次选，按匹配度从高到低，以维度字母为键、候选字符串数组为值，每维最多两项。没有则返回 {}。不允许凑数。
         materialTags 和 fabricTags 只填中文名。sixDimTags.E 及其备选只复制等号右侧含来源的完整编码，不含中文名或等号。每一可辨部件选一个最可靠的大类，重复材质去重。
@@ -189,14 +189,23 @@ final class VisionProductLabels {
      * @return 完整的用户提示词
      */
     String buildUserPrompt(String categoryCode, String typeCode) throws IOException {
+        return buildUserPrompt(categoryCode, typeCode, false);
+    }
+
+    String buildUserPrompt(String categoryCode, String typeCode, boolean complete) throws IOException {
         String styleEnum = buildEnumText("style");
         String sceneEnum = buildEnumText("scene");
         String materialEnum = buildEnumText("material");
         String fabricEnum = buildEnumText("fabric");
         String sixDimDescription = sixDimSchemaService.buildPromptDescription(categoryCode);
-        String sixDimEnum = buildSixDimEnumPrompt(categoryCode, typeCode);
+        String sixDimEnum = buildSixDimEnumPrompt(categoryCode, typeCode, complete);
+        String certainty = complete ? """
+            sixDimTags 的 A–F 每维至少选择一个最贴近主体的合法选项。先按可见轮廓、部件位置和连接关系判断，再结合其他维度与本类型的候选范围排序。
+            sixDimCertainty 每维只填一个值。能明确辨认用 clear，局部遮挡、多个可能或只能判断大类时选最接近的一项并标 inferred，次选放入 sixDimAlternatives。
+            优先贴近实物的具体词或上位大类。只有词表没有适用选项时才选本维的其他。没有提供合法选项才允许 unknown 和空数组。输出前逐维检查，不能只给备选。
+            """ : "sixDimCertainty 每维只填一个值：clear 表示能明确辨认；inferred 表示有依据但需推测；unknown 表示没有可核实依据或没有合法候选，此时主选与备选都返回 []。不要为了 A–F 齐全而从常见款式、风格或邻近商品猜标签。";
         return USER_PROMPT_TEMPLATE.formatted(styleEnum, sixDimDescription + sixDimEnum,
-            styleEnum, sceneEnum, materialEnum, fabricEnum,
+            styleEnum, sceneEnum, materialEnum, fabricEnum, certainty,
             activeExample(materialEnum, "material:MT"), activeExample(fabricEnum, "fabric:WB"),
             activeExample(materialEnum, "material:FABRIC"), activeExample(materialEnum, "material:PLASTIC"),
             activeExample(materialEnum, "material:LE"));
@@ -219,7 +228,7 @@ final class VisionProductLabels {
      * @param categoryCode 产品品类码
      * @return 枚举约束文本，无字典时返回空串
      */
-    private String buildSixDimEnumPrompt(String categoryCode, String typeCode) throws IOException {
+    private String buildSixDimEnumPrompt(String categoryCode, String typeCode, boolean complete) throws IOException {
         if (categoryCode == null || categoryCode.isBlank()) {
             return "";
         }
@@ -275,12 +284,13 @@ final class VisionProductLabels {
             先核对主体的整体轮廓和部件有无，再按可见证据选细节。同一特征只选最具体的一项，不叠加泛称或近义词。
             不混选相互否定的特征。座具先检查有无靠背和扶手，无靠背时不能用坐垫的软包代替靠背。坐面有垫就不能选无软包。
             座椅 C 看坐面上方能否实际承托前臂。腿顶、座下横档、皮面卷边、背柱、仅包腰的短弧背都不算扶手。
-            两侧完整可见且敞开时选无扶手。遮挡或词表无匹配时留空并标 unknown，不按类型名称补扶手，不用异形/其他代替未知。
+            两侧完整可见且敞开时选无扶手。%s不按类型名称补扶手，不用异形/其他代替未知。
             座背连续只说明连接方式。绷在框架上的皮面不能仅凭连续外观判为硬质板壳、张拉网布或带填充的软包。
             座面左右敞开、扶手独立的办公椅不因背高就判为包围座。支撑先看落地点数量、连杆及脚轮，再看材料。
             F 单独检查软垫、脚轮、头枕及腰托。坐面有独立软垫且其他部分为硬面时，按本维枚举选择软包坐垫或局部软包。
             移动必须看见脚轮等移动装置，固定脚架和弓形脚不代表移动。靠背固定、可调、旋转、锁定、折叠等需有可辨机构、不同状态对照或文字证据，不能按常见配置补齐。
-            """.formatted(singleOutline ? "A 主轮廓最多一项。" : "A 可选择多个能同时存在的形态。")
+            """.formatted(singleOutline ? "A 主轮廓最多一项。" : "A 可选择多个能同时存在的形态。",
+                complete ? "局部遮挡时优先看可见的侧部结构，推测标 inferred。" : "遮挡或词表无匹配时留空并标 unknown，")
             + structureEvidence(categoryCode) + sb;
     }
 

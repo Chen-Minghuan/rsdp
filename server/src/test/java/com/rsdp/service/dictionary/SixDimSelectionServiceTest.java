@@ -33,6 +33,36 @@ class SixDimSelectionServiceTest {
     }
 
     @Test
+    void rankedChoicesKeepCompatiblePartsAndPromoteOnlyTheBestValidAlternative() throws Exception {
+        chair();
+        var labels = new AiLabels();
+        labels.setSixDimTags(Map.of("A",List.of("圆座","方座"),"C","走线槽盒","F",List.of("头枕","腰托","无功能件")));
+        labels.setSixDimCertainty(Map.of("A","clear","C","unknown","F","clear"));
+        labels.setSixDimAlternatives(Map.of("A",List.of("圆片座","方座"),"C",List.of("固定扶手","侧摆写字板")));
+        var choices = new RankedSixDim(service).choose("OF","TRAINING_CHAIR",labels,Map.of(),Map.of());
+        assertThat(choices.tags()).containsEntry("A",List.of("OF-圆片座")).containsEntry("C",List.of("OF-固定扶手"))
+            .containsEntry("F",List.of("OF-头枕","OF-腰靠")).doesNotContainKey("E");
+        assertThat(choices.alternatives()).containsEntry("A",List.of("OF-方座")).containsEntry("C",List.of("OF-摆入式写字板"))
+            .containsEntry("F",List.of("OF-无功能件"));
+        assertThat(choices.certainty()).containsEntry("C","inferred").containsEntry("F","inferred");
+        assertThat(service.validate(product,choices.tags(),false)).isEqualTo(choices.tags());
+    }
+
+    @Test
+    void rankedChoicesPreferSpecificEvidenceAndRespectExistingCrossAxisConstraints() throws Exception {
+        when(dictionary.listByType("six_dim_B")).thenReturn(List.of(item("FS-无靠背","无靠背","无背")));
+        when(dictionary.listByType("six_dim_F")).thenReturn(List.of(item("FS-椅背升降","椅背升降"),
+            item("FS-局部软包","局部软包"),item("FS-异形/其他","异形/其他")));
+        when(dictionary.listByType("six_dim_D")).thenReturn(List.of(item("FS-四直腿","四直腿"),item("FS-外撇腿","外撇腿")));
+        var labels = new AiLabels();
+        labels.setSixDimTags(Map.of("D",List.of("外撇腿","四直腿"),"F",List.of("其他","椅背升降")));
+        labels.setSixDimAlternatives(Map.of("F",List.of("局部软包")));
+        var choices = new RankedSixDim(service).choose("FS",null,labels,Map.of("B",List.of("无背")),Map.of());
+        assertThat(choices.tags()).containsEntry("D",List.of("FS-外撇腿")).containsEntry("F",List.of("FS-局部软包"));
+        assertThat(choices.alternatives()).containsEntry("D",List.of("FS-四直腿"));
+    }
+
+    @Test
     void typeChangePreservesHistoricalEButStillChecksStructure() throws Exception {
         chair();
         product.setSixDimTags("{\"E\":\"网布\",\"C\":\"OF-走线槽盒\"}");

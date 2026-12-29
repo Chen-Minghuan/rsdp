@@ -877,7 +877,7 @@ DELETE /api/v1/products/{rspuId}/factories/{mappingId}
 | GET `/{id}/suggestions` | 联合批次候选，按物理行返回 row、kind（reference 或 bundle）、name、parts、issue。明细含来源任务、文件、行、数量、型号、label、supply、version 和问题。供应或证据不唯一时不提供可直接采用的供应。只返回核对结论，不回传出厂价 |
 | GET `/{id}/analysis` | 当前录入任务每个已完成商品的最新图片任务。返回 draft、name、rspuId、taskId、imageId、status、progress、recognize、vectorize、visionReady、vectorReady 和 errorMessage。附带 code、typeCode、typeName、style、styleCode、tags、inferredDimensions（推测维度 A–F 的数组）、canAdopt、fillStyle、reviewReason 和 alreadyRecognized。fillStyle 表示可以补全风格，已有风格或人工清空时为 false，不影响缺失类型和六维的复核。vectorReady 校验当前主图、内容版本及向量配置。无任务返回空列表，详情使用现有任务查询接口 |
 | POST `/{id}/analysis/missing` | 需 `product:import` 和 `product:update`。提交 `{drafts: UUID[], recognize: boolean, vectorize: boolean}`，至少开启一项。只对本人任务中勾选的已入库商品补缺，跳过复用、在途、无图和已完成项。返回 `{processed, skipped: UUID[]}`，processed 为入队数，执行结果查 analysis |
-| POST `/{id}/analysis/adopt` | 同上权限。提交已确认的 `[{draft, taskId}]`，仅接受最新同版主图的完整推荐。已有风格时保留原值，只补二级类型和六维。六维允许 clear 或 inferred，unknown、缺项和冲突仍需核对。向量失败不影响已完成的视觉建议。服务端取值并复查权限、工厂、品类、已有标注、人工保护与字典，逐款保存及审计。返回 `{processed, skipped: UUID[]}`，processed 为成功保存数。两个提交接口均限制 1–3000 款，不允许重复草稿 |
+| POST `/{id}/analysis/adopt` | 同上权限。每项传 `{draft, taskId, complete?}`，taskId 使用 suggestionTaskId。默认人工确认完整推荐，保留已有风格。`complete:true` 为智能批次一键补齐，使用当前主图既有识别结果，补齐六维、必要的二级类型、主色、面料和场景，不追补风格。无新模型调用。复查权限、工厂、版本、品类、人工保护与字典，逐款保存及审计。返回 `{processed, skipped: UUID[]}`，processed 为成功写入的款数，saved 只表示六维完整性。两个提交接口均限制 1–3000 款，不允许重复草稿 |
 | POST `/{id}/analysis/{draft}/retry?previous=任务ID` | 需 `product:import` 和 `product:update`。校验任务归属、上次任务、商品与主图版本，仅重试失败或部分成功任务中未完成的处理，返回 true |
 | GET `/{id}/reviews` | 本任务已入库商品的待补号及待纠号记录，返回 draft、original、name、code。未提供原号时 original 为空 |
 | POST `/{id}/reviews` | 另需 `product:update`。提交 `{draft,original,model}`。补号传 `original=null`，纠号传原始声明。锁定本任务的有效商品并复核待办、管理权限、同厂唯一性后建立正式映射，记录审计并保留业务编码。返回 true |
@@ -2547,7 +2547,9 @@ scripts/test_product_entry.sh 默认使用临时 pgvector 和 WireMock。可设�
 
 ### 2026-12-21 阶段 06.5 商品主图识别与复核
 
-Excel 草稿的 `reviewMode` 支持 `smart` 和 `manual`。管理端新建默认 `smart`。未传模式或旧草稿传 `suggest` 时按 `manual` 处理。首次确认入库并勾选识别后，智能模式按 A–F 独立补空。整图须高置信，二级类型须已确定或能高置信补齐。仅保存有明确证据、无备选且未冲突、未被人工保护或判错的维度。向量失败不影响成功的视觉判断。首次补识别能关联原 Excel 草稿时沿用其模式。补跑、重试及历史建议始终由人工确认。
+Excel 草稿的 `reviewMode` 支持 `smart` 和 `manual`。管理端新建默认 `smart`，未传模式或旧草稿传 `suggest` 时按 `manual` 处理。勾选识别后，智能模式要求每维给出最接近的合法首选，允许推测、有备选及中低置信结果。按匹配顺序保留可共存的主选，主选缺失时先尝试有效备选。能确定类型时使用专属词表，未返回有效二级类型时按一级品类校验。已有值、人工清空及抽检判错项受保护。风格仍须高置信。主色、面料、场景默认独立补空，无需六维缺项或高置信。主色名称和 HSV 均为空时才补有效名称。面料和场景只采用当前有效的字典码，已有场景关联时跳过。向量失败不阻塞视觉结果。可关联原智能批次的补识别和重试也会自动补空。仅补向量不重写标签。
+
+Excel 的 `analysis` 在可尝试补齐的智能任务上返回 `canComplete=true`。六维已齐（`saved=true`）但主色、面料或场景有可用建议时，仍可补齐。同版主图最近一次有效识别可用，较新识别失败时的历史建议不能自动写入。商品详情通过单款 `ai-review/preview` 取得 `alternatives`，例如 `{"D":["FC-箱式落地"]}`。每维最多两个已归一的备选，排除已选项、停用项与类型范围外的词。老任务按需从原识别记录解析，读请求不写入。详情仅展示当前主图版本仍适用的备选。
 
 智能采纳期间 `autoPending=true`，暂不开放人工采纳，最长 120 秒。超时、失权或保存失败时保留建议。配置说明见[智能模式启用边界](../05-status/阶段06.5识别复核.md#智能模式启用边界)。
 

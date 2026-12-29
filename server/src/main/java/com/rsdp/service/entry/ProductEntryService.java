@@ -142,7 +142,10 @@ public class ProductEntryService {
     }
 
     public record MissingMedia(List<UUID> drafts,boolean recognize,boolean vectorize) {}
-    public record Adoption(UUID draft,String taskId) {}
+    public record Adoption(UUID draft,String taskId,boolean complete) {
+        /** 原完整建议的人工采纳请求。 */
+        public Adoption(UUID draft,String taskId) { this(draft,taskId,false); }
+    }
     public record MediaResult(int processed,List<UUID> skipped) {}
 
     /** 只补选中商品当前封面缺失的步骤，跳过复用、无图、已完成及在途任务。 */
@@ -154,18 +157,18 @@ public class ProductEntryService {
             media.missing(draft,target,request.recognize(),request.vectorize(),operator));
     }
 
-    /** 仅采纳人工勾选且仍符合批量条件的建议，逐款校验并记录商品审计。 */
+    /** 人工采纳或批量补齐智能批次旧建议，逐款校验并记录商品审计。 */
     public MediaResult adoptAnalysis(String id,List<Adoption> selected) {
-        var ids=new LinkedHashMap<UUID,String>();
+        var ids=new LinkedHashMap<UUID,Adoption>();
         if (selected==null) throw new BusinessException("请选择识别建议");
         for (var item:selected) {
             if (item==null || item.taskId()==null || item.taskId().isBlank()
-                    || ids.putIfAbsent(item.draft(),item.taskId())!=null)
+                    || ids.putIfAbsent(item.draft(),item)!=null)
                 throw new BusinessException("请选择有效且不重复的识别建议");
         }
         return processMedia(id,new ArrayList<>(ids.keySet()),(draft,target)->{
             db.queryForList("SELECT image_id FROM image_assets WHERE rspu_id=? AND is_primary AND deleted_at IS NULL FOR UPDATE",target);
-            media.adopt(id,draft,ids.get(draft),target);
+            media.adopt(id,ids.get(draft),target);
             return true;
         });
     }

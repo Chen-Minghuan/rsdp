@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @EnabledIfSystemProperty(named="entry.isolated", matches="true")
 @SpringBootTest(properties={
-    "rsdp.ai.auto-adopt-scopes=approved-model/DT,approved-model/DT/color","spring.data.redis.enabled=false","spring.profiles.active=entry-test","spring.datasource.url=jdbc:postgresql://127.0.0.1:55489/entry_test",
+    "rsdp.ai.auto-adopt-scopes=approved-model/DT,approved-model/FC","spring.data.redis.enabled=false","spring.profiles.active=entry-test","spring.datasource.url=jdbc:postgresql://127.0.0.1:55489/entry_test",
     "spring.datasource.username=rsdp","spring.datasource.password=rsdp","spring.flyway.enabled=false",
     "rsdp.order.invite-secret=isolated-entry-test-only-never-for-production","rsdp.ai.model=approved-model","rsdp.ai.embedding-model=disabled","rsdp.ai.embedding-base-url=http://127.0.0.1:1","rsdp.ai.base-url=http://127.0.0.1:1","spring.ai.dashscope.api-key=test",
     "storage.type=local","storage.local-path=target/isolated-entry",
@@ -52,6 +52,90 @@ class EntryExcelIT extends CatalogPriceChecks {
     @Autowired ProductAiService productAi;
     @Autowired VisionService vision;
     @Autowired AiCallLedger callsLedger;
+
+    @Test void smartCabinetUsesRankedAlternativesAndKeepsEvidenceOnOldBatchCompletion() throws Exception {
+        login();
+        try {
+            models.resetAll();
+            var json=new com.fasterxml.jackson.databind.ObjectMapper();
+            var labels=Map.of("categoryCode","FC","productType","DRESSER","confidence","mid",
+                "sceneTags",List.of("卧室"),"fabricTags",List.of("棉麻"),"colorPrimaryName","原木色",
+                "sixDimTags",Map.of("A","斗柜","B","抽屉为主","C",List.of("挖孔拉手","抽屉侧装滑轨"),
+                    "D",List.of(),"E","实木","F","其他"),
+                "sixDimCertainty",Map.of("A","clear","B","clear","C","clear","D","unknown","E","inferred","F","unknown"),
+                "sixDimAlternatives",Map.of("C",List.of("无拉手"),"D",List.of("落地式","箱式落地")));
+            var response=json.writeValueAsString(Map.of("choices",List.of(Map.of("message",
+                Map.of("role","assistant","content",json.writeValueAsString(labels))))));
+            models.stubFor(post(urlEqualTo("/chat/completions")).willReturn(okJson(response)));
+            var mapping=uploadPicture("FC","旋转斗柜",63636);
+            var id=mapping.getBatchId();
+            var saved=service.save(new EntryTaskRequest(0,mapping,Map.of(),null,true,false,null,"smart"));
+            var draft=saved.drafts().getFirst().id();
+            var preview=service.preview(id,new EntryTaskRequest.Selection(saved.revision(),List.of(draft)));
+            service.confirm(id,new EntryTaskRequest.Confirm(preview.token(),UUID.randomUUID()));
+            var row=awaitMedia(id);
+            assertEquals(true,row.get("saved"),row.toString());
+            assertEquals(ProductAiReview.AXES,row.get("automaticDimensions"));
+            var task=(String)row.get("suggestionTaskId");
+            var target=(String)row.get("rspuId");
+            var read=json.valueToTree(productAi.preview(List.of(target)).getFirst());
+            assertEquals(json.valueToTree(List.of("FC-挖孔拉手","FC-抽屉侧装滑轨")),read.at("/tags/C"));
+            assertEquals("FC-落地式",read.at("/tags/D/0").asText());
+            assertEquals("FC-无拉手",read.at("/alternatives/C/0").asText());
+            assertEquals("FC-箱式落地",read.at("/alternatives/D/0").asText());
+            assertEquals("FC-其他",read.at("/tags/F/0").asText());
+            assertFalse(read.has("autoPatch"));
+            assertEquals("automatic",read.at("/fieldSaves/scene/mode").asText());
+            assertEquals("BEDROOM",read.at("/fieldSaves/scene/value/0").asText());
+            assertEquals("LI",read.at("/fieldSaves/fabric/value/0").asText());
+            assertEquals("原木色",read.at("/fieldSaves/color/value").asText());
+            assertEquals(false,row.get("canComplete"));
+            verifySceneCompletion(id,draft,task,target);
+
+            // 模拟旧版已写部分的智能批次。主图结果只有备选维度名称，具体候选仍在识别记录里。
+            db.update("""
+                UPDATE async_task SET result_data=(result_data-'alternatives') || '{"sixDimCertainty":{"F":"unknown"}}'::jsonb,
+                  completed_at=now()-interval '1 day' WHERE task_id=?
+                """,task);
+            db.update("UPDATE rspu_master SET six_dim_tags=six_dim_tags-'C'-'D'-'F' WHERE rspu_id=?",target);
+            products.updateSixDimTag(target,"B",List.of("FC-平板门"));
+            assertEquals("FC-无拉手",json.valueToTree(productAi.preview(List.of(target)).getFirst()).at("/alternatives/C/0").asText());
+            var command=List.of(new ProductEntryService.Adoption(draft,task,true));
+            assertEquals(1,service.adoptAnalysis(id,command).processed());
+            assertEquals(0,service.adoptAnalysis(id,command).processed());
+            assertEquals(true,service.analysis(id).getFirst().get("saved"));
+            assertEquals("FC-平板门",db.queryForObject("SELECT six_dim_tags#>>'{B,0}' FROM rspu_master WHERE rspu_id=?",String.class,target));
+            models.verify(2,postRequestedFor(urlEqualTo("/chat/completions")));
+        } finally { SecurityContextHolder.clearContext(); }
+    }
+
+    private void verifySceneCompletion(String id,UUID draft,String task,String target) {
+        var command=List.of(new ProductEntryService.Adoption(draft,task,true));
+        db.update("""
+            UPDATE rspu_master SET scene_tags='[]',fabric_tags='[]',color_primary_name='白色',
+              manual_override_fields=coalesce(manual_override_fields,'{}') || '{"/fabricTags":{"active":true}}'::jsonb
+            WHERE rspu_id=?
+            """,target);
+        db.update("""
+            UPDATE async_task SET result_data=(result_data-'fieldSaves') ||
+                '{"scene":["OLD_CODE","BEDROOM","BEDROOM"],"sixDimWarning":"历史提示"}'::jsonb
+            WHERE task_id=?
+            """,task);
+        // 仍有关联行时不可覆盖。删除关联后六维已满也能仅补场景。
+        assertEquals(0,service.adoptAnalysis(id,command).processed());
+        assertEquals(1,db.update("DELETE FROM rspu_scene WHERE rspu_id=?",target));
+        var row=service.analysis(id).getFirst();
+        assertEquals(true,row.get("saved"));
+        assertEquals(true,row.get("canComplete"));
+        assertEquals(1,service.adoptAnalysis(id,command).processed());
+        assertEquals(0,service.adoptAnalysis(id,command).processed());
+        assertEquals("BEDROOM",db.queryForObject("SELECT scene_code FROM rspu_scene WHERE rspu_id=?",String.class,target));
+        assertEquals(true,db.queryForObject("""
+            SELECT scene_tags='["BEDROOM"]' AND color_primary_name='白色' AND fabric_tags='[]'
+              AND result_data#>>'{fieldSaves,scene,mode}'='automatic' AND result_data->>'sixDimWarning'='历史提示'
+            FROM rspu_master CROSS JOIN async_task WHERE rspu_id=? AND task_id=?
+            """,Boolean.class,target,task));
+    }
 
     @Test
     void meterCountsEachHttpAttemptAndBlocksBeforeDispatch() {
@@ -463,7 +547,7 @@ class EntryExcelIT extends CatalogPriceChecks {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})
-    void catalogFirstRecognitionRestoresDraftModeWithoutAutoAdoption(boolean smart) throws Exception {
+    void catalogFirstRecognitionRestoresDraftAdoptionMode(boolean smart) throws Exception {
         imageEntry(true,false,smart,true);
     }
 
@@ -520,9 +604,10 @@ class EntryExcelIT extends CatalogPriceChecks {
             models.stubFor(post(urlEqualTo("/embed")).willReturn(aResponse().withStatus(400)));
             var json=new com.fasterxml.jackson.databind.ObjectMapper();
             var labels=Map.of("categoryCode","DT","productType","ROUND_DINING_TABLE","confidence","high",
-                "sixDimTags",Map.of("A","DT-圆桌","B","DT-厚台面","C","DT-圆角边","D","DT-粗柱腿"),
+                "sixDimTags",Map.of("A","DT-圆桌","B","DT-厚台面","C","DT-圆角边","D","DT-粗柱腿","F",List.of()),
+                "materialTags",List.of("实木"),
                 "sixDimCertainty",Map.of("A","clear","B","inferred","C","clear","D","unknown"),
-                "sixDimAlternatives",Map.of("C",List.of("DT-直角边")));
+                "sixDimAlternatives",Map.of("C",List.of("DT-直角边","DT-直边"),"F",List.of("DT-固定式")));
             String response=json.writeValueAsString(Map.of("choices",List.of(Map.of("message",
                 Map.of("role","assistant","content",json.writeValueAsString(labels))))));
             models.stubFor(post(urlEqualTo("/chat/completions")).willReturn(okJson(response)));
@@ -535,14 +620,20 @@ class EntryExcelIT extends CatalogPriceChecks {
             assertEquals("partial_success",row.get("status"),row.toString());
             assertEquals(true,row.get("visionReady"));
             assertEquals("ROUND_DINING_TABLE",row.get("typeCode"));
-            assertEquals(List.of("C"),json.convertValue(row.get("ambiguousDimensions"),List.class));
             var automatic="smart".equals(mode);
-            assertEquals(automatic?List.of("A"):List.of(),row.get("automaticDimensions"),row.toString());
-            assertEquals(automatic?5:6,((List<?>)row.get("pendingDimensions")).size());
-            assertTrue(((List<?>)row.get("missingFields")).containsAll(List.of("B","C")));
+            assertEquals(automatic?ProductAiReview.AXES:List.of(),row.get("automaticDimensions"),row.toString());
+            assertEquals(automatic?0:6,((List<?>)row.get("pendingDimensions")).size());
+            assertEquals(automatic,row.get("saved"));
+            assertEquals(!automatic,((List<?>)row.get("missingFields")).containsAll(List.of("B","C")));
             assertFalse(((List<?>)row.get("missingFields")).contains("D"));
             if (automatic) {
                 String target=(String)row.get("rspuId");
+                assertEquals(List.of("C"),json.convertValue(row.get("ambiguousDimensions"),List.class));
+                assertEquals("DT-直边",json.valueToTree(row.get("alternatives")).at("/C/0").asText());
+                assertEquals("DT-圆角边",json.valueToTree(row.get("tags")).at("/C/0").asText());
+                assertEquals("material:WO",json.valueToTree(row.get("tags")).at("/E/0").asText());
+                assertEquals("DT-固定式",json.valueToTree(row.get("tags")).at("/F/0").asText());
+                models.verify(1,postRequestedFor(urlEqualTo("/chat/completions")).withRequestBody(containing("每维至少选择一个")));
                 db.update("UPDATE rspu_master SET six_dim_tags=jsonb_build_object('A',jsonb_build_array('DT-方桌')) WHERE rspu_id=?",target);
                 assertEquals(List.of(),service.analysis(id).getFirst().get("automaticDimensions"));
                 products.updateSixDimTag(target,"A",List.of());
@@ -552,6 +643,15 @@ class EntryExcelIT extends CatalogPriceChecks {
                 assertFalse(((List<?>)cleared.get("missingFields")).contains("A"));
                 assertTrue(((List<?>)cleared.get("missingFields")).contains("B"));
                 assertFalse(Boolean.TRUE.equals(cleared.get("canAdopt")));
+                var draft=saved.drafts().getFirst().id();
+                assertEquals(0,service.adoptAnalysis(id,List.of(new ProductEntryService.Adoption(draft,"stale",true))).processed());
+                var complete=List.of(new ProductEntryService.Adoption(draft,(String)row.get("suggestionTaskId"),true));
+                assertEquals(1,service.adoptAnalysis(id,complete).processed());
+                assertEquals(0,service.adoptAnalysis(id,complete).processed());
+                var completed=service.analysis(id).getFirst();
+                assertEquals(List.of("B","C","D","E","F"),completed.get("automaticDimensions"));
+                assertEquals(false,completed.get("saved"));
+                db.update("UPDATE rspu_master SET six_dim_tags='{}'::jsonb WHERE rspu_id=?",target);
                 var clearType=new ProductUpdateRequest();
                 clearType.setProductTypeCode("");
                 products.updateProduct(target,clearType);
@@ -603,7 +703,7 @@ class EntryExcelIT extends CatalogPriceChecks {
                     var first=awaitMedia(id);
                     assertEquals(draft,first.get("draft"));
                     assertEquals(smart?"smart":"manual",first.get("mode"));
-                    assertNull(db.queryForObject("SELECT input_data->>'reviewOwner' FROM async_task WHERE task_id=?",
+                    assertEquals(smart?"entry":null,db.queryForObject("SELECT input_data->>'reviewOwner' FROM async_task WHERE task_id=?",
                         String.class,first.get("taskId")));
                     assertEquals(true,first.get("visionReady"));
                     assertEquals(draft.toString(),db.queryForObject("SELECT input_data->>'entryDraft' FROM async_task WHERE task_id=?",
@@ -928,11 +1028,13 @@ class EntryExcelIT extends CatalogPriceChecks {
         productAi.onSmartReview(ready);
         productAi.onSmartReview(ready);
         var partial=productAi.preview(List.of(target)).getFirst();
-        assertEquals(List.of("A","B","C","F"),partial.get("automaticDimensions"),partial.toString());
-        assertEquals(List.of("D","E"),partial.get("pendingDimensions"));
-        assertEquals(false,partial.get("saved"));
+        assertEquals(ProductAiReview.AXES,partial.get("automaticDimensions"),partial.toString());
+        assertEquals(List.of(),partial.get("pendingDimensions"));
+        assertEquals(true,partial.get("saved"));
         assertEquals(true,partial.get("automatic"));
         assertEquals("米白",db.queryForObject("SELECT color_primary_name FROM rspu_master WHERE rspu_id=?",String.class,target));
+        assertEquals(0L,productAi.report(filter).summary().get("pending"));
+        db.update("UPDATE rspu_master SET six_dim_tags=six_dim_tags-'D'-'E' WHERE rspu_id=?",target);
         assertEquals(1L,productAi.report(filter).summary().get("pending"));
         for (String axis:List.of("D","E")) {
             var part=new ProductAiService.Selection(target,task,selection.imageId(),selection.revision(),List.of(axis));
@@ -942,7 +1044,7 @@ class EntryExcelIT extends CatalogPriceChecks {
         }
         var applied=productAi.preview(List.of(target)).getFirst();
         assertEquals(true,applied.get("saved"));
-        assertEquals(partial.get("automaticDimensions"),applied.get("automaticDimensions"));
+        assertEquals(List.of("A","B","C","F"),applied.get("automaticDimensions"));
         assertEquals(List.of(),applied.get("pendingDimensions"));
         assertEquals(0L,productAi.report(filter).summary().get("pending"));
         var marks=db.queryForObject("SELECT manual_override_fields::text FROM rspu_master WHERE rspu_id=?",String.class,target);

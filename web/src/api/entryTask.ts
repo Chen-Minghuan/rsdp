@@ -82,9 +82,9 @@ export async function fillEntryMedia(id: string, drafts: string[], recognize: bo
     { drafts, recognize, vectorize })).data.data
 }
 
-export async function adoptEntryMedia(id: string, selected: { draft: string; taskId: string }[]) {
+export async function adoptEntryMedia(id: string, selected: { draft: string; taskId: string; complete?: boolean }[]) {
   return (await apiClient.post<ApiResult<MediaResult>>(base + '/' + encodeURIComponent(id) + '/analysis/adopt',
-    selected)).data.data
+    selected, { timeout: 180000 })).data.data
 }
 
 export async function compareBookText(id: string, revision: number, pdfRevision: number, row: number, candidates: string[]) {

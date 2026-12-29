@@ -1,19 +1,31 @@
 import { expect, it } from 'vitest'
 import type { ProductAiRow } from '@/types/productAi'
-import { aiEstimate, aiLabel, aiRatio, eligibleFor } from './productAi'
+import { aiEstimate, aiLabel, aiRatio, automaticLabels, currentTagAdvice, eligibleFor } from './productAi'
+import type { ProductDetail } from '@/types/product'
 
 const job: ProductAiRow = {
   name: '单椅', rspuId: 'p1', code: 'FS-01', imageId: 'img1', progress: 100,
   recognize: true, vectorize: true, current: true, visionReady: true, canAdopt: true
 }
 
-it('识别成功仍提示复核，不补跑有效建议', () => {
+it('仅人工模式提示复核，智能批次保留真实的缺项统计', () => {
+  expect(aiLabel({ ...job, mode: 'smart', pendingDimensions: ['E'] })).toBe('缺 1 维')
   expect(aiLabel(job)).toContain('待复核')
   expect(eligibleFor(job, 'missing')).toBe(false)
   expect(eligibleFor(job, 'adopt')).toBe(true)
   expect(eligibleFor({ ...job, failed: true }, 'retry')).toBe(true)
   expect(eligibleFor({ ...job, failed: true, historical: true, retryable: false }, 'retry')).toBe(false)
   expect(eligibleFor({ ...job, current: false, canAdopt: false }, 'missing')).toBe(true)
+})
+
+it('备选只出现在同商品、同分类、同版主图的有效详情中', () => {
+  const detail = { rspu: { rspuId: 'p1', categoryCode: 'FS' }, images: [{ primary: true, imageId: 'img1', contentRevision: 3 }] } as ProductDetail
+  const row = { ...job, revision: 3, category: 'FS', alternatives: { E: ['material:WO'] } }
+  expect(currentTagAdvice(row, detail)?.alternatives).toEqual(row.alternatives)
+  for (const change of [{ historical: true }, { reviewBlocked: true }, { autoPending: true }, { running: true },
+    { revision: 4 }, { category: 'FC' }, { imageId: 'new' }, { rspuId: 'p2' }, { current: false }]) {
+    expect(currentTagAdvice({ ...row, ...change }, detail)).toBeUndefined()
+  }
 })
 
 it('在途和无图禁用操作，已保存与智能采纳分别展示', () => {
@@ -31,6 +43,17 @@ it('区分部分智能采纳、人工补齐和全部智能采纳', () => {
   expect(aiLabel(row)).toBe('已自动保存 4 维 · 待复核 2 维')
   expect(aiLabel({ ...row, saved: true, pendingDimensions: [] })).toBe('六维已保存')
   expect(aiLabel({ ...row, saved: true, automaticDimensions: [...row.automaticDimensions, 'E', 'F'] })).toBe('六维已智能采纳')
+})
+
+it('六维已齐也能看到自动写入的场景，不混入人工采纳或已更改的项目', () => {
+  const row: ProductAiRow = { ...job, saved: true, automaticDimensions: [], fieldSaves: {
+    scene: { mode: 'automatic', at: '1', value: ['BEDROOM'] },
+    fabric: { mode: 'manual', at: '1', value: ['LI'] },
+    color: { mode: 'automatic', at: '1', value: '原木色' }
+  } }
+  expect(automaticLabels(row)).toEqual(['场景', '主色'])
+  expect(automaticLabels({ ...row, automaticDimensions: ['C'], fieldEdits: { color: { kind: 'edited', at: '2' } } })).toEqual(['C', '场景'])
+  expect(automaticLabels({ ...row, missingFields: ['scene'] })).toEqual(['主色'])
 })
 
 it('仅补缺向量或用户选中的空项，不触发新识别', () => {

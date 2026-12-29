@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/** 从本次可补字段中选出有明确证据的维度。类型决定适用词表，必须已知或可同时采纳。 */
+/** 六维与类型联动，风格仍需高置信度。主色、面料和场景按各自有效建议独立补空。 */
 @Component
 final class SmartAdoption {
     private final Set<String> scopes;
@@ -26,32 +26,34 @@ final class SmartAdoption {
         return Arrays.stream(value.split(",")).map(String::strip).filter(s -> !s.isEmpty()).collect(Collectors.toSet());
     }
 
-    List<String> select(JsonNode result, List<String> missing, boolean needsType) {
+    boolean enabled(JsonNode result, String field) {
         String model = result.path("model").asText("");
         String category = result.path("categoryCode").asText("");
         String scope = model + "/" + category;
-        if (model.isBlank() || category.isBlank() || "disabled".equalsIgnoreCase(model)
-                || (!scopes.contains(scope) && !scopes.contains(model + "/*"))
-                || !"high".equalsIgnoreCase(result.path("confidence").asText())) return List.of();
+        return !model.isBlank() && !category.isBlank() && !"disabled".equalsIgnoreCase(model)
+            && (scopes.contains(scope) || scopes.contains(model + "/*")) && !manual.contains(scope + "/" + field);
+    }
 
-        var allowed = missing.stream().filter(key -> !manual.contains(scope + "/" + key)).toList();
-        if (needsType && (!allowed.contains("type") || !"high".equalsIgnoreCase(result.path("typeConfidence").asText())))
-            return List.of();
+    List<String> independent(JsonNode result, List<String> missing) {
+        return List.of("color","fabric","scene").stream()
+            .filter(key -> missing.contains(key) && enabled(result,key)).toList();
+    }
 
-        var alternatives = result.path("ambiguousDimensions");
-        if (!alternatives.isArray() && result.path("ambiguous").asBoolean(true)) return List.of();
+    List<String> select(JsonNode result, List<String> missing, boolean needsType) {
+        var allowed = missing.stream().filter(key -> enabled(result,key)).toList();
         var fields = new ArrayList<String>();
-        for (String axis : ProductAiReview.AXES) {
-            if (allowed.contains(axis) && "clear".equals(result.path("sixDimCertainty").path(axis).asText()))
-                fields.add(axis);
+        if (!needsType || allowed.contains("type")) {
+            for (String axis : ProductAiReview.AXES) {
+                if (allowed.contains(axis) && Set.of("clear","inferred").contains(result.path("sixDimCertainty").path(axis).asText()))
+                    fields.add(axis);
+            }
         }
-        alternatives.forEach(axis -> fields.remove(axis.asText()));
-        if (fields.isEmpty()) return List.of();
-        if (needsType) fields.add("type");
-        if (allowed.contains("style")) fields.add("style");
-        for (String key : List.of("color", "fabric", "scene")) {
-            if (allowed.contains(key) && scopes.contains(scope + "/" + key)) fields.add(key);
+        if (!fields.isEmpty()) {
+            if (needsType) fields.add("type");
+            if (allowed.contains("style") && "high".equalsIgnoreCase(result.path("confidence").asText())
+                    && (!needsType || "high".equalsIgnoreCase(result.path("typeConfidence").asText()))) fields.add("style");
         }
+        fields.addAll(independent(result,missing));
         return fields;
     }
 }
