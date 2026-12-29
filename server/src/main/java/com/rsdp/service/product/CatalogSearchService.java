@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /** 为商品目录提供向量候选。列表服务负责最终的权限和筛选。 */
 @Slf4j
@@ -28,6 +29,9 @@ public class CatalogSearchService {
     private static final int PHOTO_LIMIT = 200;
     private static final int SEMANTIC_PRODUCT_LIMIT = 60;
     private static final int CACHE_LIMIT = 256;
+    // 管理端粘贴工厂代码、款式编码（含历史尺寸段）或款式前缀时，只做字段匹配。
+    private static final Pattern CATALOG_CODE = Pattern.compile(
+        "(?i)[a-z]\\d{3,}|[a-z]{2,5}-[a-z0-9]{2,5}(?:-\\d{1,4}(?:-[a-z0-9]+)?)?");
     private static final long IMAGE_TTL_MS = Duration.ofMinutes(30).toMillis();
     private static final long TEXT_TTL_MS = Duration.ofMinutes(2).toMillis();
 
@@ -61,6 +65,9 @@ public class CatalogSearchService {
             return new Match(null, image.ids());
         }
         String text = keyword.trim();
+        if (!activeOnly && CATALOG_CODE.matcher(text).matches()) {
+            return new Match(text, List.of());
+        }
         RecallKey key = new RecallKey(text, activeOnly);
         Recall cached = lookup(textRecalls, key);
         if (cached != null) {

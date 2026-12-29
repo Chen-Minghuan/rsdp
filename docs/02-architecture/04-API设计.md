@@ -165,7 +165,8 @@ GET    /api/v1/products
        # Query: page, size, categoryCode, positioningLabel（风格码）, sceneCode,
        #        materialTag（材质码）, status,
        #        keyword（搜 product_name、category_path 或 rspu_id，最多 300 字符）,
-       #        semantic=true（商品列表结合名称匹配与描述向量召回；默认 false）,
+       #        semantic=true（管理端同时匹配 SPU 业务编码、未删除供应记录的工厂编码，不区分大小写；
+       #        常规工厂编码 A019、款式前缀 FS-MC 和新旧款式编码仅查字段，其他文本补充语义召回。默认 false）,
        #        imageSearchId（参考图搜索 ID；与 keyword 同传时以图片为准）,
        #        viewMode: "own" | "full" (可选, 默认 own),
        #        factoryCode: string (可选, 工厂管理员可指定本厂编码),

@@ -45,7 +45,8 @@ final class CatalogSearchQuery extends QueryWrapper<RspuMaster> {
                 pattern, keyword);
             if (includeInternalFields) {
                 matches.or().apply("category_path ILIKE {0} ESCAPE '!'", pattern)
-                    .or().apply("rspu_id ILIKE {0} ESCAPE '!'", pattern);
+                    .or().apply("rspu_id ILIKE {0} ESCAPE '!'", pattern)
+                    .or().apply(codeMatch("{0}"), pattern);
             }
             if (!match.rankedIds().isEmpty()) {
                 matches.or().in("rspu_id", match.rankedIds());
@@ -64,7 +65,7 @@ final class CatalogSearchQuery extends QueryWrapper<RspuMaster> {
                 .append(productNameMention(exact)).append(") THEN 1");
             if (includeInternalFields) {
                 order.append(" WHEN category_path ILIKE ").append(pattern).append(" ESCAPE '!' OR rspu_id ILIKE ")
-                    .append(pattern).append(" ESCAPE '!' THEN 2");
+                    .append(pattern).append(" ESCAPE '!' OR ").append(codeMatch(pattern)).append(" THEN 2");
             }
             order.append(" ELSE 3 END, ");
         }
@@ -80,6 +81,12 @@ final class CatalogSearchQuery extends QueryWrapper<RspuMaster> {
         }
         order.append("rspu_id ASC");
         last(order.toString());
+    }
+
+    private static String codeMatch(String pattern) {
+        return "rspu_code ILIKE " + pattern + " ESCAPE '!' OR EXISTS (SELECT 1 FROM rsku_supply r"
+            + " WHERE r.rspu_id = rspu_master.rspu_id AND r.deleted_at IS NULL"
+            + " AND r.factory_code ILIKE " + pattern + " ESCAPE '!')";
     }
 
     private static String containsPattern(String text) {

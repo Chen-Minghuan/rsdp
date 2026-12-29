@@ -19,6 +19,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class CatalogSearchServiceTest {
@@ -65,6 +66,32 @@ class CatalogSearchServiceTest {
     }
 
     @Test
+    void catalogCodesUseFieldMatchingWithoutVectorNoise() {
+        for (String code : List.of("A019", "bd-tbd-0050", "FS-MC-001-M", "FS-MC")) {
+            assertThat(search.match(" " + code + " ", null, false))
+                .isEqualTo(new CatalogSearchService.Match(code, List.of()));
+        }
+        verifyNoInteractions(embedding, store);
+        when(embedding.embedText("A019")).thenReturn(new float[]{1});
+        search.match("A019", null, true);
+        verify(embedding).embedText("A019");
+    }
+
+    @Test
+    void internalSearchIncludesCodesFromLiveSupplyWithinTheExistingScope() {
+        var query = new CatalogSearchQuery();
+        var match = new CatalogSearchService.Match("A_0%", List.of("candidate"));
+        query.eq("status", "active");
+        query.applyMatch(match, true);
+        query.orderByMatch(match, true, "created_at DESC", false);
+        assertThat(query.getSqlSegment()).containsSubsequence("status =", "AND (product_name ILIKE",
+            "rspu_code ILIKE", "EXISTS (SELECT 1 FROM rsku_supply", "r.rspu_id = rspu_master.rspu_id",
+            "r.deleted_at IS NULL", "r.factory_code ILIKE", "OR rspu_id IN", "ORDER BY CASE",
+            "rspu_code ILIKE", "r.factory_code ILIKE", "THEN 2", "array_position");
+        assertThat(query.getParamNameValuePairs().values()).contains("%A!_0!%%");
+    }
+
+    @Test
     void searchSqlBindsNamesAndIdsAndRanksNameBeforeVectors() {
         var query = new CatalogSearchQuery();
         var match = new CatalogSearchService.Match("云朵_100%", List.of("rspu2", "rspu3"));
@@ -73,6 +100,7 @@ class CatalogSearchServiceTest {
         query.orderByMatch(match, false, "created_at DESC", false);
 
         assertThat(query.getSqlSegment()).contains("status =", "AND (product_name ILIKE", "OR rspu_id IN")
+            .doesNotContain("rsku_supply", "rspu_code")
             .containsSubsequence("ORDER BY CASE WHEN lower(product_name)", "THEN 0", "THEN 1", "array_position");
         assertThat(query.getParamNameValuePairs().values())
             .contains("active", "云朵_100%", "%云朵!_100!%%", "rspu2", "rspu3");

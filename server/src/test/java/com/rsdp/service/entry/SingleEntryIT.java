@@ -389,6 +389,29 @@ class SingleEntryIT {
     @Autowired OrderService orders;
     @Autowired SchemeService schemes;
 
+    @Test void catalogSearchFindsTheStyleAndItsLiveSupplierOnlyOnce() {
+        var id = commit(save(form(true)));
+        var code = db.queryForObject("SELECT rspu_code FROM rspu_master WHERE rspu_id=?", String.class, id);
+        assertNotNull(code);
+        var request = new ProductListRequest();
+        request.setRspuId(id);
+        request.setViewMode("full");
+        request.setSemantic(true);
+        for (String keyword : List.of(code.toLowerCase(Locale.ROOT), "t011")) {
+            request.setKeyword(keyword);
+            var page = productQuery.listProducts(request);
+            assertEquals(1L, page.getTotal());
+            assertEquals(id, page.getRows().getFirst().getRspuId());
+            var counts = productQuery.statusCounts(request);
+            assertEquals(1L, counts.getOnSale() + counts.getInWarehouse());
+        }
+        request.setCategoryCode("BD");
+        assertEquals(0L, productQuery.listProducts(request).getTotal());
+        request.setCategoryCode("SF");
+        db.update("UPDATE rsku_supply SET deleted_at=now() WHERE rspu_id=?", id);
+        assertEquals(0L, productQuery.listProducts(request).getTotal());
+    }
+
     @Test void crossDayResumeRenewsMediaAndInvalidatesExpiredConfirmation() throws Exception {
         var f=form(true);
         var out=new ByteArrayOutputStream();
