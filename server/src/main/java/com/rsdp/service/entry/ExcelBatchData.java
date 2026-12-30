@@ -214,7 +214,7 @@ final class ExcelBatchData {
             request.setStructureLabel(structure);
             request.setDirectionLabel(StringUtils.hasText(specification.direction()) ? specification.direction().strip() : null);
         }
-        final Map<Integer,List<String>> entryImages = new HashMap<>();
+        final Map<Integer,List<ExcelAiImportService.EntryImage>> entryImages = new HashMap<>();
         com.fasterxml.jackson.databind.node.ObjectNode entryActor;
         ExcelImportBatch sourceBatch;
         /** external_code（trim 后）→ 未软删 RSPU；value 为 null 表示本批次已确认不存在（negative cache） */

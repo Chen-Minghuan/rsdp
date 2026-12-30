@@ -382,6 +382,16 @@ class EntryExcelIT extends CatalogPriceChecks {
     }
 
     @Test
+    void mergedPhotoKeepsEachModelAndItsImageDecisionIndependent() throws Exception {
+        login();
+        try {
+            EntryMergedPhotoChecks.verify(this);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
     void verifyPricesUnitsAndImageLifecycle() throws Exception {
         login();
         try (var book = new XSSFWorkbook()) {
@@ -482,7 +492,7 @@ class EntryExcelIT extends CatalogPriceChecks {
         }
     }
 
-    private void assertAmount(String rspu, String expected) {
+    void assertAmount(String rspu, String expected) {
         String cipher = db.queryForObject("SELECT factory_price FROM rsku_supply WHERE rspu_id=?",String.class,rspu);
         assertEquals(0,new java.math.BigDecimal(expected).compareTo(
             com.rsdp.util.AesEncryptionUtil.decrypt(cipher)));

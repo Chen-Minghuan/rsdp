@@ -4,6 +4,8 @@ import { NSelect, NTag, NInput, NButton, NPopover } from 'naive-ui'
 import EntrySharedPhotos from './EntrySharedPhotos.vue'
 import EntryBookPhotos from './EntryBookPhotos.vue'
 import EntryPhotos from './EntryPhotos.vue'
+import EntrySwatches from './EntrySwatches.vue'
+import { cleanPhotos, excludedHashes, splitRowPhotos, visibleOverrides } from './cleanPhotos'
 import { displayField, rowNumbers, sizeHint, sourceUnit } from '@/utils/entryDisplay'
 import { entryIdentity } from '@/utils/entryIdentity'
 import { sizeInMaterial } from '@/utils/entryBook'
@@ -36,7 +38,6 @@ const emit = defineEmits<{
   'setRowsSkipped': [rowIndexes: number[], skipped: boolean]
   // P0-1：品类按「商品组」设置——组内全部非跳过行一次写入，消灭只改代表行的死胡同
   'setGroupCategory': [rowIndexes: number[], value: string | null]
-  'previewImage': [src: string]
   'uploadRowImage': [rowIndex: number, file: File]
   'deleteRowImage': [rowIndex: number, tempImageKey: string]
   'copyRowImages': [rowIndex: number]
@@ -50,6 +51,12 @@ const entry = useEntryTask()
 const excel = useExcelImportStore()
 const rows = computed(() => props.group?.variants.map(v => v.rowIndex) ?? [])
 const sourceRows = computed(() => new Map(excel.previewData.map(r => [r.rowIndex, r])))
+const productPhotos = computed(() => props.group && cleanPhotos(props.group, props.rowImageOverrides, entry.specs, props.mappingResponse?.batchId))
+const excludedImages = computed(() => excludedHashes(entry.specs, rows.value))
+const imageReviewHint = computed(() => !productPhotos.value?.hasPhoto &&
+  rows.value.map(n => sourceRows.value.get(n)?.imageReviewHint).find(Boolean))
+const singlePrice = computed(() => Object.values(excel.priceColumnRoles).filter(role => role === 'factory').length === 1 &&
+  !excel.unconfirmedPriceColumns.length)
 const currentModel = computed(() => props.group && (entryIdentity(excel,
   sourceRows.value.get(props.group.representativeRowIndex)).externalCode ?? props.group.externalCode))
 const showFinish = computed(() => props.mappingResponse?.entryTask && rows.value.some(row =>
@@ -194,14 +201,7 @@ function onVariantFieldBlur(rowIndex: number, header: string) {
   onFieldBlur(rowIndex, header)
 }
 
-function getRowImages(rowIndex: number, productLevel = false): PreviewRowImage[] {
-  if (props.group == null) return []
-  const metaImages = productLevel
-    ? (props.group.images ?? [])
-    : (props.group.variants.find(variant => variant.rowIndex === rowIndex)?.images ?? [])
-  const imageRowIndex = productLevel
-    ? (props.group.imageRowIndex || rowIndex)
-    : rowIndex
+function withThumbnails(metaImages: PreviewRowImage[], imageRowIndex: number): PreviewRowImage[] {
   if (!metaImages.length) return []
   const loaded = props.thumbnails(imageRowIndex)
   if (!loaded) return metaImages
@@ -212,13 +212,15 @@ function getRowImages(rowIndex: number, productLevel = false): PreviewRowImage[]
   }))
 }
 
-function getOverrideKeys(rowIndex: number): string[] {
-  return props.rowImageOverrides[rowIndex] ?? []
-}
-
-function hasRowImages(rowIndex: number, productLevel = false): boolean {
-  return getOverrideKeys(rowIndex).length > 0 || getRowImages(rowIndex, productLevel).length > 0
-}
+const variants = computed(() => (props.group?.variants ?? []).map(item => {
+  const keys = props.rowImageOverrides[item.rowIndex] ?? []
+  const overrides = visibleOverrides(props.mappingResponse?.batchId ?? '', item.rowIndex, keys, excludedImages.value)
+  const { images, swatches } = splitRowPhotos(keys.length ? [] : item.images ?? [],
+    entry.specs, rows.value, item.rowIndex, !!props.mappingResponse?.entryTask)
+  return { ...item, images, overrides, hasImage: !!(images.length || overrides.length),
+    swatches: withThumbnails(swatches, item.rowIndex), swatchCode: sourceRows.value.get(item.rowIndex)?.swatchCode }
+}))
+const showSwatches = computed(() => variants.value.some(item => item.swatches.length))
 
 function productImageSourceRow(group: PreviewDataGroup): number {
   return getOverrideKeys(group.representativeRowIndex).length > 0
@@ -232,22 +234,25 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
 </script>
 
 <template>
-  <article v-if="group" :class="{ focused: collapsed }">
+  <article v-if="group && productPhotos" :class="{ focused: collapsed }">
     <EntrySharedPhotos
       v-if="mappingResponse?.entryTask && activeRows.length && skippedRows.has(group.imageRowIndex)"
-      :batch="mappingResponse.batchId" :source="group.imageRowIndex" :rows="activeRows" :images="getRowImages(group.representativeRowIndex, true)"
+      :batch="mappingResponse.batchId" :source="group.imageRowIndex" :rows="activeRows" :images="withThumbnails(group.images, group.imageRowIndex)"
     />
     <div v-show="!collapsed" class="overview">
       <div>
         <strong v-if="entry.book">Excel 原表图</strong>
         <EntryPhotos
-          :batch="mappingResponse?.batchId ?? ''" :images="getRowImages(group!.representativeRowIndex, true)"
-          :overrides="getOverrideKeys(group!.representativeRowIndex)" :copyable="hasRowImages(group!.representativeRowIndex, true)"
-          :pasteable="copiedImageRowIndex != null" :compact="!true"
-          @preview="$emit('previewImage', $event)" @copy="$emit('copyRowImages', productImageSourceRow(group!))"
+          :embedded-originals="!!mappingResponse?.entryTask"
+          :batch="mappingResponse?.batchId ?? ''" :images="withThumbnails(productPhotos.images, productPhotos.imageRow)"
+          :overrides="productPhotos.custom" :copyable="productPhotos.hasPhoto"
+          :pasteable="copiedImageRowIndex != null"
+          @copy="$emit('copyRowImages', productPhotos.custom.length ? productPhotos.customRow : productPhotos.imageRow)"
           @paste="$emit('pasteRowImages', group!.representativeRowIndex)" @upload="$emit('uploadRowImage', group!.representativeRowIndex, $event)"
-          @remove="$emit('deleteRowImage', group!.representativeRowIndex, $event)"
+          @remove="$emit('deleteRowImage', productPhotos.customRow, $event)"
         />
+        <small v-if="productPhotos.sharedFromRow" class="photo-note">共用原表第 {{ productPhotos.sharedFromRow }} 行图片</small>
+        <small v-else-if="imageReviewHint" class="photo-note warn">{{ imageReviewHint }}</small>
         <EntryBookPhotos v-if="entry.book" :rows="rows" />
       </div>
       <div>
@@ -307,10 +312,10 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
         {{ isGroupSkipped(group) ? '恢复整款' : '跳过整款' }}
       </n-button>
     </div>
-    <div v-if="mappingResponse?.entryTask" class="notice">
-      “查看图片”显示本行图片，“沿用款图”来自第 {{ group.imageRowIndex || group.representativeRowIndex }} 行的商品图。
-      <template v-if="Object.values(excel.priceColumnRoles).filter(role => role === 'factory').length === 1 && !excel.unconfirmedPriceColumns.length">
-        已选 1 列含税出厂价，无需再选其他列。金额差异仍需核实。
+    <div v-if="mappingResponse?.entryTask && (productPhotos.usesStyle || singlePrice)" class="tip">
+      <template v-if="productPhotos.usesStyle">“沿用款图”使用上方的商品图。</template>
+      <template v-if="singlePrice">
+        已选 1 列含税出厂价，如有金额差异请逐项核实。
       </template>
     </div>
     <div v-if="shiftedRows.length" class="notice">
@@ -324,6 +329,7 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
         <thead>
           <tr>
             <th>原表行</th><th>规格图</th>
+            <th v-if="showSwatches">细节图</th>
             <th v-for="h in columns" :key="h" :title="h">
               {{ priceHeaders.has(h) ? h : fieldName(h, group.variants[0]?.mappedFieldByHeader[h]) }}
               <small v-if="h === dimensions">{{ commonUnit || (commonUnit === null ? '混合单位' : sourceUnit(h)) }}</small>
@@ -333,22 +339,30 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="item in group.variants" :key="item.rowIndex" :class="{ skipped: skippedRows.has(item.rowIndex) }">
+          <tr v-for="item in variants" :key="item.rowIndex" :class="{ skipped: skippedRows.has(item.rowIndex) }">
             <td>{{ item.rowIndex }}</td>
             <td>
               <n-popover trigger="click" placement="bottom-start" style="width: 208px">
                 <template #trigger>
-                  <n-button text size="small">{{ hasRowImages(item.rowIndex) ? '查看图片' : hasRowImages(group.representativeRowIndex,true) ? '沿用款图' : '添加图片' }}</n-button>
+                  <n-button text size="small">{{ item.hasImage ? '查看图片' : productPhotos.hasPhoto ? '沿用款图' : '添加图片' }}</n-button>
                 </template>
                 <EntryPhotos
-                  :batch="mappingResponse?.batchId ?? ''" :images="getRowImages(item.rowIndex, false)"
-                  :overrides="getOverrideKeys(item.rowIndex)" :copyable="hasRowImages(item.rowIndex, false)"
-                  :pasteable="copiedImageRowIndex != null" :compact="!false"
-                  @preview="$emit('previewImage', $event)" @copy="$emit('copyRowImages', item.rowIndex)"
+                  :embedded-originals="!!mappingResponse?.entryTask"
+                  :batch="mappingResponse?.batchId ?? ''" :images="withThumbnails(item.images, item.rowIndex)"
+                  :overrides="item.overrides" :copyable="item.hasImage"
+                  :pasteable="copiedImageRowIndex != null" compact
+                  @copy="$emit('copyRowImages', item.rowIndex)"
                   @paste="$emit('pasteRowImages', item.rowIndex)" @upload="$emit('uploadRowImage', item.rowIndex, $event)"
                   @remove="$emit('deleteRowImage', item.rowIndex, $event)"
                 />
               </n-popover>
+            </td>
+            <td v-if="showSwatches" class="swatches">
+              <EntrySwatches
+                v-if="item.swatches.length" :batch="mappingResponse?.batchId ?? ''"
+                :images="item.swatches" :code="item.swatchCode"
+              />
+              <small v-else>—</small>
             </td>
             <td v-for="h in columns" :key="h" :class="{ money: priceHeaders.has(h), size: h === dimensions }">
               <n-input
@@ -372,7 +386,7 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
               />
             </td>
             <td>
-              <n-button text size="small" @click="$emit('toggleSkipRow',item.rowIndex)">
+              <n-button size="small" @click="$emit('toggleSkipRow',item.rowIndex)">
                 {{ skippedRows.has(item.rowIndex) ? '恢复' : '跳过' }}
               </n-button>
             </td>
@@ -386,6 +400,7 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
 
 <style scoped>
 .overview { display: grid; grid-template-columns: clamp(172px, 17vw, 246px) minmax(0,1fr); gap: 24px; }
+.photo-note { display: block; margin-top: 5px; text-align: center; line-height: 1.5; }
 .headline, .table-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .headline { margin: 0 0 16px; }
 h2, h3 { margin: 0; font-size: 20px; font-weight: 600; }
@@ -397,6 +412,7 @@ h3 { margin-right: auto; font-size: 16px; }
 .wide { grid-column: 1/-1; }
 .table-bar { border-top: 1px solid var(--rsdp-border); margin-top: 22px; padding: 18px 0 12px; }
 .focused .table-bar { margin-top: 0; padding-top: 0; border: 0; }
+.tip { margin-bottom: 10px; font-size: 13px; color: var(--rsdp-text-secondary); }
 .sheet { overflow-x: auto; border-radius: 8px; border: 1px solid var(--rsdp-border); }
 table { border-spacing: 0; text-align: left; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
 th, td { white-space: nowrap; padding: 10px 12px; }
@@ -407,6 +423,7 @@ td:last-child, td:nth-child(2) { width: 64px; }
 td:has(.n-input) { min-width: 130px; }
 td.size:has(.n-input) { min-width: 185px; }
 td small { display: block; margin-top: 3px; }
+td.swatches { width: 120px; }
 .money :deep(input) { font-weight: 600; }
 tr:hover, .skipped { background: var(--rsdp-serve-bg); }
 .skipped td:first-child { text-decoration: line-through; }

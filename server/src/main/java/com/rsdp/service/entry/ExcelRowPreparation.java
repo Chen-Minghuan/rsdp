@@ -131,7 +131,7 @@ final class ExcelRowPreparation {
         // 统一录入先完成逐图决策与共图绑定，再为款式选封面。原始行不得提前提升证据图。
         if (importCache.sourceBatch != null && "entry_draft".equals(importCache.sourceBatch.getStatus())) allowPrimary = false;
         // 表格有图片列时启用严格主图模式：规格模块示例图不兜底升主图，避免示例图被当成产品主图
-        boolean strictPrimary = physicalLayout != null && !physicalLayout.imageColumns().isEmpty();
+        boolean strictPrimary = physicalLayout != null && physicalLayout.hasImageColumns();
         // 产品级图：URL 图 + 产品图样列内嵌图 → 挂 RSPU；
         // 变体级图：规格模块示例图（锚在模块列等非图片列）→ 挂本行变体，变体无图时展示层回退产品主图
         List<DownloadedImage> productImages = images.stream().filter(img -> !img.variantLevel()).toList();

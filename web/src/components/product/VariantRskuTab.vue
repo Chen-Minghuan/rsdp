@@ -81,7 +81,7 @@ const selectedLabel = computed(() => {
 
 const roleLabels: Record<string, string> = {
   style: '款式图', variant: '规格图', module: '模块图', bundle: '组合图',
-  scene: '场景图', dimension: '尺寸图', factory: '工厂实拍'
+  scene: '场景图', dimension: '尺寸图', factory: '工厂实拍', detail: '细节图'
 }
 const bundles = computed(() => {
   const result = new Map<string, { factory: string; pricing: string; items: string[] }>()

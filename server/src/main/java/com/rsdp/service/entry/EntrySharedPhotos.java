@@ -25,7 +25,7 @@ final class EntrySharedPhotos {
             byte[] bytes=files.readBatchFileBytes(batch);
             if (bytes==null || !com.rsdp.util.ContentHashes.sha256Hex(bytes).equals(batch.getEntryFileHash()))
                 throw new BusinessException("原件已变化，请核对款图来源");
-            embedded=files.loadEmbeddedImages(bytes,batch.getFileName(),batch.getBatchId());
+            embedded=files.loadEmbeddedImages(bytes,batch);
         }
         if (embedded.truncated() || embedded.errorMessage()!=null)
             throw new BusinessException("图片提取不完整，请检查原件");

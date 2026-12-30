@@ -130,7 +130,7 @@ final class ExcelImportStatus {
                 log.warn("预览读取批次文件失败，batchId={}", batch.getBatchId(), e);
             }
         }
-        EmbeddedImagesResult embeddedImagesResult = excelWorkbookFiles.loadEmbeddedImages(fileBytes, batch.getFileName(), batch.getBatchId());
+        EmbeddedImagesResult embeddedImagesResult = excelWorkbookFiles.loadEmbeddedImages(fileBytes, batch);
         PhysicalLayout physicalLayout = excelPhysicalLayout.loadPhysicalLayout(fileBytes, batch);
 
         // 型号/品名/品类列向下填充（纵向合并单元格语义），确保预览页同一型号模块行都能显示外部编码
@@ -192,6 +192,7 @@ final class ExcelImportStatus {
                 row.setSuggestedName(EntryAttributes.name(rawRow,ExcelRowFields.resolveRowProductName(rawRow,mapping),batch.getFileName()));
                 row.setSuggestedFinish(EntryAttributes.finish(rawRow));
                 row.setColorOptions(EntryAttributes.colors(rawRow));
+                row.setSwatchCode(EntryAttributes.swatchCode(rawRow));
                 row.setInherited(EntryAttributes.inherited(rawRow));
                 row.setFormulaStatus(EntryAttributes.formulas(rawRow));
                 row.setPriceDisplays(EntryAmounts.displays(rawRow));
@@ -203,8 +204,11 @@ final class ExcelImportStatus {
             row.setRawValues(rawValues);
             row.setMappedFieldByHeader(mappedFieldByHeader);
             row.setImages(previewImages.rowMetadata(batch.getBatchId(), displayRowIndex, sheetIndex, headers, imageColumns,
-                embeddedImagesResult.images()));
+                physicalLayout == null ? Set.of() : physicalLayout.swatchColumns(), embeddedImagesResult.images()));
             row.setOverrideImageAssetIds(rowOverrideImages.getOrDefault(displayRowIndex, List.of()));
+            if (row.getOverrideImageAssetIds().isEmpty() && !row.isSystemExcluded()) {
+                row.setImageReviewHint(embeddedImagesResult.imageReviewHints().get(displayRowIndex));
+            }
             rows.add(row);
         }
         response.setRows(rows);

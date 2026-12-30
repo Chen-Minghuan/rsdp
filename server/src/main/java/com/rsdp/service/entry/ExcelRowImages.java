@@ -196,7 +196,7 @@ final class ExcelRowImages {
                         primaryAssigned = true;
                     }
                 }
-                variantLevel = !physicalLayout.imageColumns().isEmpty() && !inImageColumn;
+                variantLevel = physicalLayout.hasImageColumns() && !inImageColumn;
             }
             String contentType = switch (extension) {
                 case "png" -> "image/png";
@@ -205,7 +205,8 @@ final class ExcelRowImages {
                 default -> "image/jpeg";
             };
             result.add(new DownloadedImage("embedded://" + img.rowIndex() + "-" + img.colIndex(),
-                img.bytes(), contentType, primary, variantLevel, ExcelPreviewImages.contentHash(img.bytes())));
+                img.bytes(), contentType, primary, variantLevel, ExcelPreviewImages.contentHash(img.bytes()),
+                physicalLayout != null && physicalLayout.swatchColumns().contains(img.colIndex())));
         }
         return result;
     }
@@ -379,7 +380,11 @@ final class ExcelRowImages {
     }
 
     record DownloadedImage(String source, byte[] bytes, String contentType, boolean primary,
-                                   boolean variantLevel, String contentHash) {
+                           boolean variantLevel, String contentHash, boolean swatch) {
+        DownloadedImage(String source, byte[] bytes, String contentType, boolean primary,
+                        boolean variantLevel, String contentHash) {
+            this(source, bytes, contentType, primary, variantLevel, contentHash, false);
+        }
     }
 
     /** 已写入对象存储的图片（事务外产出，事务内只登记元数据）。 */

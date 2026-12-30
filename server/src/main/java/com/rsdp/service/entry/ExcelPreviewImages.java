@@ -109,6 +109,7 @@ final class ExcelPreviewImages {
                 addThumbnail(result, buildPreviewImageKey(sheet, row, image.colIndex(), i), image.bytes(), image.extension());
             }
         }
+        result.sort(Comparator.comparing(PreviewRowImage::getImageKey, ExcelPreviewImages::compareImageKeys));
         return result;
     }
 
@@ -145,7 +146,7 @@ final class ExcelPreviewImages {
      * @return 该行图片元数据列表
      */
     List<PreviewRowImage> rowMetadata(String batchId, int displayRowIndex, int sheetIndex,
-                                      List<String> headers, Set<Integer> imageColumns,
+                                      List<String> headers, Set<Integer> imageColumns, Set<Integer> swatchColumns,
                                       Map<String, List<EmbeddedImage>> embeddedImages) {
         List<PreviewRowImage> result = new ArrayList<>();
         if (embeddedImages == null || embeddedImages.isEmpty()) {
@@ -173,9 +174,12 @@ final class ExcelPreviewImages {
                 : "图片";
             previewImage.setColumnHeader(header);
             previewImage.setPrimaryCandidate(imageColumns.contains(img.colIndex()));
+            previewImage.setSwatch(swatchColumns.contains(img.colIndex()));
+            if (img.rowIndex() != physicalRowIndex) previewImage.setSharedFromRow(img.rowIndex() + 1);
             previewImage.setByteSize(img.bytes().length);
             result.add(previewImage);
         }
+        result.sort(Comparator.comparing(PreviewRowImage::getImageKey, ExcelPreviewImages::compareImageKeys));
         return result;
     }
 

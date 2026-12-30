@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -496,13 +497,93 @@ class ExcelAiImportCleaningTest extends ExcelAiImportScenario {
     }
 
     @Test
+    void entryMerges_shouldShareNameMaterialAndSwatchAcrossSparsePhysicalRows() {
+        var merged = List.of(new ExcelPhysicalLayout.RowRange(38, 49));
+        var layout = new ExcelPhysicalLayout.PhysicalLayout(
+            List.of(38, 41, 44, 47, 50), Set.of(), 0, 4, List.of(), "木制产品",
+            List.of("产品编号", "产品名称", "材质", "色板", "木制面"),
+            Map.of("产品名称", merged, "材质", merged, "色板", merged), List.of());
+        var mapping = Map.of("产品编号", "externalCode", "产品名称", "productName", "材质", "materialTags");
+        List<Map<String, String>> rows = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            rows.add(new HashMap<>(Map.of("__rowIndex__", String.valueOf(39 + 3 * i), "__entrySection__", "0",
+                "产品编号", "B40010" + (i + 1), "木制面", String.valueOf(5850 + 450 * i))));
+        }
+        rows.getFirst().putAll(Map.of("产品名称", "书桌", "材质", "红橡木+实木多层板+白绳", "色板", "CL08"));
+        rows.add(new HashMap<>(Map.of("__rowIndex__", "51", "__entrySection__", "0", "产品编号", "B5301")));
+
+        ExcelRowCleaning.forwardFillKeyColumns(rows, mapping, layout);
+
+        for (int i = 1; i < 4; i++) {
+            var row = rows.get(i);
+            assertEquals("书桌", ExcelRowFields.resolveRowProductName(row, mapping));
+            assertEquals("红橡木+实木多层板+白绳", row.get("材质"));
+            assertEquals("CL08", row.get("色板"));
+            assertEquals(Map.of("产品名称", "39", "材质", "39", "色板", "39"), EntryAttributes.inherited(row));
+            assertEquals("B40010" + (i + 1), ExcelRowFields.resolveRowGroupingCode(row, mapping));
+            assertEquals(String.valueOf(5850 + 450 * i), row.get("木制面"));
+        }
+        assertNull(rows.getLast().get("产品名称"));
+        assertNull(rows.getLast().get("材质"));
+        assertNull(rows.getLast().get("色板"));
+        assertNull(rows.getLast().get("__mergedProductGroup__"));
+    }
+
+    @Test
+    void entryMerges_shouldStopAtSectionChangesAndRepeatedHeaders() {
+        var layout = new ExcelPhysicalLayout.PhysicalLayout(
+            List.of(1, 3, 5), Set.of(), 0, 1, List.of(), "木制产品", List.of("型号", "品名"),
+            Map.of("品名", List.of(new ExcelPhysicalLayout.RowRange(1, 5))), List.of());
+        for (boolean repeated : List.of(false, true)) {
+            var first = new HashMap<>(Map.of("__entrySection__", "0", "__rowIndex__", "2", "品名", "书桌"));
+            var boundary = new HashMap<>(Map.of("__entrySection__", repeated ? "0" : "1", "__rowIndex__", "4"));
+            if (repeated) boundary.putAll(Map.of("型号", "型号", "品名", "品名"));
+            var last = new HashMap<>(Map.of("__entrySection__", repeated ? "0" : "1", "__rowIndex__", "6"));
+
+            ExcelRowCleaning.forwardFillKeyColumns(List.of(first, boundary, last), Map.of("品名", "productName"), layout);
+
+            assertNotNull(first.get("__mergedProductGroup__"));
+            assertNull(boundary.get("__mergedProductGroup__"));
+            assertNull(last.get("__mergedProductGroup__"));
+            assertNull(last.get("品名"));
+        }
+    }
+
+    @Test
+    void entryMerges_shouldKeepExistingValuesAndNeverCopyPricesOrFormulas() {
+        var merged = List.of(new ExcelPhysicalLayout.RowRange(59, 60));
+        var headers = List.of("色卡编号", "色板编号", "色号", "颜色", "台面", "配置", "色板单价", "交期");
+        Map<String, List<ExcelPhysicalLayout.RowRange>> ranges = new HashMap<>();
+        headers.forEach(header -> ranges.put(header, merged));
+        var layout = new ExcelPhysicalLayout.PhysicalLayout(
+            List.of(59, 60), Set.of(), 0, 7, List.of(), "木制产品", headers, ranges, List.of());
+        var first = new HashMap<>(Map.of("__entrySection__", "0", "__rowIndex__", "60",
+            "色卡编号", "CL08+CL09", "色板编号", "CL08", "色号", "CL09", "颜色", "深色",
+            "台面", "¥ 4,350", "配置", "3900", "色板单价", "300", "交期", "七天"));
+        first.put("__formula__交期", "D60");
+        var next = new HashMap<>(Map.of("__entrySection__", "0", "__rowIndex__", "61", "颜色", "浅色"));
+
+        ExcelRowCleaning.forwardFillKeyColumns(List.of(first, next), Map.of("配置", "__PRICE__:factoryPrice"), layout);
+
+        assertEquals("CL08+CL09", next.get("色卡编号"));
+        assertEquals("CL08", next.get("色板编号"));
+        assertEquals("CL09", next.get("色号"));
+        assertEquals("浅色", next.get("颜色"));
+        assertNull(next.get("台面"));
+        assertNull(next.get("配置"));
+        assertNull(next.get("色板单价"));
+        assertNull(next.get("交期"));
+        assertEquals(Map.of("色卡编号", "60", "色板编号", "60", "色号", "60"), EntryAttributes.inherited(next));
+    }
+
+    @Test
     void forwardFillKeyColumns_shouldFillDownDescriptionWithinMergedRange() throws Exception {
         // A9：description 列存在纵向合并单元格时，仅在合并范围内下填，范围外的行不受影响
         var mergedRange = new ExcelPhysicalLayout.RowRange(1, 2);
         var layout = new ExcelPhysicalLayout.PhysicalLayout(
             java.util.List.of(1, 2, 3), java.util.Set.of(), 0, 2,
             java.util.List.of(), "Sheet1", java.util.List.of("型号", "描述"),
-            java.util.Map.of("描述", java.util.List.of(mergedRange)));
+            java.util.Map.of("描述", java.util.List.of(mergedRange)), java.util.List.of());
 
 
         java.util.Map<String, String> mapping = java.util.Map.of("型号", "externalCode", "描述", "description");

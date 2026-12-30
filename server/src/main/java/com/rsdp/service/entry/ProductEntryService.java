@@ -499,8 +499,8 @@ public class ProductEntryService {
                     throw new BusinessException("图片用途或适用规格不属于本款本次清单");
                 var targets = "style".equals(v.role()) ? List.of(-1) : v.targets();
                 if (v.primary()) {
-                    if (targets.isEmpty() || Set.of("scene","dimension").contains(v.role()))
-                        throw new BusinessException("未绑定的图片、场景或尺寸证据不能设为主图");
+                    if (targets.isEmpty() || NON_PRIMARY_ROLES.contains(v.role()))
+                        throw new BusinessException("未绑定的图片、场景图、细节图或尺寸证据不能设为主图");
                     for (int target : targets)
                         if (primaries.putIfAbsent(target,picture.getKey())!=null)
                             throw new BusinessException("同一规格只能指定一张主图");
@@ -514,8 +514,8 @@ public class ProductEntryService {
                     throw new BusinessException("请核对图片用途");
                 if (spec.primary() && form.book()!=null)
                     primaries.putIfAbsent("style".equals(spec.imageRole())?-1:row,"excel");
-                if (spec.primary() && Set.of("scene","dimension").contains(spec.imageRole()))
-                    throw new BusinessException("场景或尺寸证据不能设为主图");
+                if (spec.primary() && NON_PRIMARY_ROLES.contains(spec.imageRole()))
+                    throw new BusinessException("场景图、细节图或尺寸证据不能设为主图");
             }
             books.check(form,included,primaries);
         }
@@ -620,6 +620,7 @@ public class ProductEntryService {
                     .put("direction",s.direction()).put("unit",s.unit()).put("kind",s.kind());
                 facts.set("measurements",mapper.valueToTree(line.measurements()));
                 facts.set("colorOptions",mapper.valueToTree(line.colors()));
+                if (line.swatchCode()!=null) facts.put("swatchCode",line.swatchCode());
                 facts.set("inherited",mapper.valueToTree(line.inherited()));
                 facts.put("finish",line.finish());
                 if (joint!=null && form.book().rows().containsKey(line.row()))
@@ -632,7 +633,8 @@ public class ProductEntryService {
                     """,facts.toString(),result.target(),variant);
             }
             int offset=0;
-            for (String hash : line.hashes()) {
+            for (var photo : line.images()) {
+                String hash = photo.hash();
                 var decision = decisions.get(hash);
                 boolean first = found.add(hash);
                 if (decision!=null && !"style".equals(decision.role()) && decision.targets().isEmpty()) {
@@ -646,8 +648,8 @@ public class ProductEntryService {
                 db.update("INSERT INTO image_occurrence VALUES(?,?,?,?::jsonb)",UUID.randomUUID(),draft,image,
                     source.put("index",offset).toString());
                 var targets = new LinkedHashSet<Integer>();
-                String role = s.imageRole();
-                boolean primary = s.primary() && offset==0;
+                String role = photo.swatch() ? "detail" : s.imageRole();
+                boolean primary = !photo.swatch() && s.primary() && offset==0;
                 offset++;
                 if (decision!=null) {
                     if (!first) continue;
@@ -656,7 +658,7 @@ public class ProductEntryService {
                     targets.addAll(decision.targets());
                 } else {
                     targets.add(line.row());
-                    if (s.shareWith()!=null) targets.addAll(s.shareWith());
+                    if (!photo.swatch() && s.shareWith()!=null) targets.addAll(s.shareWith());
                 }
                 if ("style".equals(role)) {
                     bindImage(image,result.target(),null,role,primary);
@@ -713,7 +715,8 @@ public class ProductEntryService {
             """,UUID.randomUUID(),image,target,variant,role,primary);
     }
 
-    private static final Set<String> ROLES=Set.of("style","variant","module","bundle","scene","dimension","factory");
+    private static final Set<String> ROLES=Set.of("style","variant","module","bundle","scene","dimension","factory","detail");
+    private static final Set<String> NON_PRIMARY_ROLES=Set.of("scene","dimension","detail");
 
     private Map<Integer,Specification> specifications(EntryTaskRequest form,Collection<Integer> rows) {
         var result=new LinkedHashMap<Integer,Specification>();

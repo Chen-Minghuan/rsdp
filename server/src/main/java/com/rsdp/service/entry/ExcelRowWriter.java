@@ -72,8 +72,13 @@ final class ExcelRowWriter {
         // 同一张内嵌图跨多行锚定时，已在多行可见；同一产品组内只存储/登记一次，
         // 避免模块行重复挂同一张图为详情图（P2-17）
         if (importCache.sourceBatch != null && "entry_draft".equals(importCache.sourceBatch.getStatus())) {
-            importCache.entryImages.put(rowIndex,java.util.stream.Stream.concat(prep.productImages().stream(),
-                prep.variantImages().stream()).map(DownloadedImage::contentHash).filter(Objects::nonNull).distinct().toList());
+            // 同内容出现在商品图与色板列时，保留商品图用途。
+            var byHash = new java.util.LinkedHashMap<String, ExcelAiImportService.EntryImage>();
+            java.util.stream.Stream.concat(prep.productImages().stream(), prep.variantImages().stream())
+                .filter(img -> img.contentHash() != null)
+                .forEach(img -> byHash.putIfAbsent(img.contentHash(),
+                    new ExcelAiImportService.EntryImage(img.contentHash(), img.swatch())));
+            importCache.entryImages.put(rowIndex, List.copyOf(byHash.values()));
         }
         boolean sameProductGroup = prep.sameProduct() && currentGroup != null;
         List<DownloadedImage> uniqueProductImages = sameProductGroup

@@ -343,6 +343,8 @@ export interface ExcelImportRow {
  */
 export interface PreviewRowImage {
   contentHash?: string
+  /** 合并图片单元格的原图行号（1-based），仅用于显示来源，取图仍使用本行 imageKey。 */
+  sharedFromRow?: number | null
   /** 图片唯一键，格式 sheetIndex,physicalRowIndex,colIndex,imageIndex */
   imageKey: string
   /** 图片所在原始表头列 */
@@ -351,11 +353,15 @@ export interface PreviewRowImage {
   thumbnailBase64?: string | null
   /** 是否为主图候选（通常为产品图样列） */
   primaryCandidate: boolean
+  /** 原表木色或色板图片，默认作为规格细节图。 */
+  swatch?: boolean
   /** 原始图片大小（字节） */
   byteSize?: number
 }
 
 export interface PreviewDataRow {
+  /** 合并区域内无法确定商品图时的核对提示。 */
+  imageReviewHint?: string | null
   priceDisplays?: Record<string, string>
   rowHint?: 'note' | 'continuation' | 'accessory'
   previousRow?: number
@@ -367,6 +373,7 @@ export interface PreviewDataRow {
   inherited?: Record<string, string>
   formulaStatus?: Record<string, string>
   colorOptions?: string[]
+  swatchCode?: string | null
   /** Excel 物理行号（1-based），与导入失败明细中的 rowIndex 口径一致 */
   rowIndex: number
   /** 源文件中的物理产品起始行 */

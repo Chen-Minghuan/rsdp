@@ -125,6 +125,16 @@ final class EntryAttributes {
         }
         return null;
     }
+    // 仅留原表标识。组合色号保持原文，不推断多张图片与各色号的对应顺序。
+    static String swatchCode(Map<String,String> row) {
+        return row.entrySet().stream()
+            .filter(e -> !e.getKey().startsWith("__") && !"颜色".equals(e.getKey().strip())
+                && ExcelMergedPictures.isSwatchCodeHeader(e.getKey()))
+            .map(Map.Entry::getValue).filter(Objects::nonNull).map(String::strip)
+            .filter(value -> !value.isEmpty() && !value.startsWith("="))
+            .findFirst().orElse(null);
+    }
+
     static List<String> colors(Map<String,String> row) {
         return row.entrySet().stream().filter(e -> !e.getKey().startsWith("__") && e.getKey().contains("颜色"))
             .map(Map.Entry::getValue).filter(Objects::nonNull).flatMap(x -> Arrays.stream(x.split("[、/，,;；\\n]")))

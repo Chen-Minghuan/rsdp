@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { NAlert, NCheckbox, NImage, NSelect, NSpace } from 'naive-ui'
 import { getExcelAiPreviewImageUrl } from '@/api/product'
 import { useEntryTask } from '@/stores/entryTask'
+import { pictureChoice } from './cleanPhotos'
 import type { PreviewRowImage } from '@/types/product'
 import type { EntryPicture } from '@/types/entryTask'
 
@@ -12,7 +13,7 @@ const roles = [{ label: '保留为整款图', value: 'style' }, { label: '仅用
   { label: '不采用', value: 'none' }]
 const unique = computed(() => [...new Map(props.images.flatMap(img => img.contentHash
   ? [[img.contentHash, img] as const] : [])).entries()].map(([hash, img]) => {
-  const choice = props.rows.map(n => entry.specs[n]?.pictures?.[hash]).find(Boolean)
+  const choice = pictureChoice(entry.specs, props.rows, hash)?.decision
   return { hash, img, choice, role: choice && (choice.role === 'style' ? 'style' : choice.targets.length ? 'variant' : 'none') }
 }))
 function setChoice(hash: string, role: string) {

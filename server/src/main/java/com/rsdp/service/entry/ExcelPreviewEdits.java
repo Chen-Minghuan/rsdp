@@ -106,7 +106,7 @@ final class ExcelPreviewEdits {
             if (fileBytes == null || fileBytes.length == 0) {
                 return List.of();
             }
-            EmbeddedImagesResult embeddedImagesResult = excelWorkbookFiles.loadEmbeddedImages(fileBytes, batch.getFileName(), batchId);
+            EmbeddedImagesResult embeddedImagesResult = excelWorkbookFiles.loadEmbeddedImages(fileBytes, batch);
             previewImages.cacheWorkbook(batchId, embeddedImagesResult.images());
             var images = embeddedImagesResult.images().getOrDefault(sheetIndex + "," + (rowIndex - 1), List.of());
             return previewImages.embeddedThumbnails(sheetIndex, rowIndex - 1, images);

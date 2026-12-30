@@ -5,7 +5,8 @@ import {
 } from 'naive-ui'
 import { computed, ref } from 'vue'
 import { entryIdentity } from '@/utils/entryIdentity'
-import { getExcelAiPreviewRowImages } from '@/api/product'
+import { getExcelAiPreviewImageUrl } from '@/api/product'
+import { getBookRowImages } from './rowImages'
 import { useExcelImportStore } from '@/stores/excelImport'
 import { useEntryTask, suggestEntryKind } from '@/stores/entryTask'
 import { findEntrySupplies } from '@/api/entryTask'
@@ -109,7 +110,8 @@ function chooseSupplies(row: number, values: string[]) {
     ?? { row: 0, quantity: 1, supply, version: optionsBySupply.value[supply].version })
 }
 
-interface Photo { hash: string; src?: string | null; rows: number[] }
+const nonPrimaryRoles = new Set(['dimension', 'scene', 'detail'])
+interface Photo { hash: string; src?: string | null; original: string; rows: number[]; swatch: boolean }
 const photos = ref<Photo[]>([])
 const loading = ref(false)
 const loaded = ref(false)
@@ -136,7 +138,7 @@ function remove(hash: string) {
 function edit(photo: Photo) {
   const spec = editRow(photo.rows[0])
   spec.pictures ??= {}
-  spec.pictures[photo.hash] = { role: spec.imageRole, targets: [...photo.rows], primary: false }
+  spec.pictures[photo.hash] = { role: photo.swatch ? 'detail' : spec.imageRole, targets: [...photo.rows], primary: false }
 }
 function clearStale() {
   for (const hash of decisions.value.keys()) if (missing(hash)) remove(hash)
@@ -150,10 +152,13 @@ async function load() {
     const found = new Map<string, Photo>()
     for (const row of props.rows) {
       if (task !== entry.task) return
-      for (const img of await getExcelAiPreviewRowImages(task.id, row)) {
+      for (const img of await getBookRowImages(task.id, row)) {
         const hash = img.contentHash
         if (!hash) continue
-        const photo = found.get(hash) ?? { hash, src: img.thumbnailBase64, rows: [] as number[] }
+        const photo = found.get(hash) ?? {
+          hash, src: img.thumbnailBase64, original: getExcelAiPreviewImageUrl(task.id, img.imageKey), rows: [] as number[],
+          swatch: !!sources.value.get(row)?.images.find(meta => meta.imageKey === img.imageKey)?.swatch
+        }
         if (!photo.rows.includes(row)) photo.rows.push(row)
         found.set(hash, photo)
       }
@@ -238,14 +243,14 @@ async function load() {
         <n-text depth="3">行图默认</n-text>
         <n-select
           :value="entry.specs[row]?.imageRole ?? 'variant'" :options="roles" style="width: 128px"
-          @update:value="(v: string) => { editRow(row).imageRole = v; if (['dimension', 'scene'].includes(v)) editRow(row).primary = false }"
+          @update:value="(v: string) => { editRow(row).imageRole = v; if (nonPrimaryRoles.has(v)) editRow(row).primary = false }"
         />
         <n-select
           v-if="rows.length > 1 && entry.specs[row]?.imageRole !== 'style'"
           :value="entry.specs[row]?.shareWith ?? []" @update:value="(v: number[]) => editRow(row).shareWith = v" multiple clearable placeholder="同时用于其他规格"
           style="min-width: 185px" :options="options.filter(o => o.value !== row)"
         />
-        <n-checkbox :checked="entry.specs[row]?.primary ?? false" @update:checked="(v: boolean) => editRow(row).primary = v" :disabled="['dimension','scene'].includes(entry.specs[row]?.imageRole ?? 'variant')">首图作主图</n-checkbox>
+        <n-checkbox :checked="entry.specs[row]?.primary ?? false" @update:checked="(v: boolean) => editRow(row).primary = v" :disabled="nonPrimaryRoles.has(entry.specs[row]?.imageRole ?? 'variant')">首图作主图</n-checkbox>
       </n-space>
     </div>
     <n-space align="center">
@@ -260,19 +265,19 @@ async function load() {
     </n-alert>
     <n-empty v-if="loaded && !photos.length" description="没有可预览的行图" />
     <div v-for="p in cards" :key="p.hash" class="photo">
-      <n-image :src="p.src ?? undefined" width="78" height="66" object-fit="contain" />
-      <n-text>原表 {{ p.rows.join('、') }} 行</n-text>
+      <n-image :src="p.src || p.original" :preview-src="p.original" width="78" height="66" object-fit="contain" />
+      <n-text>原表 {{ p.rows.join('、') }} 行{{ p.swatch && !p.choice ? ' · 细节图' : '' }}</n-text>
       <n-button v-if="!p.choice" size="small" @click="edit(p)">单独指定</n-button>
       <template v-else>
         <n-select
           v-model:value="p.choice.role" :options="roles" style="width: 130px"
-          @update:value="(v: string) => { if (p.choice && ['dimension','scene'].includes(v)) p.choice.primary = false }"
+          @update:value="(v: string) => { if (p.choice && nonPrimaryRoles.has(v)) p.choice.primary = false }"
         />
         <n-select
           v-if="p.choice.role !== 'style'" v-model:value="p.choice.targets" multiple clearable
           :options="options" style="min-width: 222px" placeholder="仅留来源，不展示"
         />
-        <n-checkbox v-model:checked="p.choice.primary" :disabled="['dimension','scene'].includes(p.choice.role)">用作主图</n-checkbox>
+        <n-checkbox v-model:checked="p.choice.primary" :disabled="nonPrimaryRoles.has(p.choice.role)">用作主图</n-checkbox>
         <n-button text @click="remove(p.hash)">恢复行设置</n-button>
       </template>
     </div>

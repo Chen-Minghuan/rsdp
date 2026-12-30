@@ -31,6 +31,7 @@ final class ExcelWorkbookFiles {
     private final StorageService storageService;
     private final DataScopeHelper dataScopeHelper;
     private final FactoryMasterMapper factoryMasterMapper;
+    private final ExcelPhysicalLayout excelPhysicalLayout;
 
     @Value("${rsdp.excel-import.max-total-image-mb:500}")
     private int maxTotalImageMb = 500;
@@ -74,16 +75,24 @@ final class ExcelWorkbookFiles {
             return new EmbeddedImagesResult(Collections.emptyMap(), false, null, null);
         }
         try (InputStream in = storageService.get(batch.getStoragePath())) {
-            return loadEmbeddedImages(in.readAllBytes(), batch.getFileName(), batch.getBatchId());
+            return loadEmbeddedImages(in.readAllBytes(), batch);
         } catch (Exception e) {
             log.warn("提取 Excel 内嵌图片失败，batchId={}", batch.getBatchId(), e);
             return new EmbeddedImagesResult(Collections.emptyMap(), false, null, e.getMessage());
         }
     }
 
-    /**
-     * 从已加载的文件字节中提取内嵌图片，避免重复读取 storage（预览接口复用）。
-     */
+    /** 清洗、缓存回源与入库都根据同一原件和工作表布局补图，不传播用户上传的覆盖图。 */
+    EmbeddedImagesResult loadEmbeddedImages(byte[] fileBytes, ExcelImportBatch batch) {
+        var result = loadEmbeddedImages(fileBytes, batch.getFileName(), batch.getBatchId());
+        if (result.truncated() || result.images().isEmpty()) return result;
+        var layout = excelPhysicalLayout.loadPhysicalLayout(fileBytes, batch);
+        int sheet = batch.getSheetIndex() == null ? 0 : batch.getSheetIndex();
+        var hints = ExcelMergedPictures.apply(result.images(), sheet, layout);
+        return new EmbeddedImagesResult(result.images(), false, null, null, hints);
+    }
+
+    /** 上传预检仅统计实际锚点，避免推断的共图影响说明行和商品行的初次判定。 */
     EmbeddedImagesResult loadEmbeddedImages(byte[] fileBytes, String fileName, String batchId) {
         if (fileBytes == null || fileBytes.length == 0) {
             return new EmbeddedImagesResult(Collections.emptyMap(), false, null, null);
@@ -109,7 +118,12 @@ final class ExcelWorkbookFiles {
      * 内嵌图片提取结果：图片分组 + 是否截断 + 截断原因（区分总字节/总张数超限）+ 整体失败原因。
      */
     record EmbeddedImagesResult(Map<String, List<ExcelImageExtractor.EmbeddedImage>> images,
-                                        boolean truncated, String truncationReason, String errorMessage) {
+                                boolean truncated, String truncationReason, String errorMessage,
+                                Map<Integer, String> imageReviewHints) {
+        EmbeddedImagesResult(Map<String, List<ExcelImageExtractor.EmbeddedImage>> images,
+                             boolean truncated, String truncationReason, String errorMessage) {
+            this(images, truncated, truncationReason, errorMessage, Map.of());
+        }
     }
 
     void checkEntryFactory(String code) {

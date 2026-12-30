@@ -61,7 +61,6 @@ const emit = defineEmits<{
   'setGroupCategory': [rowIndexes: number[], value: string | null]
   // P0-2/§13：勾选多组后批量设置品类
   'setGroupsCategory': [groups: PreviewDataGroup[], value: string | null]
-  'previewImage': [src: string]
   'uploadRowImage': [rowIndex: number, file: File]
   'deleteRowImage': [rowIndex: number, tempImageKey: string]
   'copyRowImages': [rowIndex: number]
@@ -415,7 +414,6 @@ watch(currentGroupRowIndex, async () => {
         @toggle-skip-row="$emit('toggleSkipRow', $event)"
         @set-rows-skipped="(rowIndexes, skipped) => $emit('setRowsSkipped', rowIndexes, skipped)"
         @set-group-category="onSetGroupCategory"
-        @preview-image="$emit('previewImage', $event)"
         @upload-row-image="onUploadRowImage"
         @delete-row-image="onDeleteRowImage"
         @copy-row-images="$emit('copyRowImages', $event)"

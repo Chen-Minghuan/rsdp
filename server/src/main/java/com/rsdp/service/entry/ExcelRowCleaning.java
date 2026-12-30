@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 
 @Slf4j
 final class ExcelRowCleaning {
@@ -39,26 +40,7 @@ final class ExcelRowCleaning {
     static void forwardFillKeyColumns(List<Map<String, String>> dataRows, Map<String, String> mapping,
                                        PhysicalLayout physicalLayout) {
         if (!dataRows.isEmpty() && dataRows.getFirst().containsKey("__entrySection__")) {
-            if (physicalLayout==null) return;
-            var indexed=new HashMap<Integer,Map<String,String>>();
-            for (var row:dataRows) indexed.put(ExcelRowRules.resolveDisplayRowIndex(row,-1)-1,row);
-            physicalLayout.mergedRangesByHeader().forEach((header,ranges) -> {
-                String field=mapping.getOrDefault(header,"");
-                boolean shared=header.replaceAll("\\s+","").matches(".*(木质颜色|颜色|台面|材质说明|配置|交期).*") || field.matches(".*(externalCode|productName|categoryCode|description|material|dimensions|color|size|leadTime|module).*");
-                for (var range:ranges) {
-                    var first=indexed.get(range.startRow());
-                    if (first==null || ExcelSheetLayout.isRepeatedHeaderRow(first) || !StringUtils.hasText(first.get(header))) continue;
-                    for (int i=range.startRow()+1;i<=range.endRow();i++) {
-                        var row=indexed.get(i);
-                        if (row==null || ExcelSheetLayout.isRepeatedHeaderRow(row) || !Objects.equals(first.get("__entrySection__"),row.get("__entrySection__"))) break;
-                        row.put("__mergedFrom__"+header,Integer.toString(range.startRow()+1));
-                        if (shared && !header.contains("价") && !first.containsKey("__formula__"+header) && !StringUtils.hasText(row.get(header))) row.put(header,first.get(header));
-                    }
-                }
-            });
-            Map<Integer,Integer> positions=new HashMap<>();
-            for (int i=0;i<dataRows.size();i++) positions.put(ExcelRowRules.resolveDisplayRowIndex(dataRows.get(i),-1)-1,i);
-            markMergedProductGroups(dataRows,mapping,physicalLayout,positions);
+            if (physicalLayout != null) fillEntryMerges(dataRows, mapping, physicalLayout);
             return;
         }
         List<String> structuralHeaders = mapping.entrySet().stream()
@@ -96,6 +78,46 @@ final class ExcelRowCleaning {
         markMergedProductGroups(dataRows, mapping, physicalLayout, physicalToLogical);
     }
 
+    /** 同一型号可能占数个物理行。只遍历合并区域内实际保留的行，跳过已过滤的空白行。 */
+    private static void fillEntryMerges(List<Map<String, String>> rows, Map<String, String> mapping,
+                                        PhysicalLayout layout) {
+        var indexed = new TreeMap<Integer, Map<String, String>>();
+        for (var row : rows) indexed.put(ExcelRowRules.resolveDisplayRowIndex(row, -1) - 1, row);
+        for (String header : layout.orderedHeaders()) {
+            var ranges = layout.mergedRangesByHeader().get(header);
+            if (ranges == null) continue;
+            String field = Objects.toString(mapping.get(header), "");
+            String label = header.replaceAll("\\s+", "");
+            if (label.matches("(?i).*(价|金额|费用|成本|price|amount|cost).*")
+                || field.matches("(?i).*(price|amount|cost).*")) continue;
+            boolean mapped = field.matches(".*(externalCode|productName|categoryCode|description|material|dimensions|color|size|leadTime|module).*");
+            if (!mapped && !ExcelMergedPictures.isSwatchCodeHeader(header)
+                && !label.matches(".*(颜色|台面|材质说明|配置|交期).*")) continue;
+            for (var range : ranges) {
+                var first = indexed.get(range.startRow());
+                if (first == null || first.containsKey("__formula__" + header) || EntryAmounts.differs(first, header)) continue;
+                String value = first.get(header);
+                // 未映射的数字列仍可能被手工选为报价。明确映射的纯数字型号、尺寸等则保留。
+                if (!StringUtils.hasText(value) || value.stripLeading().startsWith("=")) continue;
+                if ((!mapped || value.matches(".*[¥￥元].*")) && ExcelPriceRules.parseEntryPrice(value) != null) continue;
+                String group = ExcelHeaderMapping.mapsField(field, "productName") ? mergedGroupKey(range, header) : null;
+                for (var row : indexed.subMap(range.startRow(), true, range.endRow(), true).values()) {
+                    if (!Objects.equals(first.get("__entrySection__"), row.get("__entrySection__"))
+                        || "heading".equals(row.get("__entryRole__")) || "repeated_preamble".equals(row.get("__sourceRowType__"))
+                        || ExcelSheetLayout.isRepeatedHeaderRow(row)) break;
+                    if (group != null) row.putIfAbsent("__mergedProductGroup__", group);
+                    if (row == first || StringUtils.hasText(row.get(header)) || row.containsKey("__formula__" + header)) continue;
+                    row.put(header, value);
+                    row.put("__mergedFrom__" + header, Integer.toString(range.startRow() + 1));
+                }
+            }
+        }
+    }
+
+    private static String mergedGroupKey(RowRange range, String header) {
+        return "MERGED_NAME:" + range.startRow() + ":" + header;
+    }
+
     private static void markMergedProductGroups(List<Map<String, String>> rows, Map<String, String> mapping,
                                          PhysicalLayout layout, Map<Integer, Integer> physicalToLogical) {
         for (String header : layout.orderedHeaders()) {
@@ -103,7 +125,7 @@ final class ExcelRowCleaning {
             for (RowRange range : layout.mergedRangesByHeader().getOrDefault(header, List.of())) {
                 Integer first = physicalToLogical.get(range.startRow());
                 if (first == null || !StringUtils.hasText(rows.get(first).get(header))) continue;
-                String group = "MERGED_NAME:" + range.startRow() + ":" + header;
+                String group = mergedGroupKey(range, header);
                 for (int physicalRow = range.startRow(); physicalRow <= range.endRow(); physicalRow++) {
                     Integer index = physicalToLogical.get(physicalRow);
                     if (index != null) rows.get(index).putIfAbsent("__mergedProductGroup__", group);

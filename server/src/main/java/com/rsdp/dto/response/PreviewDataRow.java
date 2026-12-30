@@ -31,6 +31,8 @@ public class PreviewDataRow {
     private String suggestedFinish;
     private String suggestedStructure;
     private List<String> colorOptions;
+    /** 工厂原表色板编号，组合色号保留原文。 */
+    private String swatchCode;
     private Map<String,String> inherited;
     private Map<String,String> formulaStatus;
 
@@ -55,6 +57,9 @@ public class PreviewDataRow {
      * 用于数据清洗页按行懒加载缩略图，避免大文件预览超时。
      */
     private List<PreviewRowImage> images = new ArrayList<>();
+
+    /** 合并的商品图片列无法确定归属时，给出原因和原表行范围。 */
+    private String imageReviewHint;
 
     /**
      * 用户在数据清洗页编辑后覆盖到该行的图片 asset ID 列表。
@@ -87,6 +92,12 @@ public class PreviewDataRow {
          * 是否为主图候选（通常为产品图样列）。
          */
         private boolean primaryCandidate;
+
+        /** 木色、色板等细节图，默认绑定当前规格。 */
+        private boolean swatch;
+
+        /** 合并单元格共用原图时的来源行号（Excel 从 1 开始），图片键始终属于当前行。 */
+        private Integer sharedFromRow;
 
         /**
          * 原始图片大小（字节），用于 UI 提示。

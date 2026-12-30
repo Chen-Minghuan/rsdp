@@ -588,10 +588,10 @@ class SingleProductWriter {
             parts.add(new EntryTaskRequest.Component(row,part.quantity()));
             specs.put(row,new EntryTaskRequest.Specification("模块",null,"mm","module",List.of(),false,"module",List.of(),Map.of()));
             lines.add(new ExcelAiImportService.EntryLine(row,List.of(module.get(part.quote())),List.of(sku.get(part.quote())),
-                List.of(),null,List.of(),List.of(),Map.of(),null,null));
+                List.of(),null,List.of(),List.of(),Map.of(),null,null,null));
         }
         specs.put(0,new EntryTaskRequest.Specification(v.structure(),v.direction(),"mm","bundle",List.of(),false,"bundle",parts,Map.of()));
-        lines.add(new ExcelAiImportService.EntryLine(0,List.of(id),whole,List.of(),null,List.of(),List.of(),Map.of(),null,null));
+        lines.add(new ExcelAiImportService.EntryLine(0,List.of(id),whole,List.of(),null,List.of(),List.of(),Map.of(),null,null,null));
         EntryComposition.validate(specs);
         composition.save(factory,specs,lines);
     }

@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /** 将表头和 AI 建议转换为导入字段，保留原始列名供预览、模板及历史批次复用。 */
@@ -134,12 +135,21 @@ final class ExcelHeaderMapping {
             || h.contains("图片") || h.contains("照片") || h.contains("效果图");
     }
 
+    private static final Pattern AUXILIARY_IMAGE = Pattern.compile(
+        "(?i)色板|色卡|色样|木色|颜色|面料|材质|模块|变体|规格|尺寸|包装|详情|细节|局部|附图|场景"
+            + "|swatch|colou?r|fabric|material|module|variant|dimension|detail|scene");
+
+    /** 识别图片列不代表能当商品主图。检查原表头，避免清洗掉括号内的「色板」等用途。 */
+    static boolean isPrimaryImageHeader(String header) {
+        return isEmbeddedImageHeader(header) && !AUXILIARY_IMAGE.matcher(header.replaceAll("\\s+", "")).find();
+    }
+
     /**
      * URL 承载表头（含 url/链接 特征）：单元格内容是链接文字而非（或同时是）内嵌图片。
      * 与 {@link #isEmbeddedImageHeader} 共同用于「混合图片列」判定——
      * 这类列既要做内嵌图片提取，也要保留 URL 字段映射。
      */
-    private static boolean isUrlBearingHeader(String header) {
+    static boolean isUrlBearingHeader(String header) {
         if (!StringUtils.hasText(header)) {
             return false;
         }

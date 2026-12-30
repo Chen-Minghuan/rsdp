@@ -419,9 +419,11 @@ public class ExcelAiImportService {
         EntryRows(List<Map<String,String>> values) { this(values,Map.of()); }
     }
 
-    record EntryLine(int row, List<String> variants, List<String> supplies, List<String> hashes,
+    record EntryImage(String hash, boolean swatch) {}
+
+    record EntryLine(int row, List<String> variants, List<String> supplies, List<EntryImage> images,
                      String dimensions, List<EntryDimensions.Fact> measurements, List<String> colors,
-                     Map<String,String> inherited, String finish, String pendingCode) {}
+                     Map<String,String> inherited, String finish, String pendingCode, String swatchCode) {}
 
     record EntryResult(String target, List<EntryLine> lines, String note) {}
 
@@ -569,7 +571,7 @@ public class ExcelAiImportService {
             mapping = ExcelHeaderMapping.sanitizeMapping(request.getMapping());
             byte[] bytes = excelWorkbookFiles.readBatchFileBytes(batch);
             if (bytes==null || !ContentHashes.sha256Hex(bytes).equals(batch.getEntryFileHash())) throw new BusinessException("原件已不可用，请恢复来源文件");
-            var embedded = excelWorkbookFiles.loadEmbeddedImages(bytes, batch.getFileName(), batch.getBatchId());
+            var embedded = excelWorkbookFiles.loadEmbeddedImages(bytes, batch);
             EntryWorkbookCheck.imageRows(embedded,batch.getSheetIndex(),"正式提交");
             sheet = new ExcelRowInput.Sheet(batch, request, mapping,
                 excelSnapshotGroups.computeMappingHash(mapping, request.getCategoryMapping()),
@@ -660,7 +662,8 @@ public class ExcelAiImportService {
                     result.imageCount(),result.imageAssetIds(),null);
                 lines.add(new EntryLine(number,List.copyOf(cache.entryVariants),result.rskuIds(),cache.entryImages.getOrDefault(number,List.of()),
                     ExcelRowRules.getMappedCellValue(row,mapping,"dimensions"),cache.measurements.facts(),EntryAttributes.colors(row),
-                    EntryAttributes.inherited(row),cache.finish,cache.specification.pendingModel()?ExcelRowFields.resolveRowExternalCode(row,mapping):null));
+                    EntryAttributes.inherited(row),cache.finish,cache.specification.pendingModel()?ExcelRowFields.resolveRowExternalCode(row,mapping):null,
+                    EntryAttributes.swatchCode(row)));
                 notes.addAll(result.reviewNotes());
             }
             excelBatchData.flushUnresolvedValuesQuietly(cache);

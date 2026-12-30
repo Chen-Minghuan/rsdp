@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
   NAlert, NButton, NCard, NCheckbox, NCollapse, NCollapseItem, NDataTable, NInput, NInputNumber,
-  NModal, NProgress, NRadioButton, NRadioGroup, NSelect, NSpace, NSpin, NTag, NText,
+  NProgress, NRadioButton, NRadioGroup, NSelect, NSpace, NSpin, NTag, NText,
   NUpload, NUploadDragger, useDialog, useMessage
 } from 'naive-ui'
 import {
@@ -298,15 +298,6 @@ function handleFixFailedRows() {
   currentStep.value = 3
 }
 
-/** 图片预览弹窗状态 */
-const imagePreviewVisible = ref(false)
-const imagePreviewSrc = ref('')
-
-function previewImage(src: string) {
-  imagePreviewSrc.value = src
-  imagePreviewVisible.value = true
-}
-
 function handleUpdatePreviewEdit(payload: { rowIndex: number; header: string; value: string | null }) {
   updatePreviewEdit(payload.rowIndex, payload.header, payload.value)
 }
@@ -585,7 +576,6 @@ async function goToConfirmStep() {
             @set-rows-skipped="setRowsSkipped"
             @set-group-category="setGroupCategory"
             @set-groups-category="setGroupsCategory"
-            @preview-image="previewImage"
             @upload-row-image="handleUploadRowImage"
             @delete-row-image="handleDeleteRowImage"
             @copy-row-images="handleCopyRowImages"
@@ -781,16 +771,6 @@ async function goToConfirmStep() {
         />
       </n-spin>
     </n-card>
-
-    <!-- 图片预览弹窗 -->
-    <n-modal
-      v-model:show="imagePreviewVisible"
-      preset="card"
-      title="图片预览"
-      style="width: 680px;"
-    >
-      <img :src="imagePreviewSrc" style="width: 100%; border-radius: 8px;">
-    </n-modal>
   </main>
 </template>
 

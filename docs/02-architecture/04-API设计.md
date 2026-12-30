@@ -598,6 +598,8 @@ GET    /api/v1/products/excel-ai-import/{batchId}/preview-data
        #     rowIndex: number,                         // Excel 物理行号（1-based）
        #     modelStart: boolean,                    // 源文件中型号有值的产品块起点
        #     systemExcluded: boolean,                // 分页重复标题/表头/说明行，不进入商品组
+       #     images: PreviewRowImage[],              // 原表行图，含符合共用条件的商品图
+       #     imageReviewHint?: string | null,        // 图片归属不明确时的原因和原表核对范围
        #     rawValues: { [header: string]: string },  // 原始表头 → 单元格值
        #     mappedFieldByHeader: { [header: string]: string|null }  // 原始表头 → 系统字段（未映射为 null）
        #   }]
@@ -605,7 +607,7 @@ GET    /api/v1/products/excel-ai-import/{batchId}/preview-data
        #     representativeRowIndex: number,          // 商品首行（编辑与覆盖图操作行）
        #     externalCode: string,                    // 清洗页显示的工厂型号
        #     productName: string | null,              // 清洗页显示的商品名称
-       #     imageRowIndex: number,                   // 商品图样实际锚定行；无主图候选时为 0
+       #     imageRowIndex: number,                   // 本款读取商品图的行号；无主图候选时为 0
        #     images: PreviewRowImage[]                // 仅产品图样列主图候选，不含模块示例图
        #     variants: [{ images: PreviewRowImage[] }] // 各行模块/变体示意图，不含产品图样列
        #   }]
@@ -613,6 +615,12 @@ GET    /api/v1/products/excel-ai-import/{batchId}/preview-data
        # 说明：
        #   - 以原始表头为视角返回全量数据行，避免复合映射列（如「型号品名」同时映射到
        #     externalCode 与 productName）在编辑时产生歧义
+       #   - rows 和 groups 的 PreviewRowImage.sharedFromRow 为可选的原图来源行号（Excel 从 1 开始）。
+       #     合并商品图片列中有多个型号、品名或品类可核对且一致、原图唯一时，缺商品图的型号共用原图。
+       #     仍按当前行的 imageRowIndex 和 imageKey 读取、覆盖及排除，sharedFromRow 仅用于标注来源。
+       #     多图、跨界或品名品类不明时保留原图位置并提示核对，不自动从相邻商品或色板取图。
+       #   - rows[].swatchCode 为工厂原表色板编号，组合色号保留原文。预览图片元数据 swatch=true
+       #     表示木色或色板图，primaryCandidate=false。按行获取缩略图时以 imageKey 关联预览元数据。
        #   - 前端数据清洗页的编辑以 (rowIndex, header) 为键，通过 previewEdits 在 category-revision 提交
        #   - 清洗页分别显示品名和型号，复合列的原始单元格仍供编辑
        #   - 横向合并表头覆盖但实际有数据的列以「未命名列+Excel 列字母」保留（如未命名列C）；
@@ -896,6 +904,10 @@ DELETE /api/v1/products/{rspuId}/factories/{mappingId}
 **跨表核对**　按独立商品、引用与套装两步确认。独立商品未完成时，建议显示依赖文件和来源行。前端刷新核对并明确勾选后，references 以原表行号为键，值为 `{row:0,quantity:1,supply,version}`。仅适用于未独立编辑的单行组。确认仅关联目标，不重复写入供应。套装用 specifications 的 components 明细，已有单件使用供应版本和数量，本组模块使用其行号。omitQuote 为 true 时按明细计价。预检和写入复查同厂、状态和版本。执行中账号权限版本改变会中止，重新授权后沿用原请求续办，完成组保持锁定。
 
 **清洗值**　`settings.previewEdits` 中显式传入 `value=null` 表示清空该单元格。恢复原值时删除对应行号和表头的编辑项。确认采用金额底值时保留该项并传入原值。
+
+**混合品类**　新建 `entry_draft` 默认选择 `MIXED`。预分类、品类版本和任务设置中的 `candidateCategoryCodes` 可省略或传空数组，也可传一个或多个启用品类作为偏好。服务端按优先项在前的顺序将完整启用品类集写入快照。行内品类和人工选择优先，管理端对空缺行依次按品类名、字典别名和家具常用名匹配。同一级有多个结果时，仅在优先项可唯一确定品类时预填。最终结果随 `rowCategorySelections` 传入。打开已保存任务时需手动应用补全。
+
+**木色与色板**　原表合并范围内的品名、材质、色号可以跨过空白物理行，遇到表头或分区停止。多型号共用同一合并色板格时，限品名或品类可核对、色号无冲突且图片未跨界的区域，支持多图。默认按规格写入 `product_image_binding.role=detail`，不作为主图。原表色号保留在 `rspu_variant.plan_evidence[].swatchCode`，不新增颜色或材质字典项。逐图指定、排除和行覆盖沿用既有优先级。
 
 **型号来源**　复合列中的“型号”“厂家型号”“产品型号”标签优先于空格或斜杠拆分，标签为空时不跨行取值。独立的“品名”或“产品名称”标签可提供商品名称。同批次的 `mapping` 至多一列包含 `externalCode`，允许与品名共用一列。自动映射优先采用唯一的产品型号，序号、编号、SAP 编码不默认用作厂号。映射冲突在保存和预检时拒绝。
 

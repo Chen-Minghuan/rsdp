@@ -398,7 +398,8 @@ final class ExcelImportRun {
                 physicalLayout = new PhysicalLayout(filteredPhysicalIndexes, physicalLayout.imageColumns(),
                     physicalLayout.minDataColumn(), physicalLayout.maxDataColumn(),
                     physicalLayout.imageMergedGroups(), physicalLayout.sheetName(),
-                    physicalLayout.orderedHeaders(), physicalLayout.mergedRangesByHeader());
+                    physicalLayout.orderedHeaders(), physicalLayout.mergedRangesByHeader(), physicalLayout.photoBlocks(),
+                    physicalLayout.swatchColumns());
             }
         }
         List<Map<String, String>> rows = sourceRows;
