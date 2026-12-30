@@ -11,6 +11,7 @@ import { useExcelImportStore } from '@/stores/excelImport'
 import EntryBookReview from './EntryBookReview.vue'
 import EntryConflictLinks from './EntryConflictLinks.vue'
 import EntryReviewPanel from './EntryReviewPanel.vue'
+import EntryReviewEvidence from './EntryReviewEvidence.vue'
 import EntryMediaJobs from './EntryMediaJobs.vue'
 import type { DictItem } from '@/types/dict'
 import EntryFollowup from './EntryFollowup.vue'
@@ -176,7 +177,7 @@ function expand(d: EntryDraft) {
         <EntryRelationReview ref="relations" :key="entry.task.id" />
       </div>
       <EntryReviewPanel
-        v-if="!entry.task.active" :key="'review-' + entry.task.id" :matches="matches"
+        v-if="!entry.task.active" :key="'review-' + entry.task.id" :matches="matches" :categories="categories"
         @clean="$emit('clean', $event)" @settings="$emit('settings')" @relations="reviewRelations"
         @book="reviewBook" @passed="afterReview" @restored="query = ''; filter = 'remaining'"
       />
@@ -233,7 +234,12 @@ function expand(d: EntryDraft) {
             >
               仅复用供应 · 撤销
             </n-button>
-            <n-button v-else-if="d.rows[0] > 0 && !d.target && d.state !== 'excluded'" text @click="expand(d)">{{ expanded === d.id ? '收起 ↑' : '核对规格与图片 ↓' }}</n-button>
+            <n-button
+              v-else-if="d.rows[0] > 0 && !d.target && d.state !== 'excluded' && !entry.task.active" size="small"
+              secondary :aria-expanded="expanded === d.id" @click="expand(d)"
+            >
+              {{ expanded === d.id ? '收起' : '核对与修改' }}
+            </n-button>
             <n-text v-else depth="3">{{ d.target }}</n-text>
           </div>
           <div v-for="n in d.rows.filter(n => entry.bookWarnings[n] && entry.book?.rows[n] && !entry.book.rows[n].checked)" :key="n">
@@ -246,10 +252,13 @@ function expand(d: EntryDraft) {
           >
             去核对画册 · 第 {{ bookRow(d) }} 行
           </n-button>
-          <EntrySpecificationEditor
-            v-if="expanded === d.id && !d.target" :key="d.id"
-            :rows="d.rows.filter(n => !excel.skippedRows.has(n))"
-          />
+          <div v-if="expanded === d.id && !d.target && !entry.task.active && d.state !== 'excluded'" class="row-editor">
+            <EntryReviewEvidence :draft="d" :categories="categories" />
+            <details>
+              <summary>更多规格、报价与图片设置</summary>
+              <EntrySpecificationEditor :rows="d.rows.filter(n => !excel.skippedRows.has(n))" />
+            </details>
+          </div>
         </div>
       </div>
       <n-empty v-if="!matches.length && !summarized" :description="completedSearch ? '已完成，可查看本批商品' : '没有匹配项，请检查搜索词或清除筛选'" />
@@ -356,6 +365,10 @@ function expand(d: EntryDraft) {
 .options[open] > summary { margin-bottom: 8px; }
 .draft-name { color: var(--rsdp-text); }
 .product { border-top: 1px solid var(--rsdp-border); padding: 12px 6px; }
+.row-editor { margin-top: 12px; display: grid; gap: 10px; grid-template-columns: minmax(0,1fr); }
+.row-editor summary { cursor: pointer; font-weight: 500; }
+.line > :deep(.n-button) { padding-inline: 14px; justify-self: end; border-radius: var(--rsdp-radius); }
+.footer :deep(.n-button), .heading :deep(.n-button) { border-radius: 8px; padding-inline: 16px; min-height: 34px; }
 .line { display: grid; grid-template-columns: minmax(200px,1.2fr) minmax(95px,.55fr) minmax(180px,1.7fr) minmax(110px,auto); align-items: center; gap: 12px; overflow-wrap: anywhere; }
 .footer { position: sticky; bottom: 0; background: var(--rsdp-card-bg); padding: 14px 54px 14px 0; z-index: 3; border-top: 1px solid var(--rsdp-border); }
 @media(min-width: 821px) {

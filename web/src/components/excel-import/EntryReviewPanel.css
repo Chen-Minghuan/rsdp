@@ -1,5 +1,8 @@
 .undo { display: flex; gap: 4px 16px; flex-wrap: wrap; align-items: center; font-size: 13px; color: var(--rsdp-success); }
 .review { display: grid; grid-template-columns: clamp(198px, 18%, 270px) minmax(0, 1fr); border: 1px solid var(--rsdp-border); border-radius: 10px; overflow: hidden; }
+.review.single { grid-template-columns: minmax(0,1fr); background: var(--rsdp-bg); }
+.single .compare { background: var(--rsdp-card-bg); border-radius: 8px; }
+.single .solution { padding: 0; }
 aside { background: var(--rsdp-bg); padding: 16px 12px; border-right: 1px solid var(--rsdp-border); min-width: 0; }
 .total, .progress, .more, .solution, .inputs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
 .total { padding: 0 6px 12px; font-size: 15px; font-weight: 600; justify-content: space-between; }
@@ -21,7 +24,10 @@ p { margin: 4px 0 0; line-height: 1.6; }
 .solution { padding: 14px 16px; border-radius: 8px; background: var(--rsdp-bg); }
 .solution > div { flex: 1 1 260px; }
 .solution strong { font-size: 15px; }
-.solution :deep(.n-button) { min-height: 38px; }
+.solution :deep(.n-button) { min-height: 38px; font-weight: 600; padding-inline: 20px; border-radius: 8px; }
+.more summary { cursor: pointer; }
+.more details { max-width: 100%; }
+.more :deep(.n-button) { padding-inline: 12px; border-radius: var(--rsdp-radius); }
 .inputs label { max-width: 100%; }
 @media (max-width: 920px) {
   .review { grid-template-columns: minmax(0,1fr); }
@@ -30,8 +36,7 @@ p { margin: 4px 0 0; line-height: 1.6; }
   nav button { flex: 0 0 auto; padding: 8px 12px; max-width: 85%; }
 }
 @media (max-width: 580px) {
-  aside:has(button:only-child) { display: none; }
   .progress span:nth-child(2) { order: 3; flex: 100%; }
-  .solution :deep(.n-button) { width: calc(100% - 24px); }
+  .solution :deep(.n-button) { width: 100%; }
   .solution { padding: 12px; }
 }

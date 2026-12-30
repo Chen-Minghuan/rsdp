@@ -109,12 +109,20 @@ describe('按核实原因给出可执行的下一步', () => {
     ['第 5 行存在多种可选尺寸，请确认共价或拆分规格', 'shared'],
     ['第 5 行所选出厂价列均为空，请补价或明确勾选不采用本行报价', 'omit'],
     ['第 5 行按表头厘米换算后尺寸异常，建议核实本段是否为毫米', 'mm'],
+    ['第 5 行「单价」含公式报价，请单独核价', 'price'],
+    ['第 5 行待确认品类', 'category'],
     ['第 5 行缺产品等级', 'settings'],
     ['请核实画册归属与字段冲突', 'book'],
     ['第 5 行跨表引用未核实，请先补充独立来源并确认复用', 'relations'],
     ['第 5 行本厂型号已存在，请核对已有商品', 'history']
   ])('%s', (note, action) => {
     expect(reviewGroups(task([blocked([5], note)]), new Set())[0].action).toBe(action)
+  })
+
+  it('行级问题仅标出对应的行，同款品类冲突标出全部参与录入的行', () => {
+    const drafts = [blocked([4, 5], '第 5 行「单价」含公式报价，请单独核价'),
+      blocked([6, 7], '第 7 行待确认品类'), blocked([8, 9, 10], '同款品类冲突')]
+    expect(reviewGroups(task(drafts), new Set([9])).map(g => g.rows)).toEqual([[5], [7], [8, 10]])
   })
 
   it('缺规格不伪造，补充后保存失败保留输入，不勾选、不提交', async () => {

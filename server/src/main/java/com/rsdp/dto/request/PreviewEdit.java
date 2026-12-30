@@ -24,4 +24,8 @@ public class PreviewEdit {
      * 修改后的单元格值。
      */
     private String value;
+
+    /** 操作员逐格核价后明确确认该公式的原始金额，普通编辑和批量采用均不设置。 */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private Boolean confirmedPrice;
 }

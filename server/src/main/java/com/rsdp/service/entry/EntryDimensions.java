@@ -21,6 +21,8 @@ record EntryDimensions(List<SizeSpec> products, List<Fact> facts) {
     private static final Pattern AXES=Pattern.compile(
         "(?i)(?:W\\s*(\\d+(?:\\.\\d+)?)\\s*[*×x]\\s*D|L\\s*(\\d+(?:\\.\\d+)?)\\s*[*×x]\\s*W)"
         + "\\s*(\\d+(?:\\.\\d+)?)\\s*[*×x]\\s*H\\s*(\\d+(?:\\.\\d+)?)");
+    private static final Pattern AMBIGUOUS_DH=Pattern.compile(
+        "(?i)(?<![a-z0-9])D\\s*\\d+(?:\\.\\d+)?\\s*[*×x]\\s*H\\s*\\d");
 
     private static String normalizeAxes(String text) {
         return AXES.matcher(text).replaceAll(m -> (m.group(1)==null?m.group(2):m.group(1))
@@ -50,6 +52,13 @@ record EntryDimensions(List<SizeSpec> products, List<Fact> facts) {
         if (part.matches(".*(闭合|收起|收拢|打开|展开|外展|内收|合拢).*")) return "state";
         if (part.matches(".*(内尺寸|外尺寸|内空|内径).*")) return "innerOuter";
         return SizeSpecParser.isAuxiliaryDimension(part) ? "part" : "body";
+    }
+
+    static EntryDimensions fromRow(Map<String,String> row, Map<String,String> mapping,
+                                   com.rsdp.dto.request.EntryTaskRequest.Specification spec) {
+        String header = ExcelRowRules.mappedHeader(row, mapping, "dimensions");
+        return parse(header == null ? null : row.get(header), spec == null ? null : spec.unit(),
+            header, spec != null && spec.sharedPrice());
     }
 
     static EntryDimensions parse(String raw,String chosen,String header,boolean shared) {
@@ -90,7 +99,11 @@ record EntryDimensions(List<SizeSpec> products, List<Fact> facts) {
                 facts.add(new Fact(kind,part,u,null,null,null,mm(range.group(1),u),mm(range.group(2),u)));
                 continue;
             }
-            String numeric=normalizeAxes(part).replaceFirst("^[^0-9ΦφФфØø⌀直]*","").replaceFirst("^直径","Φ");
+            // 完整的 W×D×H 已归一。单独的 D×H 可能缺宽度，也可能是圆形，不能当作空尺寸放行。
+            String axes=normalizeAxes(part);
+            if (kind.equals("body") && AMBIGUOUS_DH.matcher(axes).find())
+                throw new BusinessException("尺寸中的 D 可能指直径或深度。请核实高度和单位，直径填 Φ直径×高度，深度请补齐宽×深×高");
+            String numeric=axes.replaceFirst("^[^0-9ΦφФфØø⌀直]*","").replaceFirst("^直径","Φ");
             var specs=SizeSpecParser.parse(numeric);
             if (specs.isEmpty() && numeric.matches("(?i)\\d+(?:\\.\\d+)?\\s*(mm|cm|m|米|厘米|毫米)"))
                 specs=List.of(new SizeSpec(numeric,null));

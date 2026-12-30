@@ -31,11 +31,15 @@ function choose(n: number, action: 'join' | 'independent' | 'skip') {
         size="small" :disabled="entry.locked.has(r.previousRow!) || excel.skippedRows.has(r.previousRow!)"
         :type="!excel.skippedRows.has(r.rowIndex) && entry.specs[r.rowIndex]?.rowAction === 'join' ? 'primary' : 'default'"
         @click="choose(r.rowIndex, 'join')"
-      >并入上一款</n-button>
+      >
+        并入上一款
+      </n-button>
       <n-button
         size="small" :type="!excel.skippedRows.has(r.rowIndex) && entry.specs[r.rowIndex]?.rowAction === 'independent' ? 'primary' : 'default'"
         @click="choose(r.rowIndex, 'independent')"
-      >无厂号独立建档</n-button>
+      >
+        无厂号独立建档
+      </n-button>
       <n-button size="small" :type="excel.skippedRows.has(r.rowIndex) ? 'primary' : 'default'" @click="choose(r.rowIndex, 'skip')">跳过</n-button>
     </n-space>
     仅并入后归属第 {{ r.previousRow }} 行商品，报价按本行核算。已补型号的行将重新判定。

@@ -6,6 +6,8 @@ import { useExcelImportStore } from '@/stores/excelImport'
 import type { PreviewDataGroup } from '@/types/product'
 import ExcelRowInspector from './ExcelRowInspector.vue'
 import { cleanPhotos, splitRowPhotos } from './cleanPhotos'
+import EntryReviewEvidence from './EntryReviewEvidence.vue'
+import { useEntryTask } from '@/stores/entryTask'
 
 vi.mock('@/api/product', () => ({
   getExcelAiPreviewImageUrl: (batch: string, key: string) => batch + '/' + key,
@@ -87,6 +89,30 @@ it('无法确定图片归属时显示核对原因，不再提示沿用款图', a
   expect(html).toContain('合并区域有多张商品图，请核对。')
   expect(html).toContain('添加图片')
   expect(html).not.toContain('沿用款图')
+})
+
+it('入库核对只有木色时保留色板细节与色号，不冒充商品图', async () => {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const excel = useExcelImportStore()
+  const entry = useEntryTask()
+  entry.task = {
+    id: 'batch', fileName: '木制产品.xlsx', revision: 1, drafts: [], prices: [],
+    form: { revision: 1, settings: { batchId: 'batch', mapping: {} }, specifications: {} },
+  }
+  excel.previewData = [{
+    rowIndex: 19, mappedFieldByHeader: {}, rawValues: {}, swatchCode: 'CL08',
+    images: [{ imageKey: '0,18,7,1', columnHeader: '木色', primaryCandidate: false, swatch: true }],
+  }]
+  const app = createSSRApp(EntryReviewEvidence, {
+    draft: { id: 'd', state: 'ready', attempts: 0, rows: [19] }, categories: [],
+  })
+  app.provide('@css-render/vue3-ssr', { styles: [], ids: new Set<string>() })
+  const html = await renderToString(app.use(pinia))
+  expect(html).toContain('暂无商品图')
+  expect(html).toContain('细节图')
+  expect(html).toContain('CL08')
+  expect(html).toContain('batch/0,18,7,1')
 })
 
 it('同一规格重复的木色图只展示一次，逐图排除和改用途优先', () => {

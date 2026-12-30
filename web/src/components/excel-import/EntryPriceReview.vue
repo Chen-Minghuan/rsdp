@@ -14,7 +14,7 @@ const differences = computed(() => {
     const n = r.rowIndex
     if (!r.priceDisplays || entry.locked.has(n) || (r.systemExcluded && entry.specs[n]?.rowAction !== 'restore') || excel.skippedRows.has(n) || entry.specs[n]?.omitQuote) continue
     for (const [h, shown] of Object.entries(r.priceDisplays)) {
-      if (excel.priceColumnRoles[h] !== 'factory') continue
+      if (excel.priceColumnRoles[h] !== 'factory' || ['待核算', '合计'].includes(r.formulaStatus?.[h] ?? '')) continue
       const cells = columns.get(h) ?? []
       cells.push({ row: n, shown, raw: r.rawValues[h], edited: excel.previewEdits[n + ':' + h]?.value })
       columns.set(h, cells)

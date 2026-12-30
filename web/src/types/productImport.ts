@@ -456,4 +456,6 @@ export interface PreviewEdit {
   header: string
   /** 修改后的单元格值；null 表示清空 */
   value: string | null
+  /** 仅逐格核实公式原值时提交。 */
+  confirmedPrice?: boolean
 }

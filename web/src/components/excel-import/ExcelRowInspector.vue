@@ -222,10 +222,10 @@ const variants = computed(() => (props.group?.variants ?? []).map(item => {
 }))
 const showSwatches = computed(() => variants.value.some(item => item.swatches.length))
 
-function productImageSourceRow(group: PreviewDataGroup): number {
-  return getOverrideKeys(group.representativeRowIndex).length > 0
-    ? group.representativeRowIndex
-    : (group.imageRowIndex || group.representativeRowIndex)
+function priceReviewed(n: number, header: string) {
+  const row = sourceRows.value.get(n)
+  const edit = props.previewEdits[n + ':' + header]
+  return !!edit?.value && (row?.formulaStatus?.[header] !== '待核算' || edit.confirmedPrice || edit.value !== row.rawValues[header])
 }
 
 function isGroupSkipped(group: PreviewDataGroup): boolean {
@@ -372,7 +372,7 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
                 @blur="onVariantFieldBlur(item.rowIndex,h)"
               />
               <small v-if="sourceRows.get(item.rowIndex)?.priceDisplays?.[h] != null && priceHeaders.has(h)">
-                原表显示 {{ sourceRows.get(item.rowIndex)?.priceDisplays?.[h] || '空白' }} · {{ previewEdits[item.rowIndex + ':' + h]?.value ? '已核实' : '待核实' }}
+                原表显示 {{ sourceRows.get(item.rowIndex)?.priceDisplays?.[h] || '空白' }} · {{ priceReviewed(item.rowIndex, h) ? '已核实' : '待核实' }}
               </small>
               <small v-if="h === dimensions && preview(item.rowIndex,h)" :class="{ warn: oversized.includes(item.rowIndex) }">
                 {{ preview(item.rowIndex,h) }}

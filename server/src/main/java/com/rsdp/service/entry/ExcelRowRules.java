@@ -169,6 +169,12 @@ final class ExcelRowRules {
      */
     static String getMappedCellValue(Map<String, String> dataRow, Map<String, String> mapping,
                                       String standardField) {
+        String header = mappedHeader(dataRow, mapping, standardField);
+        return header == null ? null : dataRow.get(header);
+    }
+
+    /** 多列映射到同一字段时，取值和单位必须来自本行同一列。 */
+    static String mappedHeader(Map<String, String> dataRow, Map<String, String> mapping, String standardField) {
         if (mapping == null || dataRow == null) {
             return null;
         }
@@ -179,12 +185,8 @@ final class ExcelRowRules {
             }
             if (("dimensions".equals(standardField) || "sizeCode".equals(standardField))
                     && ExcelHeaderMapping.nonProductDimensionHeader(entry.getKey())) continue;
-            if (mappedField.contains(standardField)) {
-                String value = dataRow.get(entry.getKey());
-                if (StringUtils.hasText(value)) {
-                    return value;
-                }
-            }
+            if (ExcelHeaderMapping.mapsField(mappedField, standardField)
+                    && StringUtils.hasText(dataRow.get(entry.getKey()))) return entry.getKey();
         }
         return null;
     }

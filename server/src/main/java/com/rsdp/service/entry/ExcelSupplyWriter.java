@@ -35,7 +35,6 @@ import org.springframework.util.StringUtils;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -139,26 +138,21 @@ final class ExcelSupplyWriter {
         // 此前单规格走 null 路径，解析出的尺寸被整体丢弃，变体 dimensions 为空；
         // 未识别出规格时 spec 为 null，逐行走原逻辑
         // 明确填写的规格优先，不能把说明里的局部尺寸追加成另一件可售商品。
-        String source = baseRow.getDimensionsText();
-        List<SizeSpecParser.SizeSpec> parsedSpecs = SizeSpecParser.parse(source);
-        boolean multiSize = parsedSpecs.size() >= 2;
-        SizeSpecParser.SizeSpec singleSpec = multiSize
-            ? null
-            : SizeSpecParser.parseFirst(source);
-        List<SizeSpecParser.SizeSpec> specLoop = multiSize
-            ? parsedSpecs
-            : Collections.singletonList(singleSpec);
+        List<SizeSpecParser.SizeSpec> specLoop;
         if (importCache.specification != null) {
-            importCache.measurements=EntryDimensions.parse(source,importCache.specification.unit(),
-                dimensionsHeader(request.getMapping()),importCache.specification.sharedPrice());
+            importCache.measurements=EntryDimensions.fromRow(dataRow, request.getMapping(), importCache.specification);
             specLoop=importCache.measurements.products();
-            multiSize=specLoop.size()>1;
             if (importCache.measurements.facts().stream().anyMatch(f -> f.sourceUnit()==null && f.kind().equals("body")))
                 materialNotes.add("缺少明确尺寸单位，已保留原文待补");
+        } else {
+            var parsed = SizeSpecParser.parse(baseRow.getDimensionsText());
+            specLoop = parsed.size() >= 2 ? parsed
+                : Collections.singletonList(SizeSpecParser.parseFirst(baseRow.getDimensionsText()));
         }
+        boolean multiSize = specLoop.size() > 1;
         if (multiSize) {
-            log.info("识别到 {} 个尺寸规格，本行按尺寸展开创建变体：{}", parsedSpecs.size(),
-                parsedSpecs.stream().map(SizeSpecParser.SizeSpec::sizeText).toList());
+            log.info("识别到 {} 个尺寸规格，本行按尺寸展开创建变体：{}", specLoop.size(),
+                specLoop.stream().map(SizeSpecParser.SizeSpec::sizeText).toList());
         }
         // 已确认的含税出厂价列用于生成变体和供应报价
         List<PriceColumnInfo> factoryPriceColumns = priceColumns == null ? List.of() : priceColumns;
@@ -606,8 +600,4 @@ final class ExcelSupplyWriter {
                                 String sourceRef) {
     }
 
-    static String dimensionsHeader(Map<String,String> mapping) {
-        return mapping.entrySet().stream().filter(e -> Arrays.asList(e.getValue().split(",")).contains("dimensions"))
-            .map(Map.Entry::getKey).findFirst().orElse("");
-    }
 }

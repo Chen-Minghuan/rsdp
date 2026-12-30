@@ -6,6 +6,35 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class EntryDimensionsTest {
+    @Test void eachRowTakesUnitFromItsActualProductSizeColumn() {
+        var mapping = new java.util.LinkedHashMap<String,String>();
+        mapping.put("包装尺寸(mm)", "dimensions");
+        mapping.put("尺寸(mm)", "dimensions");
+        mapping.put("成品尺寸(cm)", "description,dimensions");
+        var row = new java.util.HashMap<>(Map.of("包装尺寸(mm)", "111×222×333", "尺寸(mm)", " ",
+            "成品尺寸(cm)", "90×50×40"));
+        assertEquals("900×500×400 mm", EntryDimensions.fromRow(row, mapping, null).products().getFirst().sizeText());
+        row.put("尺寸(mm)", "800×400×300");
+        assertEquals("800×400×300 mm", EntryDimensions.fromRow(row, mapping, null).products().getFirst().sizeText());
+    }
+
+    @Test void ambiguousDepthOrDiameterRequiresConfirmationEvenAfterSplitting() {
+        for (String text:new String[]{"D900*H31", "大：D900*H31      小：D500*H470",
+                "D900*H31；D500*H470", "Φ500×470\nＤ９００＊Ｈ３１", "d 90.5 x h 31",
+                "W1500*D750*H740 D500×H470"}) {
+            var ex=assertThrows(BusinessException.class,()->EntryDimensions.parse(text,"mm","尺寸",true),text);
+            assertTrue(ex.getMessage().contains("尺寸中的 D"),text);
+        }
+    }
+
+    @Test void explicitDiameterAndWidthDepthHeightStayValidAlongsidePacking() {
+        var plan=EntryDimensions.parse("Φ500×470；W1500*D750*H740；包装 D900*H31","mm","",true);
+        assertEquals(2,plan.products().size());
+        assertEquals("Φ500×470 mm",plan.products().getFirst().sizeText());
+        assertEquals("1500×750×740 mm",plan.products().getLast().sizeText());
+        assertEquals("packing",plan.facts().getLast().kind());
+    }
+
     @Test void namedAxesAndSeatHeightRemainSeparate() {
         var chair=EntryDimensions.parse("L52*W41.5*H78(坐高45)CM",null,"尺寸",false);
         assertEquals("520×415×780 mm",chair.products().getFirst().sizeText());

@@ -918,9 +918,11 @@ DELETE /api/v1/products/{rspuId}/factories/{mappingId}
 
 **报价校验**　仅对本次选用的出厂价列检查公式和金额。单个空格不建报价。非空值须为单个正数，最多两位小数，允许规范千分位和人民币标记。新录入只采用含税出厂价。允许依赖完整且与缓存一致的受限算术公式。联合来源仅在同批具有唯一同名工作表、可核算引用及一致缓存时参与核算，不访问外部路径。条件、区间、多价、负数、未核公式和合计需先处理。执行时复查存量草稿。
 
-**尺寸单位**　`specifications[row].unit` 可填 mm、cm 或 m，使用与原文一致的单位。写入变体 dimensions 时，整数和小数均按原始单位换算成整毫米，优先原文、人工选择、表头，状态和部件尺寸作为证据，保留来源原文。单位冲突或无法精确表示整毫米时拒绝该组并提示核对。
+**公式原值核实**　录入草稿的单格覆盖项 `PreviewEdit` 增加可选布尔值 `confirmedPrice`。仅当用户逐格核实待核算公式的原金额时，提交原值并设为 `true`。普通原值回填和批量确认显示差额不会通过公式核价，合计和非法金额仍需处理。
 
-`specifications` 按 Excel 物理行号（从 1 开始）保存 structure、direction、unit、imageRole、shareWith 和 primary。共图目标必须是同款本次参与的规格行，场景图和尺寸图不能选作主图。商品详情返回 imageBindings，角色为 style、variant、module、bundle、scene、dimension 或 factory。历史图片仍可从原字段读取。
+**尺寸单位**　`specifications[row].unit` 可填 mm、cm 或 m，使用与原文一致的单位。多列映射到尺寸时，按该行首个有值的尺寸列读取数值及其表头单位。写入变体 dimensions 时，整数和小数均按原始单位换算成整毫米，优先原文、人工选择、表头，状态和部件尺寸作为证据，保留来源原文。单位冲突或无法精确表示整毫米时拒绝该组并提示核对。
+
+`specifications` 按 Excel 物理行号（从 1 开始）保存 structure、direction、unit、imageRole、shareWith 和 primary。共图目标必须是同款本次参与的规格行，场景图、尺寸图和细节图不能选作主图。商品详情返回 imageBindings，角色为 style、variant、module、bundle、scene、dimension、detail 或 factory。历史图片仍可从原字段读取。
 
 **跳过行款图**　同款首个产品图片列的锚点行被跳过时，在保留行的 `specifications[row].pictures[contentHash]` 中明确选择。整款图用 `role=style`，指定规格用 `role=variant` 和非空 `targets`，不采用用 `role=variant, targets=[], primary=false`。目标限本款保留行。服务端从工作簿和图片列确定来源，不接受客户端另传来源。可用原有 `GET /api/v1/products/excel-ai-import/{batchId}/preview-images/{imageKey}` 放大查看本工作表已缓存的原图。按批次、工作表、物理行和内容指纹核验，采用时记录原锚点，跳过行的规格与价格不参与写入。
 

@@ -20,8 +20,7 @@ final class EntryVariantPlan {
         boolean quoted=(spec==null || !spec.omitQuote()) &&
             prices.stream().anyMatch(h->ExcelPriceRules.parseEntryPrice(row.get(h))!=null);
         ExcelRowFields.validateSizePricing(source,quoted);
-        var plan=EntryDimensions.parse(source,spec==null?null:spec.unit(),
-            ExcelSupplyWriter.dimensionsHeader(mapping),spec!=null && spec.sharedPrice());
+        var plan=EntryDimensions.fromRow(row,mapping,spec);
         String[] fields=List.of("variantDisplayName","sizeCode","colorCode","materialCode").stream()
             .map(key->ExcelRowRules.getMappedCellValue(row,mapping,key)).toArray(String[]::new);
         boolean other=quoted || hasFields(spec,fields);

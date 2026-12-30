@@ -1,3 +1,13 @@
+import type { PreviewDataRow } from '@/types/product'
+
+/** 优先取本行有值的原列。清空后保留编辑位置，避免输入焦点移到另一个同名字段。 */
+export function mappedRowHeader(
+  mapping: Record<string, string | null | undefined>, row: PreviewDataRow, field: string,
+) {
+  const headers = Object.keys(mapping).filter(h => mapping[h]?.split(',').some(k => k.trim() === field))
+  return headers.find(h => row.rawValues[h]?.trim()) ?? headers[0]
+}
+
 // 兜底可映射字段清单：优先使用 preview 响应下发的 standardFields（后端 ExcelAiStandardFields）。
 // 同步义务：字段真实出处是后端 ExcelAiImportService 的 AI 映射提示词标准字段列表，
 // 新增/删除字段需同步 后端提示词 + ExcelAiStandardFields + 本清单 三处。

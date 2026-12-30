@@ -239,11 +239,21 @@ final class ExcelRowCleaning {
                 log.warn("previewEdit 目标列不存在，rowIndex={}, header={}", edit.getRowIndex(), edit.getHeader());
                 continue;
             }
-            if (row.containsKey("__entrySection__") && StringUtils.hasText(edit.getValue())
-                    && (EntryAmounts.differs(row, edit.getHeader()) ||
-                        row.containsKey("__formula__"+edit.getHeader()) && !Objects.equals(edit.getValue(),row.get(edit.getHeader()))))
-                row.put("__manual__"+edit.getHeader(), Objects.equals(edit.getValue(),row.get(edit.getHeader()))?"原值核实":"人工修订");
-            row.put(edit.getHeader(), edit.getValue());
+            String header = edit.getHeader();
+            if (row.containsKey("__entrySection__") && StringUtils.hasText(edit.getValue())) {
+                boolean unchanged = Objects.equals(edit.getValue(), row.get(header));
+                boolean formula = row.containsKey("__formula__" + header);
+                boolean needsCheck = formula && !row.containsKey("__checked__" + header);
+                if (unchanged && needsCheck) {
+                    // 普通回填、批量确认显示差额均不能代替公式单独核价。
+                    if (Boolean.TRUE.equals(edit.getConfirmedPrice()) && !row.containsKey("__sum__" + header)
+                            && ExcelPriceRules.parseEntryPrice(edit.getValue()) != null)
+                        row.put("__manual__" + header, "公式原值核实");
+                } else if (EntryAmounts.differs(row, header) || (formula && !unchanged)) {
+                    row.put("__manual__" + header, unchanged ? "原值核实" : "人工修订");
+                }
+            }
+            row.put(header, edit.getValue());
         }
     }
 

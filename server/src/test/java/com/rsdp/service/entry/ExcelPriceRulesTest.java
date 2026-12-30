@@ -2,6 +2,7 @@ package com.rsdp.service.entry;
 
 import com.rsdp.dto.request.ExcelAiMappingRequest;
 import com.rsdp.dto.request.PriceColumnSelection;
+import com.rsdp.dto.request.PreviewEdit;
 import com.rsdp.dto.response.PriceColumnInfo;
 import com.rsdp.exception.BusinessException;
 import org.junit.jupiter.api.Test;
@@ -15,6 +16,25 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ExcelPriceRulesTest {
+
+    @Test void formulaCacheRequiresSeparateConfirmationAndValidAmount() {
+        for (String raw : List.of("2580", "0", "10.234")) {
+            var row = new java.util.HashMap<>(Map.of("__rowIndex__", "8", "__entrySection__", "1",
+                "__formula__单价", "B8*C8", "单价", raw));
+            var edit = new PreviewEdit();
+            edit.setRowIndex(8);
+            edit.setHeader("单价");
+            edit.setValue(raw);
+            ExcelRowCleaning.applyPreviewEdits(List.of(row), List.of(edit));
+            assertEquals("「单价」含公式报价，请单独核价", ExcelPriceRules.entryPriceIssue(row, "单价"));
+            edit.setConfirmedPrice(true);
+            ExcelRowCleaning.applyPreviewEdits(List.of(row), List.of(edit));
+            if ("2580".equals(raw)) {
+                assertNull(ExcelPriceRules.entryPriceIssue(row, "单价"));
+                assertEquals("公式原值核实", row.get("__manual__单价"));
+            } else assertNull(row.get("__manual__单价"));
+        }
+    }
 
     @Test
     void legacyPricesUseOnlyTheFirstLine() {

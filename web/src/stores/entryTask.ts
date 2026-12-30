@@ -4,6 +4,7 @@ import { confirmEntry, deleteEntry, listEntries, openEntry, previewEntry, saveEn
 import { getExcelAiPreviewData } from '@/api/product'
 import { useUserStore } from './user'
 import { useExcelImportStore } from './excelImport'
+import { useSharedPrices } from './useSharedPrices'
 import type { EntryAdvice, EntryComponent, EntryForm, EntryRecord, EntrySpec, EntrySummary, EntryTask, ReviewMode } from '@/types/entryTask'
 import type { PriceColumnImportMode } from '@/types/product'
 
@@ -31,6 +32,7 @@ export const useEntryTask = defineStore('entryTask', () => {
   const missing = computed(() => task.value?.drafts.filter(d => d.state !== 'done' && d.state !== 'excluded') ?? [])
   const done = computed(() => task.value?.drafts.filter(d => d.state === 'done') ?? [])
   const locked = computed(() => new Set(done.value.flatMap(d => d.rows)))
+  useSharedPrices(excel, specs, locked)
   const eligible = computed(() => missing.value.filter(d => d.state !== 'blocked'))
   const dirty = ref(false)
   const savedAt = ref('')

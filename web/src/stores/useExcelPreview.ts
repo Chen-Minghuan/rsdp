@@ -300,9 +300,9 @@ export function useExcelPreview({ fileList, uploading, errorMessage, currentStep
    * @param header 原始表头
    * @param value 修改后的值；null 表示清空
    */
-  function updatePreviewEdit(rowIndex: number, header: string, value: string | null) {
+  function updatePreviewEdit(rowIndex: number, header: string, value: string | null, confirmedPrice = false) {
     const key = `${rowIndex}:${header}`
-    previewEdits.value[key] = { rowIndex, header, value }
+    previewEdits.value[key] = { rowIndex, header, value, ...(confirmedPrice && { confirmedPrice }) }
     categoryRevisionDirty.value = true
   }
 
