@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EntryRecord } from '@/types/entryTask'
-import { recordRows } from './entryRecords'
+import { recordRows, recordStates } from './entryRecords'
 
 const names = new Map([['A019', '示例家具厂']])
 const completed: EntryRecord = {
@@ -9,6 +9,10 @@ const completed: EntryRecord = {
 }
 
 describe('录入记录', () => {
+  it('状态筛选只展示待处理、执行中和已完成', () => {
+    expect(Object.values(recordStates)).toEqual(['待处理', '执行中', '已完成'])
+  })
+
   it('同名不同工作表保持原顺序，传给删除操作的仍是原始记录', () => {
     const next = { ...completed, id: 'second', sheet: 1 }
     const rows = recordRows([completed, next], names, ' 柜体.XLSX ', '')
@@ -28,17 +32,20 @@ describe('录入记录', () => {
     expect(recordRows(records, new Map(), '示例家具', '')).toEqual([])
   })
 
-  it('有后台任务时优先显示执行中，未配置文件可以继续配置', () => {
-    const rows = recordRows([
+  it('有后台任务时优先显示执行中，待处理筛选包含未配置文件并保留配置入口', () => {
+    const records = [
       { ...completed, active: true },
       { ...completed, id: 'second', unmapped: true, total: 0, done: 0 }
-    ], names, '', '')
-    expect(rows[0]).toMatchObject({ state: 'active', action: '查看进度' })
-    expect(rows[1]).toMatchObject({ state: 'unmapped', action: '继续配置' })
+    ]
+    expect(recordRows(records, names, '', 'active')).toMatchObject([{ action: '查看进度' }])
+    expect(recordRows(records, names, '', 'pending')).toMatchObject([{ action: '继续配置' }])
+    expect(recordRows(records, names, '', 'done')).toEqual([])
   })
 
-  it.each([0, 16])('已入库 %i 款、其余排除时可查看明细，不按全部入库展示', done => {
-    const [row] = recordRows([{ ...completed, done }], names, '', '')
-    expect(row).toMatchObject({ state: 'closed', excluded: 61 - done, action: '查看结果' })
+  it.each([0, 20, 21])('共 21 款，入库 %i 款、其余排除时归入已完成，保留实际数量', done => {
+    const records = [{ ...completed, total: 21, done }]
+    expect(recordRows(records, names, '', 'done')).toMatchObject([
+      { record: { done, total: 21 }, excluded: 21 - done, action: '查看结果' }
+    ])
   })
 })

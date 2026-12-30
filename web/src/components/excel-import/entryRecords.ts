@@ -1,19 +1,16 @@
 import type { EntryRecord } from '@/types/entryTask'
 
 export const recordStates = {
-  unmapped: '待配置',
   pending: '待处理',
   active: '执行中',
-  done: '已完成',
-  closed: '已结束'
+  done: '已完成'
 }
 
 function stateOf(record: EntryRecord): keyof typeof recordStates {
   if (record.active) return 'active'
-  if (record.unmapped) return 'unmapped'
-  if (record.remaining > 0) return 'pending'
-  // 被排除的款式不需要继续处理，也不能计作成功入库。
-  return record.total > 0 && record.done === record.total ? 'done' : 'closed'
+  if (record.unmapped || record.remaining > 0) return 'pending'
+  // 已完成表示整批处理完毕，排除款数仍单列，不计入已入库数量。
+  return 'done'
 }
 
 export function recordRows(records: EntryRecord[], names: Map<string, string>, keyword: string, state: string) {

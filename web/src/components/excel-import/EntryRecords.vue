@@ -203,7 +203,7 @@ small, .factory .secondary { display: block; font-size: 12px; margin-top: 2px; o
 .badge svg { width: 14px; height: 14px; stroke-width: 2; }
 .badge i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .done { background: var(--rsdp-success-bg); color: #3d634e; }
-.pending, .unmapped { background: var(--rsdp-warning-bg); color: #92481f; }
+.pending { background: var(--rsdp-warning-bg); color: #92481f; }
 .active { background: var(--rsdp-serve-bg); color: #38556f; }
 .operations > div { justify-content: flex-end; gap: 12px; }
 button {
