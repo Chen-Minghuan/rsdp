@@ -306,6 +306,9 @@ PUT    /api/v1/products/{rspuId}
        # Request: JSON Body（只传要更新的字段；定位标签/风格、场景会同步更新 rspu_style / rspu_scene 关联表）
        #        expectedUpdatedAt: 可选。原样回传详情 rspu.updatedAt（含小数秒），在归属校验及主档行锁下比对。
        #        已被修改时拒绝整次保存，返回业务错误“商品已被修改，请重新加载最新资料后再保存”。省略时兼容旧行为。
+       #        管理端编辑元数据只发送变更字段与打开时的 expectedUpdatedAt。省略 materialTags 保持原值，[] 清空标准标签。
+       #        历史未匹配材质整组原样回传时按未修改处理，不写本字段人工标记。修改标签只接受启用的材质字典码，
+       #        缺少其他原文记录的旧材质说明随变更保留在 description。Excel 新建款式保留材质原文，仅将明确匹配的编码写入标签。
        #        识别结果核对只发送上述版本值及变更过的 productName、productTypeCode、sixDimTagChanges。
        #        未改动时不请求。核对不新增审批状态，不改一级品类、规格、业务编码或上下架状态。
        #        status: "active"|"inactive"（可选，销售状态上下架，非法值返回 400）
@@ -2450,6 +2453,8 @@ DELETE /api/v1/scheme-candidates/{candidateId}
 - 2026-09-22（增补目标契约，不改现状契约语义）：落实 A 类门禁 01 报告 G-1 关闭条件——Excel 导入 v3.3 目标契约补 `categoryMode / categoryHint / candidateCategoryCodes / rowCategorySelections` 字段、Preview Edit / Confirm / Issue 目标端点及 `409 preview_revision_conflict` / `410 snapshot_expired` 错误码（均标注为目标契约，尚未实施）。
 
 ### 单品录入与编辑
+
+单品表单新增可选的 `form.description`。读取已有商品时返回原说明，编辑时保留已有说明，复制为新商品时仅带入材质原文。标准材质标签使用有效字典码。新建时，旧草稿中无法匹配字典的材质文字归入说明，避免重复追加。
 
 管理端 /api/v1/products/single-entry。GET 根路径列本人未完成任务，GET /original/{target} 按维护权限加载原始版本，工厂附 factory。POST 根路径传 task、revision、target、version、factory 和 form，首存 task 为空。GET /{id} 返回原始快照 original、现值 form、revision 和已成功的 result。POST /{id}/discard?revision=… 放弃本人未确认版本。单品草稿和临时图片有效期为最后保存后 30 天。正式数据不随草稿删除。
 

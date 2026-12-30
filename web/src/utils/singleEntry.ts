@@ -1,6 +1,7 @@
 import type { Advice, Form, Variant } from '@/types/singleEntry'
 import { reviewSuggestions } from './entryReview'
 import { roles } from './entryOptions'
+import { productMaterials, type MaterialOption } from './productMaterials'
 
 export const newId = () =>
   'new-' + Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16).padStart(8, '0')).join('')
@@ -202,9 +203,18 @@ export function differences(before: Form, form: Form) {
   return lines
 }
 
-export function copyProduct(source: Form): Form {
+/** 复制新品和续办旧新品草稿时先分开标签与原文，不携带原款其他说明。 */
+export function newProductMaterials(source: Form, options: MaterialOption[]) {
+  const { codes, source: text } = productMaterials(source.materialTags, options, source.description)
+  return { materialTags: codes, description: text ? '材质原文 · ' + text : undefined }
+}
+
+export function copyProduct(source: Form, options: MaterialOption[]): Form {
   const copy: Form = JSON.parse(JSON.stringify(source))
-  return { ...copy, variants: copy.variants.map((v) => variant(v)), pictures: [], vectorize: false }
+  return {
+    ...copy, ...newProductMaterials(copy, options),
+    variants: copy.variants.map((v) => variant(v)), pictures: [], vectorize: false
+  }
 }
 
 export const assetKey = (id: string) => id.split(':')[0]

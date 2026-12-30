@@ -20,11 +20,13 @@ import { getFactory, listFactories } from '@/api/factory'
 import { single } from '@/api/singleEntry'
 import { useUserStore } from '@/stores/user'
 import { PERMISSIONS, ROLES } from '@/utils/constants'
-import { copyProduct, blank, differences, issues, protect } from '@/utils/singleEntry'
+import { copyProduct, blank, differences, issues, newProductMaterials, protect } from '@/utils/singleEntry'
+import { materialChoices } from '@/utils/productMaterials'
 import type { Form, Option, Original, Summary, Task } from '@/types/singleEntry'
 import SingleVariants from './SingleVariants.vue'
 import SinglePictures from './SinglePictures.vue'
 import SixDimFields from './SixDimFields.vue'
+import ProductMaterialField from './ProductMaterialField.vue'
 
 const router = useRouter(),
   route = useRoute(),
@@ -158,9 +160,11 @@ async function init() {
   const types = ['category', 'style', 'grade', 'material', 'fabric', 'scene', 'color', 'factory_level']
   const [items, list, records] = await Promise.all([
     Promise.all(
-      types.map(
-        async (type) => [type, (await listDicts(type)).map((d) => ({ label: d.dictName, value: d.dictCode }))] as const
-      )
+      types.map(async (type) => {
+        const items = await listDicts(type)
+        const options = type === 'material' ? materialChoices(items) : items.map(d => ({ label: d.dictName, value: d.dictCode }))
+        return [type, options] as const
+      })
     ),
     !user.hasPermission(PERMISSIONS.FACTORY_READ)
       ? Promise.resolve([])
@@ -188,10 +192,13 @@ async function init() {
     original.value = t.original
     factory.value = t.factory
     form.value = structuredClone(t.form)
+    if (!t.original.target && !t.form.description && t.form.materialTags?.length) {
+      Object.assign(form.value, newProductMaterials(t.form, dict.value.material))
+    }
   } else if (route.query.copy) {
     const base = await single.original(String(route.query.copy), factory.value)
     if (!base.form) throw new Error('商品已不存在')
-    form.value = copyProduct(base.form)
+    form.value = copyProduct(base.form, dict.value.material)
   } else if (route.query.target) {
     const base = await single.original(String(route.query.target), factory.value)
     if (!base.form) throw new Error('商品已不存在')
@@ -370,9 +377,14 @@ function categoryChanged() {
             <label>保修 / 年<n-input-number v-model:value="form.warrantyYears" clearable placeholder="未填写" :min="0" :precision="0" /></label>
           </div>
           <details :open="!!form.productTypeCode || !!Object.keys(form.sixDimTags).length">
-            <summary>二级类型、六维标签与使用场景</summary>
+            <summary>二级类型、六维标签、材质与使用场景</summary>
             <div class="fields">
-              <label>材质<n-select v-model:value="form.materialTags" multiple filterable :options="dict.material" /></label>
+              <label>标准材质标签
+                <ProductMaterialField
+                  v-model="form.materialTags" :initial="original?.form?.materialTags"
+                  :description="original?.form?.description ?? form.description" :options="dict.material" :disabled="busy"
+                />
+              </label>
               <label>面料<n-select v-model:value="form.fabricTags" multiple filterable :options="dict.fabric" /></label>
               <label>场景<n-select v-model:value="form.sceneTags" multiple filterable :options="dict.scene" /></label>
             </div>

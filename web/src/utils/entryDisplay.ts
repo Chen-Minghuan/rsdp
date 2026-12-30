@@ -1,6 +1,6 @@
 /** 只用于展示，原始列名与映射值仍按服务器约定提交。 */
 export function displayField(field: string, label?: string) {
-  if (field === 'materialTags') return '款式材质标签'
+  if (field === 'materialTags') return '材质说明'
   if (field === 'materialCode') return '规格用料（材质码）'
   if (field === 'variantDisplayName') return '规格名 / 模块'
   if (field === 'externalCode,productName') return '型号与品名'

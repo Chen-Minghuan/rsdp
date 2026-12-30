@@ -9,7 +9,7 @@ export const STANDARD_FIELDS = [
   { label: '描述/配置说明 (description)', value: 'description' },
   { label: '风格 (positioningLabel)', value: 'positioningLabel' },
   { label: '主色 (colorPrimaryName)', value: 'colorPrimaryName' },
-  { label: '材质标签 (materialTags)', value: 'materialTags' },
+  { label: '材质说明（保留原文，匹配标准标签）', value: 'materialTags' },
   { label: '场景标签 (sceneTags)', value: 'sceneTags' },
   { label: '产品等级 (productLevel)', value: 'productLevel' },
   { label: '保修年限 (warrantyYears)', value: 'warrantyYears' },
@@ -22,7 +22,7 @@ export const STANDARD_FIELDS = [
   { label: '变体显示名称 (variantDisplayName)', value: 'variantDisplayName' },
   { label: '尺寸码 (sizeCode)（仅字典码 S/M/L/SINGLE，尺寸数值请选尺寸文字）', value: 'sizeCode' },
   { label: '颜色码 (colorCode)（仅字典码，颜色名请选主色）', value: 'colorCode' },
-  { label: '材质码 (materialCode)（仅字典码 WO/PE/FA，材质名请选材质标签）', value: 'materialCode' },
+  { label: '材质码 (materialCode)（仅字典码 WO/PE/FA，材质名请选材质说明）', value: 'materialCode' },
   { label: '尺寸文字 (dimensions)（W*D*H 数值尺寸选这个）', value: 'dimensions' },
   { label: '数量/件数 (quantity)', value: 'quantity' },
   { label: '交期天数 (leadTimeDays)', value: 'leadTimeDays' }

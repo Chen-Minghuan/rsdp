@@ -148,6 +148,45 @@ class SingleEntryIT {
         assertThrows(BusinessException.class,()->api.preview(same.task(),same.revision()));
     }
 
+    @Test void copyKeepsMaterialSourceThroughResumeAndOnlyCreatesValidTags() {
+        String source="头层牛皮\n靠背为亚麻";
+        var copy=json.<com.fasterxml.jackson.databind.node.ObjectNode>valueToTree(form(false));
+        copy.put("description","材质原文 · "+source);
+        var draft=save(json.convertValue(copy,SingleEntry.class));
+        var resumed=api.get(draft.task()).getData();
+        assertEquals("材质原文 · "+source,resumed.form().description());
+        var target=commit(resumed);
+        var created=api.original(target,null).getData().form();
+        assertEquals(List.of(),created.materialTags());
+        assertEquals("材质原文 · "+source,created.description());
+
+        // 旧版复制草稿没有说明，且把工厂说明和编码一起放进标签。
+        copy.remove("description");
+        copy.putArray("materialTags").add("mt").add(source).add("MT");
+        var oldCopy=commit(save(json.convertValue(copy,SingleEntry.class)));
+        var normalized=api.original(oldCopy,null).getData().form();
+        assertEquals(List.of("MT"),normalized.materialTags());
+        assertEquals("材质原文 · "+source,normalized.description());
+    }
+
+    @Test void editingLegacyProductKeepsOriginalValuesAndDescriptionIsReadOnly() {
+        var target=commit(save(form(false)));
+        String source="面料 · 棉麻\n配色按色卡";
+        var tags=List.of("老款皮料","mt");
+        db.update("UPDATE rspu_master SET material_tags=?::jsonb, description=? WHERE rspu_id=?",
+            json.valueToTree(tags).toString(),source,target);
+        var change=edit(target,"","description","不能在此改写原文");
+        assertThrows(BusinessException.class,()->api.preview(change.task(),change.revision()));
+        commit(edit(target,"","productName","仅改名"));
+        var renamed=api.original(target,null).getData().form();
+        assertEquals(tags,renamed.materialTags());
+        assertEquals(source,renamed.description());
+        commit(edit(target,"","materialTags",List.of("MT")));
+        var updated=api.original(target,null).getData().form();
+        assertEquals(List.of("MT"),updated.materialTags());
+        assertEquals(source+"\n材质原文 · 老款皮料",updated.description());
+    }
+
     @Test void noModelNoPricesAndConflict() {
         String id=commit(save(form(false)));
         assertEquals(0,db.queryForObject("SELECT count(*) FROM rsku_supply WHERE rspu_id=?",Integer.class,id));

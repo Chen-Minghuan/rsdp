@@ -127,11 +127,7 @@ final class ProductEditor {
         if (request.getColorPrimaryHsv() != null) {
             rspu.setColorPrimaryHsv(productSnapshots.writeJson(request.getColorPrimaryHsv()));
         }
-        if (request.getMaterialTags() != null) {
-            List<String> materialCodes = normalizeCodes(request.getMaterialTags());
-            validateDictCodes("material", materialCodes);
-            rspu.setMaterialTags(productSnapshots.writeJson(materialCodes));
-        }
+        boolean materialUpdated = updateMaterials(rspu, request.getMaterialTags(), recognition);
         if (request.getFabricTags() != null) {
             List<String> fabricCodes = normalizeCodes(request.getFabricTags());
             validateDictCodes("fabric", fabricCodes);
@@ -204,6 +200,7 @@ final class ProductEditor {
         String operator = SecurityOperatorContext.currentUsername();
         String overrideFields = rspu.getManualOverrideFields();
         var edited = automatic ? new ArrayList<String>() : collectManuallyEditedPointers(request);
+        if (!materialUpdated) edited.remove("/materialTags");
         if (!automatic && request.getSixDimTags() != null) {
             for (String axis : ProductAiEdits.changedAxes(oldSnapshot, rspu)) edited.add("/sixDimTags/" + axis);
         }
@@ -226,7 +223,8 @@ final class ProductEditor {
             if (request.getSixDimTags()!=null || hasSixDimChanges(request)) delta.setSixDimTags(rspu.getSixDimTags());
             if (request.getWarrantyYears()!=null) delta.setWarrantyYears(rspu.getWarrantyYears());
             if (request.getSceneTags()!=null) delta.setSceneTags(rspu.getSceneTags());
-            if (request.getMaterialTags()!=null) delta.setMaterialTags(rspu.getMaterialTags());
+            if (materialUpdated) delta.setMaterialTags(rspu.getMaterialTags());
+            if (!Objects.equals(oldSnapshot.getDescription(), rspu.getDescription())) delta.setDescription(rspu.getDescription());
             if (request.getFabricTags()!=null) delta.setFabricTags(rspu.getFabricTags());
             var where = new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<RspuMaster>()
                 .eq(RspuMaster::getRspuId, rspuId);
@@ -261,6 +259,21 @@ final class ProductEditor {
         auditLogService.logUpdate("rspu_master", rspuId, oldSnapshot, rspu, SecurityOperatorContext.currentUsername());
         if (!recognition) aiEdits.record(oldSnapshot,rspu);
         return checkTags ? sixDimSelectionService.reviewWarning(rspu) : null;
+    }
+
+    /** 旧客户端会把未改的材质原文原样回传。真正修改标签时只接受有效字典码，并保留历史说明。 */
+    private boolean updateMaterials(RspuMaster product, List<String> submitted, boolean recognition) {
+        if (submitted == null) return false;
+        var current = productSnapshots.materialTags(product);
+        var dictionary = dictService.listByType("material");
+        var next = ProductMaterials.read(submitted, dictionary);
+        if (!next.unmatched().isEmpty()) {
+            if (!recognition && current.equals(submitted)) return false;
+            throw new BusinessException(dictErrorMessage("material", next.unmatched().getFirst()));
+        }
+        product.setDescription(ProductMaterials.read(current, dictionary).preserveIn(product.getDescription()));
+        product.setMaterialTags(productSnapshots.writeJson(next.codes()));
+        return true;
     }
 
     /**

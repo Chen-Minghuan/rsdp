@@ -14,6 +14,17 @@ final class ProductSnapshots {
 
     private final ObjectMapper objectMapper;
 
+    java.util.List<String> materialTags(RspuMaster product) {
+        String raw = product.getMaterialTags();
+        if (raw == null || raw.isBlank()) return java.util.List.of();
+        try {
+            String[] values = objectMapper.readValue(raw, String[].class);
+            return values == null ? java.util.List.of() : java.util.Arrays.asList(values);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new BusinessException("原有材质标签格式异常，请先核对材质原文");
+        }
+    }
+
     String writeJson(Object value) {
         if (value == null) {
             return null;
@@ -30,6 +41,7 @@ final class ProductSnapshots {
         RspuMaster copy = new RspuMaster();
         copy.setRspuId(source.getRspuId());
         copy.setProductName(source.getProductName());
+        copy.setDescription(source.getDescription());
         copy.setCategoryCode(source.getCategoryCode());
         copy.setProductTypeCode(source.getProductTypeCode());
         copy.setCategoryPath(source.getCategoryPath());

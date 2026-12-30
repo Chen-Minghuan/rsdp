@@ -78,7 +78,8 @@ final class ExcelProductWriter {
             ? row.getProductName()
             : row.getVariantDisplayName();
         rspu.setProductName(ExcelRowFields.trim(productName));
-        rspu.setDescription(ExcelRowFields.trim(row.getDescription()));
+        var material = ExcelProductMaterial.read(row, dictCache.getOrDefault("material", List.of()));
+        rspu.setDescription(material.description());
         rspu.setCategoryCode(row.getCategoryCode().trim().toUpperCase());
         rspu.setCategoryPath(CategoryPaths.resolve(rspu.getCategoryCode()));
         // 多风格时主字段存第一个风格（主风格），其余进 rspu_style 辅风格
@@ -88,7 +89,7 @@ final class ExcelProductWriter {
             ? "待识别"
             : ExcelRowValidation.matchPositioning(row, primaryStyleName, dictCache));
         rspu.setColorPrimaryName(ExcelRowFields.trim(row.getColorPrimaryName()));
-        rspu.setMaterialTags(excelBatchCodec.toJson(ExcelRowFields.splitCsv(row.getMaterialTags())));
+        rspu.setMaterialTags(excelBatchCodec.toJson(material.codes()));
         rspu.setSceneTags(excelBatchCodec.toJson(ExcelRowFields.splitCsv(row.getSceneTags())));
         if (StringUtils.hasText(row.getProductTypeCode())) {
             rspu.setProductTypeCode(productTypes.resolveImportCode(rspu.getCategoryCode(), row.getProductTypeCode()));
@@ -259,11 +260,7 @@ final class ExcelProductWriter {
                 rspu.setProductName(productName.trim());
             }
         }
-        // 描述只补空缺：人工已填的内容不被 Excel 导入覆盖
-        if (!StringUtils.hasText(rspu.getDescription()) && StringUtils.hasText(row.getDescription())
-            && !preserved.contains("/description")) {
-            rspu.setDescription(row.getDescription().trim());
-        }
+        applyMaterialAndDescription(rspu, row, dictCache, preserved, false);
         // 跨品类保护（§21.1）：更新模式命中已有 RSPU 时品类不更新——已有品类可能经过人工治理，
         // 导入链路（AI/批量操作）不应静默把 RSPU 改到其他品类；不一致保留原品类并记行级提示，
         // 真正改品类走产品管理。已有品类为空时才补填。
@@ -281,9 +278,6 @@ final class ExcelProductWriter {
         }
         if (StringUtils.hasText(row.getColorPrimaryName()) && !preserved.contains("/colorPrimaryName")) {
             rspu.setColorPrimaryName(ExcelRowFields.trim(row.getColorPrimaryName()));
-        }
-        if (StringUtils.hasText(row.getMaterialTags()) && !preserved.contains("/materialTags")) {
-            rspu.setMaterialTags(excelBatchCodec.toJson(ExcelRowFields.splitCsv(row.getMaterialTags())));
         }
         if (StringUtils.hasText(row.getSceneTags()) && !preserved.contains("/sceneTags")) {
             rspu.setSceneTags(excelBatchCodec.toJson(ExcelRowFields.splitCsv(row.getSceneTags())));
@@ -344,9 +338,8 @@ final class ExcelProductWriter {
         if (!StringUtils.hasText(rspu.getProductName()) && StringUtils.hasText(productName)) {
             rspu.setProductName(productName.trim());
         }
-        if (!StringUtils.hasText(rspu.getDescription()) && StringUtils.hasText(row.getDescription())) {
-            rspu.setDescription(row.getDescription().trim());
-        }
+        var preserved = com.rsdp.util.ManualOverrideFields.activePointers(rspu.getManualOverrideFields());
+        applyMaterialAndDescription(rspu, row, dictCache, preserved, true);
         // categoryCode / categoryPath 不补不改：分类属共享主数据，非平台身份无权变更
         String primaryStyleName = ExcelRowFields.splitCsv(row.getPositioningLabel()).stream().findFirst().orElse(null);
         if (!StringUtils.hasText(rspu.getPositioningLabel()) && StringUtils.hasText(primaryStyleName)) {
@@ -354,9 +347,6 @@ final class ExcelProductWriter {
         }
         if (!StringUtils.hasText(rspu.getColorPrimaryName()) && StringUtils.hasText(row.getColorPrimaryName())) {
             rspu.setColorPrimaryName(ExcelRowFields.trim(row.getColorPrimaryName()));
-        }
-        if (!StringUtils.hasText(rspu.getMaterialTags()) && StringUtils.hasText(row.getMaterialTags())) {
-            rspu.setMaterialTags(excelBatchCodec.toJson(ExcelRowFields.splitCsv(row.getMaterialTags())));
         }
         if (!StringUtils.hasText(rspu.getSceneTags()) && StringUtils.hasText(row.getSceneTags())) {
             rspu.setSceneTags(excelBatchCodec.toJson(ExcelRowFields.splitCsv(row.getSceneTags())));
@@ -385,6 +375,22 @@ final class ExcelProductWriter {
         rspuMapper.updateById(rspu);
         auditLogService.logUpdate("rspu_master", rspu.getRspuId(), oldSnapshot, rspu,
             SecurityOperatorContext.currentUsername());
+    }
+
+    private void applyMaterialAndDescription(RspuMaster rspu, ProductImportRow row,
+                                             Map<String, List<CategoryDict>> dictCache,
+                                             List<String> preserved, boolean gapsOnly) {
+        var material = ExcelProductMaterial.read(row, dictCache.getOrDefault("material", List.of()));
+        if (!preserved.contains("/description") && !StringUtils.hasText(rspu.getDescription())
+                && StringUtils.hasText(material.description())) {
+            rspu.setDescription(material.description());
+        }
+        if (preserved.contains("/materialTags") || material.codes().isEmpty()) return;
+        // 部分命中时只补空，不让不完整的结果替换已有标签。
+        String existing = rspu.getMaterialTags();
+        if (!StringUtils.hasText(existing) || "[]".equals(existing.trim()) || (!gapsOnly && material.complete())) {
+            rspu.setMaterialTags(excelBatchCodec.toJson(material.codes()));
+        }
     }
 
     /**

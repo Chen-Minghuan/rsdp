@@ -6,6 +6,7 @@ import com.rsdp.service.dictionary.SixDimSelectionService;
 import com.rsdp.service.factory.FactoryService;
 import com.rsdp.service.pricing.PricingService;
 import com.rsdp.service.product.ProductQueryService;
+import com.rsdp.service.product.ProductMaterials;
 import com.rsdp.service.product.ProductService;
 import com.rsdp.service.product.RskuService;
 import com.rsdp.service.product.RspuVariantService;
@@ -155,7 +156,7 @@ class SingleProductWriter {
         var form=new SingleEntry(p.getProductName(),p.getCategoryCode(),p.getPositioningLabel(),p.getProductLevel(),
             p.getColorPrimaryName(),p.getProductTypeCode(),new LinkedHashMap<>(SixDimTags.read(p.getSixDimTags())),
             tags(p.getMaterialTags()),tags(p.getFabricTags()),tags(p.getSceneTags()),p.getWarrantyYears(),items,
-            media.original(target),ManualOverrideFields.activePointers(p.getManualOverrideFields()),false);
+            media.original(target),ManualOverrideFields.activePointers(p.getManualOverrideFields()),false,p.getDescription());
         return new SingleEntryService.Original(target,version,p.getStatus(),Boolean.TRUE.equals(p.getDerivedPricing()),form);
     }
 
@@ -230,7 +231,8 @@ class SingleProductWriter {
 
     boolean unchanged(SingleEntry form,SingleEntry base) {
         if (base==null) return false;
-        var ignored=List.of("protectedFields","vectorize");
+        // 存量商品的说明仅用于回显材质原文，仍由元数据编辑入口维护。
+        var ignored=List.of("protectedFields","vectorize","description");
         var a=json.<com.fasterxml.jackson.databind.node.ObjectNode>valueToTree(form);
         var b=json.<com.fasterxml.jackson.databind.node.ObjectNode>valueToTree(base);
         return a.without(ignored).equals(b.without(ignored));
@@ -418,9 +420,11 @@ class SingleProductWriter {
 
     private String master(SingleEntry f, SingleEntry before,String id,String factory) {
         if (before==null) {
-            var p=products.insertRspuForEntry(f.categoryCode(),f.positioningLabel(),f.colorPrimaryName(),f.materialTags(),
+            // 旧版复制草稿可能仍把材质原文放在标签数组内。
+            var material=ProductMaterials.read(f.materialTags(),dicts.listByType("material"));
+            var p=products.insertRspuForEntry(f.categoryCode(),f.positioningLabel(),f.colorPrimaryName(),material.codes(),
                 f.fabricTags(),f.sceneTags(),f.sixDimTags(),f.productTypeCode(),f.productLevel(),f.warrantyYears(),null,
-                f.productName(),null,factory,null,isPlatformStaff()?"ROOMVIP_MANUAL":"ROOMVIP_FACTORY",null);
+                f.productName(),null,factory,material.preserveIn(f.description()),isPlatformStaff()?"ROOMVIP_MANUAL":"ROOMVIP_FACTORY",null);
             products.assignRspuCode(p);
             String marks="{}";
             var supported=Set.of("/positioningLabel","/productTypeCode","/colorPrimaryName","/sixDimTags");

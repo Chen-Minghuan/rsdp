@@ -1,8 +1,10 @@
 import { it, expect } from 'vitest'
+import { productMaterials, selectMaterialCodes } from './productMaterials'
 import {
   uploadPictures,
   movePicture,
   copyProduct,
+  newProductMaterials,
   applyAdvice,
   blank,
   differences,
@@ -103,11 +105,39 @@ it('复制整款隔离标签、报价和图片', () => {
   const f = blank()
   f.materialTags.push('a')
   f.pictures.push({ id: 'a', role: 'style', targets: [], primary: true })
-  const copy = copyProduct(f)
+  const copy = copyProduct(f, [{ value: 'a', label: '实木' }])
   copy.materialTags.push('b')
   expect(f.materialTags).toEqual(['a'])
   expect(copy.pictures).toEqual([])
   expect(copy.variants[0].id).not.toBe(f.variants[0].id)
+})
+
+it('复制历史自由文后，选择标签再撤回只保留材质说明，草稿重开也不会丢失', () => {
+  const f = blank()
+  const raw = '头层牛皮\n靠背为亚麻'
+  f.materialTags = [raw]
+  f.description = '型号 · 原商品型号'
+  const options = [{ value: 'MT', label: '金属' }]
+  const copy = copyProduct(f, options)
+  const opened = [...copy.materialTags]
+  expect(opened).toEqual([])
+  expect(copy.description).toBe('材质原文 · ' + raw)
+  copy.materialTags = selectMaterialCodes(opened, ['MT'], options)
+  expect(productMaterials(copy.materialTags, options, copy.description)).toEqual({ codes: ['MT'], source: raw })
+  copy.materialTags = selectMaterialCodes(opened, [], options)
+  expect(newProductMaterials(copy, options)).toEqual({ materialTags: [], description: '材质原文 · ' + raw })
+  expect(f.materialTags).toEqual([raw])
+  expect(f.description).toBe('型号 · 原商品型号')
+})
+
+it('复制含标准标签和原表说明的商品或续办旧草稿，只携带有效码和去重的材质原文', () => {
+  const f = blank()
+  f.materialTags = ['mt', 'MT', '棉麻', 'OLD']
+  f.description = '面料 · 棉麻\n靠背为亚麻\n说明 · 另计运费'
+  const options = [{ value: 'MT', label: '金属' }]
+  const expected = { materialTags: ['MT'], description: '材质原文 · 棉麻\n靠背为亚麻\nOLD' }
+  expect(newProductMaterials(f, options)).toEqual(expected)
+  expect(copyProduct(f, options)).toMatchObject(expected)
 })
 
 it('排序按资源移动全部适用规格，主图及业务绑定不变', () => {
@@ -129,7 +159,7 @@ it('规格状态及组合数量独立对比，复制不携带组合', () => {
   v.status = 'inactive'
   v.bundles[0].parts[0].quantity = 2
   expect(differences(before, f)).toEqual([expect.stringContaining('启用 → 停用'), expect.stringContaining('×2')])
-  expect(copyProduct(f).variants[0]).toMatchObject({ status: 'active', bundles: [] })
+  expect(copyProduct(f, []).variants[0]).toMatchObject({ status: 'active', bundles: [] })
 })
 
 it('单张超限、损坏不影响后续图片，重试只请求可重试项', async () => {

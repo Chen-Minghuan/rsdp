@@ -28,6 +28,7 @@ import VariantCreateDialog from '@/components/product/VariantCreateDialog.vue'
 import BatchRskuDialog from '@/components/product/BatchRskuDialog.vue'
 import RskuCreateDialog from '@/components/product/RskuCreateDialog.vue'
 import ProductDescription from '@/components/product/ProductDescription.vue'
+import ProductMaterialField from '@/components/product/ProductMaterialField.vue'
 import '@/styles/productDialogs.css'
 import PageContainer from '@/components/PageContainer.vue'
 import StatusPill from '@/components/StatusPill.vue'
@@ -225,7 +226,8 @@ const priceBandOptions = ref<DictItem[]>([
 
 const {
   showEditModal, submittingEdit, editForm, showDictCreateModal, submittingDictCreate, dictCreateForm,
-  dictCreateModalTitle, openDictCreateModal, handleCreateDict, openEditModal, handleUpdateProduct
+  dictCreateModalTitle, openDictCreateModal, handleCreateDict, openEditModal, handleUpdateProduct,
+  initial: initialMetadata, materialChoices
 } = useProductEdit({
   detail, rspuId, currentGrade, originalStyles, isPlatformStaff, materialOptions, fabricOptions,
   sceneOptions, successMessage, errorMessage, loadDetail
@@ -797,7 +799,7 @@ onBeforeUnmount(() => confirmation?.destroy())
         <n-form-item label="商品名称">
           <n-input v-model:value="editForm.productName" placeholder="如：兰卡三人位沙发" maxlength="256" />
         </n-form-item>
-        <n-form-item label="风格/定位" :required="!currentGrade">
+        <n-form-item label="风格/定位" :required="!currentGrade && !!initialMetadata.styleCodes?.length">
           <n-select
             v-model:value="editForm.styleCodes"
             :options="styleOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
@@ -818,22 +820,18 @@ onBeforeUnmount(() => confirmation?.destroy())
           />
         </div>
         <h3 class="form-heading">外观与应用</h3>
-        <n-form-item label="主色名">
+        <n-form-item label="主色名" style="align-self: start">
           <n-input v-model:value="editForm.colorPrimaryName" placeholder="如：原木色" />
         </n-form-item>
-        <n-form-item label="材质标签">
-          <div class="dict-select">
-            <n-select
-              v-model:value="editForm.materialTags"
-              :options="materialOptions.map(d => ({ label: d.dictName, value: d.dictCode }))"
-              placeholder="选择材质"
-              multiple
-              filterable
-            />
+        <n-form-item label="标准材质标签">
+          <ProductMaterialField
+            v-model="editForm.materialTags" :initial="initialMetadata.materialTags"
+            :description="initialMetadata.description" :options="materialChoices" :disabled="submittingEdit"
+          >
             <n-button v-if="canCreateDict && !isReadOnly" text size="small" @click="openDictCreateModal('material')">
               + 新增材质
             </n-button>
-          </div>
+          </ProductMaterialField>
         </n-form-item>
         <n-form-item label="面料标签">
           <div class="dict-select">

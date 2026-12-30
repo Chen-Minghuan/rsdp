@@ -7,6 +7,7 @@ import type { DictItem } from '@/types/dict'
 import { getSixDimSchema, sixDimValues } from '@/utils/sixDimLabels'
 import { SIX_DIM_KEYS, useSixDimCatalog } from '@/composables/useSixDimCatalog'
 import { categoryPathText, colorSwatch, dictLabel, dimensionLabel, productTypeLabel } from '@/utils/productDetail'
+import { materialChoices, productMaterials } from '@/utils/productMaterials'
 import { entryTermHint, entryTypeHint } from '@/utils/sixDimGuidance'
 import { needsArmCheck } from '@/utils/seatEvidence'
 import SeatSideReview from './SeatSideReview.vue'
@@ -41,13 +42,16 @@ const facts = computed(() => {
   const styles = props.detail.styleCodes?.length ? props.detail.styleCodes : [r.positioningLabel]
   const names = (items: DictItem[], codes?: string[]) =>
     codes?.filter(Boolean).map(code => dictLabel(items, code)).join('、')
+  const material = productMaterials(r.materialTags, materialChoices(props.materialOptions), r.description)
+  const materialName = names(props.materialOptions, material.codes)
   const styleText = styles.filter(Boolean).map((code, index) =>
     dictLabel(props.styleOptions, code) + (!index && styles.length > 1 ? '（主）' : '')
   ).join('、')
   return [
     { label: '风格定位', value: styleText || '未设置' },
     { label: '适用场景', value: names(props.sceneOptions, r.sceneTags) || '未设置' },
-    { label: '产品材质', value: names(props.materialOptions, r.materialTags) || '未设置' },
+    { label: '产品材质', value: materialName || '未设置' },
+    { label: '材质原文', value: material.source },
     { label: '面料', value: names(props.fabricOptions, r.fabricTags) || '未设置' },
     { label: '主色', value: dictLabel(props.colorOptions, r.colorPrimaryName) || (swatch.value ? '未命名' : ''), color: swatch.value },
     { label: '辅色', value: dictLabel(props.colorOptions, r.colorSecondary) },
@@ -134,8 +138,9 @@ dl { display: grid; margin: 0; gap: 12px 22px; }
 dt { color: #66706d; font-size: 13px; }
 dd { margin: 0; line-height: 1.6; text-wrap: pretty; }
 .facts { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
-.facts > div { display: flex; gap: 10px; align-items: baseline; }
+.facts > div { display: flex; gap: 10px; align-items: baseline; overflow-wrap: anywhere; }
 .facts dt { flex: 0 0 68px; }
+.facts dd { white-space: pre-wrap; }
 .type { font-weight: 600; color: #365f51; }
 i { display: inline-block; width: 13px; height: 13px; border-radius: 4px; box-shadow: inset 0 0 0 1px #0002; margin-right: 7px; vertical-align: -1px; }
 .dim-title { border-top: 1px solid var(--rsdp-border); margin: 20px 0 14px; padding-top: 16px; display: flex; justify-content: space-between; align-items: center; }

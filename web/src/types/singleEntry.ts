@@ -35,6 +35,8 @@ export interface Picture {
 }
 export interface Form {
   productName: string | null
+  /** 统一编辑只读回显材质原文。复制新品时仅保留材质说明。 */
+  description?: string | null
   categoryCode: string | null
   positioningLabel: string | null
   productLevel: string | null
