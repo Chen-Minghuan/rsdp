@@ -18,6 +18,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -50,6 +51,16 @@ class ExcelAiImportControllerTest {
 
     @MockBean
     private JwtAuthenticationFilter jwtAuthenticationFilter;
+
+    @Test
+    void cloneImagesForwardsExcludedHashesAndAcceptsOlderRequests() throws Exception {
+        String path = "/api/v1/products/excel-ai-import/BATCH-001/rows/2/clone-images-to/5";
+        mockMvc.perform(post(path)).andExpect(status().isOk());
+        verify(excelAiImportService).cloneRowImages("BATCH-001", 2, 5, Set.of());
+        mockMvc.perform(post(path).contentType("application/json").content("[\"wrong\",\"wrong\"]"))
+            .andExpect(status().isOk());
+        verify(excelAiImportService).cloneRowImages("BATCH-001", 2, 5, Set.of("wrong"));
+    }
 
     @Test
     void listRows_shouldReturnRows() throws Exception {

@@ -18,6 +18,7 @@ import { useImportOptions } from '@/composables/useImportOptions'
 import { useImportTaskColumns } from '@/composables/useImportTaskColumns'
 import ExcelImportResultPanel from '@/components/excel-import/ExcelImportResultPanel.vue'
 import ExcelCleanReviewView from '@/components/excel-import/ExcelCleanReviewView.vue'
+import { excludedHashes } from '@/components/excel-import/cleanPhotos'
 import ExcelSourcePreview from '@/components/excel-import/ExcelSourcePreview.vue'
 import EntrySourceRows from '@/components/excel-import/EntrySourceRows.vue'
 import EntryPriceReview from '@/components/excel-import/EntryPriceReview.vue'
@@ -272,8 +273,10 @@ async function handlePasteRowImages(targetRowIndex: number) {
   const batchId = mappingResponse.value?.batchId
   if (sourceRowIndex == null || !batchId || sourceRowIndex === targetRowIndex) return
   try {
-    await cloneRowImages(batchId, sourceRowIndex, targetRowIndex)
-    message.success('图片已粘贴')
+    const group = previewGroups.value.find(g => g.variants.some(v => v.rowIndex === sourceRowIndex))
+    const rows = group?.variants.map(v => v.rowIndex) ?? [sourceRowIndex]
+    const keys = await cloneRowImages(batchId, sourceRowIndex, targetRowIndex, [...excludedHashes(entry.specs, rows)])
+    if (keys.length && mappingResponse.value?.batchId === batchId) message.success('图片已粘贴')
   } catch (e) {
     const msg = e instanceof Error ? e.message : '粘贴行图片失败'
     message.error(msg)

@@ -21,6 +21,7 @@ import lombok.RequiredArgsConstructor;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -230,19 +231,22 @@ public class ExcelAiImportController {
     }
 
     /**
-     * 将源行的全部图片（用户覆盖图 + Excel 内嵌图）克隆到目标行的覆盖图列表。
+     * 将源行生效的图片克隆到目标行。已换图时复用覆盖图，否则按商品主图优先复制内嵌图。
      *
      * @param batchId        导入批次 ID
      * @param sourceRowIndex 源行号（1-based）
      * @param targetRowIndex 目标行号（1-based）
+     * @param excludedHashes 清洗时已排除的图片内容哈希，可省略
      */
     @PostMapping("/{batchId}/rows/{sourceRowIndex}/clone-images-to/{targetRowIndex}")
     @PreAuthorize("hasAuthority('product:import')")
     public Result<List<String>> cloneRowImages(
         @PathVariable @NotBlank String batchId,
         @PathVariable int sourceRowIndex,
-        @PathVariable int targetRowIndex) {
+        @PathVariable int targetRowIndex,
+        @RequestBody(required = false) Set<String> excludedHashes) {
         excelAiImportService.getAccessibleBatch(batchId);
-        return Result.ok(excelAiImportService.cloneRowImages(batchId, sourceRowIndex, targetRowIndex));
+        return Result.ok(excelAiImportService.cloneRowImages(batchId, sourceRowIndex, targetRowIndex,
+            excludedHashes == null ? Set.of() : excludedHashes));
     }
 }

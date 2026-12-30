@@ -10,7 +10,6 @@ import com.rsdp.mapper.ExcelImportBatchMapper;
 import com.rsdp.service.entry.ExcelAiImportService.PreviewImageContent;
 import com.rsdp.service.entry.ExcelWorkbookFiles.EmbeddedImagesResult;
 import com.rsdp.service.storage.StorageService;
-import com.rsdp.util.ExcelImageExtractor;
 import com.rsdp.util.IdGenerator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -22,9 +21,12 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
 
 @Slf4j
 @Component
@@ -37,6 +39,7 @@ final class ExcelPreviewEdits {
     private final ObjectMapper objectMapper;
     private final ExcelImportRowService excelImportRowService;
     private final ExcelWorkbookFiles excelWorkbookFiles;
+    private final ExcelPhysicalLayout excelPhysicalLayout;
 
     Map<Integer, List<String>> loadRowOverrideImages(String batchId) {
         return parseRowOverrideImages(batchId, false);
@@ -201,75 +204,69 @@ final class ExcelPreviewEdits {
         excelImportRowService.updateImageOverrides(rowId, effective);
     }
 
-    List<String> cloneRowImages(String batchId, int sourceRowIndex, int targetRowIndex) {
-        assertBatchEditable(excelWorkbookFiles.getAccessibleBatch(batchId));
+    List<String> cloneRowImages(String batchId, int sourceRowIndex, int targetRowIndex, Set<String> excluded) {
+        ExcelImportBatch batch = excelWorkbookFiles.getAccessibleBatch(batchId);
+        assertBatchEditable(batch);
         if (sourceRowIndex < 1 || targetRowIndex < 1) {
             throw new BusinessException("行号必须大于 0");
         }
         if (sourceRowIndex == targetRowIndex) {
             throw new BusinessException("源行与目标行不能相同");
         }
-        ExcelImportBatch batch = batchMapper.selectById(batchId);
-        if (batch == null) {
-            throw new BusinessException("导入批次不存在: " + batchId);
-        }
-        int sheetIndex = batch.getSheetIndex() != null ? batch.getSheetIndex() : 0;
-        int sourcePhysicalRow = sourceRowIndex - 1;
-        List<String> clonedKeys = new ArrayList<>();
-
-        // 1. 复用源行的用户覆盖图 key（同一 batch 内的临时文件可直接引用）
-        Map<Integer, List<String>> overrideImages = loadRowOverrideImages(batchId);
-        List<String> sourceOverrides = overrideImages.getOrDefault(sourceRowIndex, List.of());
-        clonedKeys.addAll(sourceOverrides);
-        var embeddedRefs = previewImages.list(batchId, sheetIndex, sourcePhysicalRow);
-        log.info("复制行图片开始，batchId={}, sourceRow={}, targetRow={}, sourceOverrides={}, hasEmbeddedCache={}",
-            batchId, sourceRowIndex, targetRowIndex, sourceOverrides.size(),
-            !embeddedRefs.isEmpty());
-
-        // 2. 把源行的 Excel 内嵌图原图写入临时上传存储，生成新的覆盖图 key
-        boolean cacheHit = !embeddedRefs.isEmpty();
-        for (var ref : embeddedRefs) {
-            byte[] bytes = previewImages.read(batchId, ref.imageKey());
-            if (bytes == null || bytes.length == 0) {
-                log.warn("复制行图片缓存读取为空，batchId={}, sourceRow={}, imageKey={}", batchId, sourceRowIndex, ref.imageKey());
-                continue;
-            }
-            String newKey = storeClonedPreviewImage(batchId, bytes, ref.extension());
-            if (newKey != null) {
-                clonedKeys.add(newKey);
-            }
-        }
-
-        // 3. 缓存缺失时回退：直接解析原始 Excel 读取该行内嵌图
-        if (!cacheHit) {
-            log.info("复制行图片缓存未命中，回退解析 Excel，batchId={}, sourceRow={}", batchId, sourceRowIndex);
-            byte[] fileBytes = excelWorkbookFiles.readBatchFileBytes(batch);
-            if (fileBytes != null && fileBytes.length > 0) {
-                EmbeddedImagesResult embeddedImagesResult = excelWorkbookFiles.loadEmbeddedImages(fileBytes, batch.getFileName(), batchId);
-                String key = sheetIndex + "," + sourcePhysicalRow;
-                List<ExcelImageExtractor.EmbeddedImage> rowImages = embeddedImagesResult.images().getOrDefault(key, List.of());
-                for (ExcelImageExtractor.EmbeddedImage img : rowImages) {
-                    if (ExcelPreviewImages.isUnsupportedWebImageFormat(img.extension())) {
-                        continue;
-                    }
-                    String newKey = storeClonedPreviewImage(batchId, img.bytes(), img.extension());
-                    if (newKey != null) {
-                        clonedKeys.add(newKey);
-                    }
-                }
-            }
-        }
-
-        List<String> effective = clonedKeys.stream().filter(StringUtils::hasText).distinct().toList();
+        // 同入库规则，源行已换图时只复用生效的覆盖图，不能把被替换的原图再追加回来。
+        var overrides = loadRowOverrideImages(batchId).getOrDefault(sourceRowIndex, List.of());
+        List<String> effective = overrides.isEmpty() ? cloneEmbeddedImages(batch, sourceRowIndex - 1, excluded)
+            : overrides.stream().filter(StringUtils::hasText).distinct().filter(key -> {
+                if (excluded.isEmpty()) return true;
+                var image = loadPreviewImage(batchId, key);
+                if (image == null) throw new BusinessException("补充图已失效，请重新选择");
+                return !excluded.contains(ExcelPreviewImages.contentHash(image.bytes()));
+            }).toList();
+        if (effective.isEmpty()) throw new BusinessException("源行没有可复制的商品主图");
         setRowImageOverrides(batchId, targetRowIndex, effective);
         log.info("复制行图片完成，batchId={}, sourceRow={}, targetRow={}, clonedCount={}",
             batchId, sourceRowIndex, targetRowIndex, effective.size());
         return effective;
     }
 
-    /**
-     * 把图片字节写入预览上传临时存储，返回新的临时图片 key；失败时返回 null。
-     */
+    private record CloneImage(int column, String extension, Supplier<byte[]> bytes) {}
+
+    private List<String> cloneEmbeddedImages(ExcelImportBatch batch, int row, Set<String> excluded) {
+        String batchId = batch.getBatchId();
+        int sheet = batch.getSheetIndex() != null ? batch.getSheetIndex() : 0;
+        var images = new ArrayList<CloneImage>();
+        var refs = previewImages.list(batchId, sheet, row);
+        if (refs.isEmpty()) {
+            var embedded = excelWorkbookFiles.loadEmbeddedImages(batch);
+            for (var image : embedded.images().getOrDefault(sheet + "," + row, List.of())) {
+                if (!ExcelPreviewImages.isUnsupportedWebImageFormat(image.extension())) {
+                    images.add(new CloneImage(image.colIndex(), image.extension(), image::bytes));
+                }
+            }
+        } else {
+            for (var ref : refs) {
+                images.add(new CloneImage(ref.column(), ref.extension(), () -> previewImages.read(batchId, ref.imageKey())));
+            }
+        }
+
+        // 覆盖图的第一张会直接成为主图。两条路径均按主图优先、物理列升序、同列保留原序复制。
+        var layout = excelPhysicalLayout.loadPhysicalLayout(batch);
+        boolean strict = layout != null && layout.hasImageColumns();
+        images.sort(Comparator.comparing((CloneImage image) -> strict && !layout.imageColumns().contains(image.column()))
+            .thenComparingInt(CloneImage::column));
+        var keys = new ArrayList<String>();
+        for (var image : images) {
+            // 商品图已全部排除，不能继续复制色卡或细节图充当主图。
+            if (keys.isEmpty() && strict && !layout.imageColumns().contains(image.column())) break;
+            byte[] bytes = image.bytes().get();
+            if (bytes == null || bytes.length == 0) throw new BusinessException("源行图片读取失败，请刷新预览后重试");
+            if (!excluded.isEmpty() && excluded.contains(ExcelPreviewImages.contentHash(bytes))) continue;
+            keys.add(storeClonedPreviewImage(batchId, bytes, image.extension()));
+        }
+        return keys;
+    }
+
+    /** 写入临时存储，任一图片失败都保留目标行原有设置，避免后续辅助图被升为主图。 */
     private String storeClonedPreviewImage(String batchId, byte[] bytes, String extension) {
         String newKey = IdGenerator.imageId();
         String normalizedExt = ExcelPreviewImages.normalizeImageFormat(extension);
@@ -285,7 +282,7 @@ final class ExcelPreviewEdits {
             return newKey;
         } catch (IOException e) {
             log.warn("克隆行图片写入存储失败，batchId={}, objectKey={}", batchId, objectKey, e);
-            return null;
+            throw new BusinessException("复制行图片失败，请稍后重试");
         }
     }
 

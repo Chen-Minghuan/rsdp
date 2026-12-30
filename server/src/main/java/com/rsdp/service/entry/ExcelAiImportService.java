@@ -285,7 +285,7 @@ public class ExcelAiImportService {
     }
 
     /**
-     * 将源行的全部图片（用户覆盖图 + Excel 内嵌图）克隆到目标行的覆盖图列表。
+     * 将源行生效的图片克隆到目标行的覆盖图列表。已换图时只复用覆盖图，否则按主图优先复制内嵌图。
      *
      * <p>Excel 内嵌图会先从预览缓存读取原图字节，再写入预览上传临时存储并生成新的 key，
      * 保证目标行拥有独立的覆盖图副本。若缓存缺失（如长时间未操作被清理），会回退到重新解析
@@ -294,11 +294,12 @@ public class ExcelAiImportService {
      * @param batchId        导入批次 ID
      * @param sourceRowIndex 源行号（1-based）
      * @param targetRowIndex 目标行号（1-based）
+     * @param excludedHashes 当前来源款已排除的图片内容哈希
      * @return 目标行最终生效的覆盖图 key 列表
      */
     @Transactional
-    public List<String> cloneRowImages(String batchId, int sourceRowIndex, int targetRowIndex) {
-        return excelPreviewEdits.cloneRowImages(batchId, sourceRowIndex, targetRowIndex);
+    public List<String> cloneRowImages(String batchId, int sourceRowIndex, int targetRowIndex, Set<String> excludedHashes) {
+        return excelPreviewEdits.cloneRowImages(batchId, sourceRowIndex, targetRowIndex, excludedHashes);
     }
 
     byte[] readBatchFileBytes(ExcelImportBatch batch) {

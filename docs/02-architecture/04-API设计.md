@@ -635,10 +635,9 @@ POST   /api/v1/products/excel-ai-import/{batchId}/preview-data
        # 名称列只映射到产品名称时，同一个纵向合并单元格内的多行仍归到同一商品
 
 POST   /api/v1/products/excel-ai-import/{batchId}/rows/{sourceRowIndex}/clone-images-to/{targetRowIndex}
-       # 数据清洗：将源行的全部图片克隆到目标行的覆盖图列表（已实现）
-       # 说明：
-       #   - 源行的用户覆盖图 key 直接复用；Excel 内嵌图会读取预览缓存原图并写入临时上传存储
-       #   - 返回目标行最终生效的覆盖图 key 列表；导入时以覆盖图优先
+       # 复制源行生效的图片。可选 JSON 请求体为源款已排除的 contentHash 字符串数组，兼容空请求体。
+       # 源行有覆盖图时只复用覆盖图 key。否则按商品主图优先、物理列升序复制 Excel 内嵌原图。
+       # 返回目标行最终生效的覆盖图 key 列表。过滤后无可用商品图或读取失败时保留目标行原有设置。
 
 GET    /api/v1/products/excel-ai-import/{batchId}
        # 查询 Excel AI 导入批次状态（已实现）

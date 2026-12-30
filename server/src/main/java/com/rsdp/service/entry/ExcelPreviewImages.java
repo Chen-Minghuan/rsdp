@@ -227,6 +227,9 @@ final class ExcelPreviewImages {
      * 预览图片临时文件引用（用于按 sheet/行 列取缓存）。
      */
     record PreviewRowImageRef(String imageKey, String extension) {
+        int column() {
+            return Integer.parseInt(imageKey.split(",")[2]);
+        }
     }
 
     /**

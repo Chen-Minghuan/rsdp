@@ -75,12 +75,10 @@ export function useExcelPreview({ fileList, uploading, errorMessage, currentStep
 
   const {
     rowImageOverrides,
-    getRowImageOverrides,
     uploadRowImage,
-    setRowImageOverridesLocal,
     removeRowImage,
     cloneRowImages
-  } = useExcelImages()
+  } = useExcelImages(() => mappingResponse.value?.batchId)
 
   function setPreviewLayout(response: import('@/types/product').ExcelAiPreviewDataResponse) {
     previewData.value = response.rows
@@ -386,6 +384,6 @@ export function useExcelPreview({ fileList, uploading, errorMessage, currentStep
     userEditedCategoryRows, updatePreviewEdit, restorePreviewCell, toggleSkipRow, setRowsSkipped, isSkippedRow,
     setRowCategory, setGroupCategory, setGroupsCategory, materializeCategoryRevision,
     resetRowCategoryState, classifyRowCategories, fillDefaultValue, getPreviewCellValue,
-    getRowImageOverrides, uploadRowImage, setRowImageOverridesLocal, removeRowImage, cloneRowImages
+    uploadRowImage, removeRowImage, cloneRowImages
   }
 }

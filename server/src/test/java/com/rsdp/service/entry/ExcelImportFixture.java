@@ -132,7 +132,7 @@ abstract class ExcelImportFixture {
         var excelWorkbookFiles = new ExcelWorkbookFiles(batchMapper, storageService, dataScopeHelper,
             factoryMasterMapper, excelPhysicalLayout);
         var excelPreviewEdits = new ExcelPreviewEdits(previewImages, batchMapper, storageService, objectMapper,
-            excelImportRowService, excelWorkbookFiles);
+            excelImportRowService, excelWorkbookFiles, excelPhysicalLayout);
         var excelImageTasks = new ExcelImageTasks(asyncTaskMapper, asyncTaskProcessor, objectMapper);
         var excelRowValidation = new ExcelRowValidation(null, objectMapper);
         var excelProductWriter = new ExcelProductWriter(rspuMapper, null, null, auditLogService,

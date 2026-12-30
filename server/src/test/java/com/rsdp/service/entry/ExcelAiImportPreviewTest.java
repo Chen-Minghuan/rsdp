@@ -21,6 +21,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import javax.imageio.ImageIO;
 
@@ -489,7 +490,7 @@ class ExcelAiImportPreviewTest extends ExcelAiImportScenario {
         try (var ignored = mockStatic(SecurityOperatorContext.class)) {
             when(SecurityOperatorContext.currentUserId()).thenReturn("user-1");
             BusinessException e = assertThrows(BusinessException.class,
-                () -> excelAiImportService.cloneRowImages("BATCH-FAILED", 2, 5));
+                () -> excelAiImportService.cloneRowImages("BATCH-FAILED", 2, 5, Set.of()));
             assertTrue(e.getMessage().contains("不能再编辑"), "异常信息: " + e.getMessage());
         }
         verify(excelImportRowService, never()).updateImageOverrides(anyLong(), anyList());
@@ -544,7 +545,7 @@ class ExcelAiImportPreviewTest extends ExcelAiImportScenario {
 
         try (var ignored = mockStatic(SecurityOperatorContext.class)) {
             when(SecurityOperatorContext.currentUserId()).thenReturn("user-1");
-            List<String> result = excelAiImportService.cloneRowImages("BATCH-TEST", 2, 5);
+            List<String> result = excelAiImportService.cloneRowImages("BATCH-TEST", 2, 5, Set.of());
             assertEquals(List.of("IMG-SRC-1"), result);
         }
 
@@ -579,7 +580,7 @@ class ExcelAiImportPreviewTest extends ExcelAiImportScenario {
         try {
             try (var ignored = mockStatic(SecurityOperatorContext.class)) {
                 when(SecurityOperatorContext.currentUserId()).thenReturn("user-1");
-                List<String> result = excelAiImportService.cloneRowImages(batchId, 2, 5);
+                List<String> result = excelAiImportService.cloneRowImages(batchId, 2, 5, Set.of());
                 assertEquals(1, result.size());
                 assertTrue(result.get(0).startsWith("IMG-"));
             }

@@ -236,6 +236,59 @@ class ExcelMergedPicturesTest {
         sheet.addMergedRegion(new CellRangeAddress(1, 5, 6, 6));
     }
 
+    @Test
+    void cloneUsesTheSameProductFirstOrderWithAndWithoutCacheAndHonorsOverrides() throws Exception {
+        byte[] bytes = mixedPhotoSheet();
+        var batch = batch(0);
+        batch.setStoragePath("original.xlsx");
+        batch.setStatus("pending");
+        var storage = mock(StorageService.class);
+        when(storage.get(batch.getStoragePath())).thenAnswer(call -> new ByteArrayInputStream(bytes));
+        var uploads = new HashMap<String, String>();
+        when(storage.store(any(InputStream.class), anyString(), anyLong(), anyString())).thenAnswer(call -> {
+            String key = call.getArgument(1);
+            uploads.put(key, ExcelPreviewImages.contentHash(call.getArgument(0, InputStream.class).readAllBytes()));
+            return key;
+        });
+        var mapper = mock(ExcelImportBatchMapper.class);
+        when(mapper.selectById("batch")).thenReturn(batch);
+        var rows = mock(ExcelImportRowService.class);
+        when(rows.createPreviewPlaceholderRow("batch", 4)).thenReturn(42L);
+        var previews = new ExcelPreviewImages(temp);
+        var layout = new ExcelPhysicalLayout(storage);
+        var workbook = new ExcelWorkbookFiles(mapper, storage, null, null, layout);
+        var edits = new ExcelPreviewEdits(previews, mapper, storage, new ObjectMapper(), rows, workbook, layout);
+        var images = files.loadEmbeddedImages(bytes, batch).images();
+        var expected = List.of(images.get("0,3").getFirst(), images.get("0,1").getFirst(), images.get("0,1").get(1))
+            .stream().map(img -> ExcelPreviewImages.contentHash(img.bytes())).toList();
+        try (var security = mockStatic(SecurityOperatorContext.class)) {
+            security.when(SecurityOperatorContext::isCurrentUserAdmin).thenReturn(true);
+            for (boolean cached : List.of(false, true)) {
+                if (cached) previews.cacheWorkbook("batch", images);
+                var keys = edits.cloneRowImages("batch", 2, 4, Set.of());
+                assertEquals(expected, keys.stream().map(key -> uploads.get(ExcelPreviewImages.uploadKey("batch", key, "png"))).toList());
+                verify(rows).updateImageOverrides(42L, keys);
+            }
+            verify(storage, times(1)).get(batch.getStoragePath());
+            assertThrows(BusinessException.class, () -> edits.cloneRowImages("batch", 6, 4, Set.of()));
+            assertThrows(BusinessException.class, () -> edits.cloneRowImages("batch", 2, 4, Set.of(expected.getFirst())));
+            var kept = edits.cloneRowImages("batch", 2, 4, Set.of(expected.get(1)));
+            assertEquals(List.of(expected.getFirst(), expected.getLast()), kept.stream()
+                .map(key -> uploads.get(ExcelPreviewImages.uploadKey("batch", key, "png"))).toList());
+            var source = new ExcelImportRow();
+            source.setExcelRowNumber(2);
+            source.setOverrideImageAssetIds("[\"IMG-REPLACEMENT\"]");
+            when(rows.listByBatch("batch")).thenReturn(List.of(source));
+            assertEquals(List.of("IMG-REPLACEMENT"), edits.cloneRowImages("batch", 2, 4, Set.of()));
+            when(storage.get(ExcelPreviewImages.uploadKey("batch", "IMG-REPLACEMENT", "jpeg")))
+                .thenAnswer(call -> new ByteArrayInputStream(bytes));
+            assertThrows(BusinessException.class, () -> edits.cloneRowImages("batch", 2, 4,
+                Set.of(ExcelPreviewImages.contentHash(bytes))));
+            verify(rows, times(4)).updateImageOverrides(eq(42L), anyList());
+            assertEquals(8, uploads.size());
+        }
+    }
+
     private static byte[] mixedPhotoSheet() throws IOException {
         try (var book = new XSSFWorkbook()) {
             var sheet = sheet(book, "色板图片");

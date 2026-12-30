@@ -8,7 +8,9 @@ import type { useEntryNames } from './useEntryNames'
 import EntryRowChoices from './EntryRowChoices.vue'
 import ExcelRowInspector from './ExcelRowInspector.vue'
 import { getExcelAiPreviewImageUrl } from '@/api/product'
-import type { PreviewDataGroup, PreviewDataRow, PreviewRowImage } from '@/types/product'
+import { cachedRowImages, getBookRowImages } from './rowImages'
+import { cleanPhotos } from './cleanPhotos'
+import type { PreviewDataGroup, PreviewDataRow } from '@/types/product'
 
 interface Props {
   entryNames: ReturnType<typeof useEntryNames>
@@ -208,26 +210,12 @@ function itemSummary(group: PreviewDataGroup): string {
   return (label && !title.startsWith(label) ? label + ' · ' : '') + (count > 1 ? count + ' 行' : source)
 }
 
-/** 已懒加载的缩略图缓存：rowIndex -> PreviewRowImage[] */
-const loadedThumbnails = ref<Map<number, PreviewRowImage[]>>(new Map())
-/** 正在加载缩略图的行，防止重复请求 */
-const loadingThumbnails = ref<Set<number>>(new Set())
-
-async function loadRowThumbnails(rowIndex: number, batchId: string) {
-  if (loadedThumbnails.value.has(rowIndex) || loadingThumbnails.value.has(rowIndex)) {
-    return
-  }
-  loadingThumbnails.value.add(rowIndex)
-  try {
-    const { getExcelAiPreviewRowImages } = await import('@/api/product')
-    const images = await getExcelAiPreviewRowImages(batchId, rowIndex)
-    loadedThumbnails.value.set(rowIndex, images)
-  } catch (e) {
-    loadedThumbnails.value.set(rowIndex, [])
-    console.error(`加载第 ${rowIndex} 行缩略图失败`, e)
-  } finally {
-    loadingThumbnails.value.delete(rowIndex)
-  }
+function thumbnails(row: number) {
+  const batch = props.mappingResponse?.batchId
+  if (!batch) return
+  const loaded = cachedRowImages(batch, row)
+  if (!loaded) void getBookRowImages(batch, row).catch(e => console.error(`加载第 ${row} 行缩略图失败`, e))
+  return loaded
 }
 
 // 清单只预取可见范围附近的缩略图，与右侧检查器共享同一缓存。
@@ -235,36 +223,30 @@ const observer = new IntersectionObserver(items => {
   for (const item of items) {
     if (!item.isIntersecting) continue
     const row = Number((item.target as HTMLElement).dataset.imageRow)
-    if (props.mappingResponse) void loadRowThumbnails(row, props.mappingResponse.batchId)
+    if (row) thumbnails(row)
     observer.unobserve(item.target)
   }
 }, { rootMargin: '160px' })
 const vThumbnail = {
-  mounted(el: HTMLElement) { if (el.dataset.imageRow) observer.observe(el) },
+  mounted(el: HTMLElement, { value }: { value?: number }) { if (value) observer.observe(el) },
+  updated(el: HTMLElement, { value, oldValue }: { value?: number; oldValue?: number | null }) {
+    if (value && value !== oldValue) observer.observe(el)
+  },
   unmounted(el: HTMLElement) { observer.unobserve(el) }
 }
 onUnmounted(() => observer.disconnect())
 
-function thumbnails(row: number) {
-  const loaded = loadedThumbnails.value.get(row)
-  if (!loaded && props.mappingResponse) void loadRowThumbnails(row, props.mappingResponse.batchId)
-  return loaded
-}
-
+const photos = computed(() => new Map(props.previewGroups.map(group =>
+  [groupKey(group), cleanPhotos(group, props.rowImageOverrides, entry.specs, props.mappingResponse?.batchId)])))
 function groupThumbnail(group: PreviewDataGroup): string | null {
-  const overrides = props.rowImageOverrides[group.representativeRowIndex] ?? []
-  if (overrides.length > 0 && props.mappingResponse) {
-    return getExcelAiPreviewImageUrl(props.mappingResponse.batchId, overrides[0])
+  const photo = photos.value.get(groupKey(group))
+  if (photo?.custom.length && props.mappingResponse) {
+    return getExcelAiPreviewImageUrl(props.mappingResponse.batchId, photo.custom[0])
   }
-  const metaImages = group.images ?? []
-  if (metaImages.length === 0) {
-    return null
-  }
-  const imageRowIndex = group.imageRowIndex || group.representativeRowIndex
-  const loaded = loadedThumbnails.value.get(imageRowIndex)
-  if (!loaded) return metaImages[0].thumbnailBase64 ?? null
-  return loaded.find(image => image.imageKey === metaImages[0].imageKey)?.thumbnailBase64
-    ?? metaImages[0].thumbnailBase64 ?? null
+  const first = photo?.images[0]
+  if (!photo || !first || !props.mappingResponse) return null
+  return cachedRowImages(props.mappingResponse.batchId, photo.imageRow)?.find(image => image.imageKey === first.imageKey)?.thumbnailBase64
+    ?? first.thumbnailBase64 ?? null
 }
 
 function onPreviewEdit(payload: { rowIndex: number; header: string; value: string | null }) {
@@ -378,11 +360,12 @@ watch(currentGroupRowIndex, async () => {
           @click.stop @update:checked="(checked: boolean) => toggleGroupChecked(group, checked)"
         />
         <button
-          v-thumbnail type="button" :aria-current="currentGroupRowIndex === groupKey(group)"
+          v-thumbnail="photos.get(groupKey(group))?.images.length ? photos.get(groupKey(group))?.imageRow : undefined"
+          type="button" :aria-current="currentGroupRowIndex === groupKey(group)"
           :data-image-row="group.images?.length ? group.imageRowIndex || group.representativeRowIndex : undefined"
         >
           <img v-if="groupThumbnail(group)" :src="groupThumbnail(group)!" alt="" loading="lazy">
-          <span v-else class="blank">{{ group.images?.length ? '图像预览' : '待补图' }}</span>
+          <span v-else class="blank">{{ photos.get(groupKey(group))?.hasPhoto ? '图像预览' : '待补图' }}</span>
           <span class="meta">
             <b :title="productTitle(group) || undefined">{{ productTitle(group) || '第 ' + groupKey(group) + ' 行' }}</b>
             <small>{{ itemSummary(group) }}</small>

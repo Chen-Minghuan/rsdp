@@ -417,10 +417,10 @@ export async function uploadExcelAiPreviewImage(
 }
 
 /**
- * Excel AI 辅助导入：读取数据清洗阶段上传的临时图片 URL。
+ * Excel AI 辅助导入：读取清洗阶段的上传图片或录入草稿中的 Excel 内嵌原图。
  *
  * @param batchId      预览批次号
- * @param tempImageKey 临时图片 key
+ * @param tempImageKey 临时图片 key 或当前工作表的四段图片定位键
  */
 export function getExcelAiPreviewImageUrl(batchId: string, tempImageKey: string): string {
   return `/api/v1/products/excel-ai-import/${batchId}/preview-images/${tempImageKey}`
@@ -445,19 +445,22 @@ export async function setExcelAiRowImageOverrides(
 }
 
 /**
- * Excel AI 辅助导入：将源行的全部图片克隆到目标行的覆盖图列表。
+ * 将源行生效的图片复制到目标行，排除当前草稿标记的错图。
  *
  * @param batchId        预览批次号
  * @param sourceRowIndex 源行号（1-based）
  * @param targetRowIndex 目标行号（1-based）
+ * @param excludedHashes 当前来源款已排除的图片内容哈希
  */
 export async function cloneExcelAiRowImages(
   batchId: string,
   sourceRowIndex: number,
-  targetRowIndex: number
+  targetRowIndex: number,
+  excludedHashes: string[] = []
 ): Promise<string[]> {
   const { data: result } = await apiClient.post<ApiResult<string[]>>(
-    `/v1/products/excel-ai-import/${batchId}/rows/${sourceRowIndex}/clone-images-to/${targetRowIndex}`
+    `/v1/products/excel-ai-import/${batchId}/rows/${sourceRowIndex}/clone-images-to/${targetRowIndex}`,
+    excludedHashes.length ? excludedHashes : undefined
   )
   return result.data
 }
