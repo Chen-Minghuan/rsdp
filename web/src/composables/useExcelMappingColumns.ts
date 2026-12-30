@@ -170,7 +170,7 @@ export function useExcelMappingColumns({ categoryOptions }: Options) {
     if (!defaultFactoryCode.value) return '请先选择文件所属工厂'
     if (!categoryMode.value) return '请选择导入方式'
     if (categoryMode.value === 'SINGLE' && !categoryHint.value) return '请选择默认商品品类'
-    if (categoryMode.value === 'MIXED' && candidateCategoryCodes.value.length < 2) return '请选择至少两个候选品类'
+    if (!mappingResponse.value?.entryTask && categoryMode.value === 'MIXED' && candidateCategoryCodes.value.length < 2) return '请选择至少两个候选品类'
     return ''
   })
 

@@ -559,7 +559,7 @@ POST   /api/v1/products/excel-ai-import/import
        #     当前实体 manualOverrideFields，不依赖可到期 Lineage
        #   - Request 另新增 per-sheet 品类策略与行级编辑字段（承接 09 方案）：
        #     categoryMode: "SINGLE"|"MIXED"（SINGLE 必须 categoryHint 非空且 candidateCategoryCodes 为空，
-       #     MIXED 必须 categoryHint 为空且 candidateCategoryCodes ≥2）；
+       #     MIXED 的 categoryHint 为空，旧批次须提交至少两个候选码。entry_draft 可省略优先品类，详见商品录入任务）。
        #     categoryHint: string；candidateCategoryCodes: string[]；
        #     rowCategorySelections: { [rowIndex: string]: categoryCode }（键为 Excel 物理行号 1-based，
        #     作为带 expectedRevision 的编辑命令物化进新 Snapshot）；

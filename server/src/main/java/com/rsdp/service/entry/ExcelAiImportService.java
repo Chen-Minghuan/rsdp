@@ -374,9 +374,8 @@ public class ExcelAiImportService {
      * <ul>
      *   <li>SINGLE：行内类别列确定性归一命中 → 默认品类（categoryHint）兜底；
      *       不进行品类 AI 识别（§4.1）。</li>
-     *   <li>MIXED：行内类别列确定性归一命中（可超候选集，Excel 自有数据可信） →
-     *       候选集约束的 AI 逐行分类；AI 输出必须 ∈ candidateCategoryCodes，
-     *       超出或无法判断时按未识别（null）处理，禁止强制猜测（§7/§15）。</li>
+     *   <li>MIXED 优先采用行内类别列的确定性结果。新任务由管理端继续按品名匹配有效字典。
+     *       旧批次按候选集进行 AI 逐行分类，超出候选集或无法判断时保留未识别状态。</li>
      * </ul>
      *
      * <p>去重按逻辑产品（复用 RSPU 分组规则 {@link #computeLogicalGroupKeys}）：

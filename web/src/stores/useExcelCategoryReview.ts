@@ -32,7 +32,7 @@ export function useExcelCategoryReview({
   const rowCategorySelections = ref<Record<number, string>>({})
   /** 系统/AI 建议品类（仅渲染「AI 建议」等标记用，不提交后端） */
   const suggestedCategoryCodes = ref<Record<number, string | null>>({})
-  /** 行级品类建议来源标记（dict/ai/default/none），仅展示用 */
+  /** 行级品类建议来源标记（dict/name/ai/default/none），仅展示用 */
   const rowCategorySourceTags = ref<Record<number, string>>({})
   /** 后端判定的系统过滤行（说明行/重复表头行/组合汇总价行），不计入「未确定」统计 */
   const systemFilteredRows = ref<Set<number>>(new Set())
@@ -219,7 +219,7 @@ export function useExcelCategoryReview({
   /**
    * 行级品类预分类：进入数据清洗页时触发（接口幂等，可重复调用）。
    *
-   * SINGLE 只做确定性归一 + 默认品类兜底；MIXED 在候选集约束下调 AI 逐行分类。
+   * SINGLE 只做确定性归一 + 默认品类兜底；MIXED 录入草稿不调 AI，预分类后再按品名补空。
    * 失败仅提示不阻断——用户仍可在清洗页全人工选择品类；
    * 人工已修改的行不被返回结果覆盖。
    */
@@ -253,6 +253,7 @@ export function useExcelCategoryReview({
         mapping,
         categoryMapping: Object.keys(categoryMapping).length > 0 ? categoryMapping : undefined
       })
+      if (mappingResponse.value?.batchId !== batchId) return
       const filtered = new Set<number>()
       const selections = { ...rowCategorySelections.value }
       const suggested: Record<number, string | null> = {}
@@ -263,13 +264,15 @@ export function useExcelCategoryReview({
           continue
         }
         suggested[item.rowIndex] = item.suggestedCategoryCode
+        if (userEditedCategoryRows.value.has(item.rowIndex)) {
+          if (selections[item.rowIndex]) sources[item.rowIndex] = rowCategorySourceTags.value[item.rowIndex] || 'saved'
+          continue
+        }
         sources[item.rowIndex] = item.source
-        if (!userEditedCategoryRows.value.has(item.rowIndex)) {
-          if (item.suggestedCategoryCode) {
-            selections[item.rowIndex] = item.suggestedCategoryCode
-          } else {
-            delete selections[item.rowIndex]
-          }
+        if (item.suggestedCategoryCode) {
+          selections[item.rowIndex] = item.suggestedCategoryCode
+        } else {
+          delete selections[item.rowIndex]
         }
       }
       systemFilteredRows.value = filtered

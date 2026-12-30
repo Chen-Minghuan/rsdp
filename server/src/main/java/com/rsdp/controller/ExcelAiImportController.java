@@ -111,8 +111,8 @@ public class ExcelAiImportController {
     /**
      * 行级品类预分类（进入数据清洗页时调用，幂等）。
      *
-     * <p>SINGLE：只做行内类别列确定性归一 + 默认品类兜底，不调 AI；
-     * MIXED：候选集约束的 AI 逐行分类（推迟到候选品类确定后执行）。
+     * <p>SINGLE 按行内品类归一后用默认品类补空。MIXED 优先采用行内品类，
+     * 新录入任务由管理端继续按品名匹配，旧批次按候选集进行 AI 分类。
      * 返回的建议仅作前端预填展示，最终品类以确认导入请求的 rowCategorySelections 为准。</p>
      */
     @PostMapping("/{batchId}/classify-categories")

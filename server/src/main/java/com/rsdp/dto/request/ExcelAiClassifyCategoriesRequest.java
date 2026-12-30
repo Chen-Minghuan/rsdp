@@ -9,15 +9,13 @@ import java.util.Map;
 /**
  * Excel AI 导入：行级品类预分类请求（数据清洗页进入时调用）。
  *
- * <p>候选集约束的 AI（品类归一 fallback + 逐行分类）推迟到候选品类确定之后执行，
- * 由本接口承载；接口幂等（纯计算，不写库），前端进入步骤 3 时可重复触发。</p>
+ * <p>接口只计算建议，进入清洗页时可重复触发。新任务由管理端再按品名补全空缺。</p>
  */
 @Data
 public class ExcelAiClassifyCategoriesRequest {
 
     /**
-     * 导入方式：SINGLE 只做确定性归一 + 默认品类兜底（不调 AI）；
-     * MIXED 在候选集约束下做 AI 逐行分类。
+     * SINGLE 用默认品类补空。MIXED 仅在旧批次中调用候选集约束的 AI 分类。
      */
     @NotNull
     private CategoryMode mode;
@@ -28,7 +26,7 @@ public class ExcelAiClassifyCategoriesRequest {
     private String categoryHint;
 
     /**
-     * MIXED 候选品类码列表（≥2 个），AI 输出必须落在该集合内，否则按未识别处理。
+     * MIXED 新录入任务可选优先品类，旧批次需至少两个候选品类。
      */
     private List<String> candidateCategoryCodes;
 

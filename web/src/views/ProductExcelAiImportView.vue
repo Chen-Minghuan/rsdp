@@ -23,6 +23,8 @@ import EntrySourceRows from '@/components/excel-import/EntrySourceRows.vue'
 import EntryPriceReview from '@/components/excel-import/EntryPriceReview.vue'
 import EntryBookReview from '@/components/excel-import/EntryBookReview.vue'
 import { useEntryNavigation } from '@/components/excel-import/useEntryNavigation'
+import { useEntryNames } from '@/components/excel-import/useEntryNames'
+import { useExcelNameCategories } from '@/components/excel-import/useExcelNameCategories'
 import EntryConfirmation from '@/components/excel-import/EntryConfirmation.vue'
 import EntryRecords from '@/components/excel-import/EntryRecords.vue'
 
@@ -75,7 +77,7 @@ const {
   batchRecovering,
   batchProgress
 } = storeToRefs(store)
-const { handlePreview, handleSwitchSheet, handleImport, handleGoToCleanStep, handleGoToConfirmStep, updatePreviewEdit, toggleSkipRow, setRowsSkipped, uploadRowImage, removeRowImage, cloneRowImages, setGroupCategory, setGroupsCategory, resetRowCategoryState } = store
+const { handlePreview, handleSwitchSheet, handleImport, handleGoToConfirmStep, updatePreviewEdit, toggleSkipRow, setRowsSkipped, uploadRowImage, removeRowImage, cloneRowImages, setGroupCategory, setGroupsCategory, resetRowCategoryState } = store
 
 /** 下载标准导入模板（静态文件，web/public/templates 下） */
 function downloadStandardTemplate() {
@@ -325,6 +327,8 @@ const cleanGroups = computed(() => {
 })
 const cleanIndexes = computed(() => new Set(cleanGroups.value.flatMap(g => g.variants.map(r => r.rowIndex))))
 const cleanRows = computed(() => previewData.value.filter(r => cleanIndexes.value.has(r.rowIndex)))
+const { enterCleanStep, pendingCategoryCount, categoryPreview, fillCategoriesByName } = useExcelNameCategories(cleanGroups, categoryOptions)
+const entryNames = useEntryNames(cleanGroups, categorySelectOptions)
 watch(currentStep, step => { if (step === 1) void entry.refresh() })
 watch(() => fileList.value[0]?.file, (file, previous) => {
   if (previous && file !== previous && !factoryOnly.value) defaultFactoryCode.value = ''
@@ -462,11 +466,12 @@ async function goToConfirmStep() {
               </n-radio-group>
             </div>
             <div v-if="categoryMode === 'MIXED'">
-              候选品类
+              {{ mappingResponse?.entryTask ? '优先品类（可选）' : '候选品类' }}
               <n-select
                 v-model:value="candidateCategoryCodes" :options="categorySelectOptions"
-                placeholder="至少选择两个品类" multiple filterable
+                :placeholder="mappingResponse?.entryTask ? '自动匹配全部品类' : '至少选择两个品类'" multiple filterable clearable
               />
+              <n-text v-if="mappingResponse?.entryTask" depth="3">按品名匹配全部启用品类，匹配到多个时优先参考所选项。</n-text>
             </div>
             <div v-else>
               默认商品品类 · 仅补空值
@@ -540,7 +545,7 @@ async function goToConfirmStep() {
           <div class="actions">
             <n-button @click="currentStep = 1">返回上传</n-button>
             <span class="warning">{{ mappingHint }}</span>
-            <n-button type="primary" :loading="uploading" :disabled="!!mappingHint" @click="handleGoToCleanStep">进入数据清洗 →</n-button>
+            <n-button type="primary" :loading="uploading" :disabled="!!mappingHint" @click="enterCleanStep">进入数据清洗 →</n-button>
           </div>
         </n-space>
       </n-spin>
@@ -549,7 +554,7 @@ async function goToConfirmStep() {
     <!-- 步骤 3：数据清洗 -->
     <section v-if="currentStep === 3" class="panel">
       <n-spin :show="uploading || confirmingCleanReview">
-        <div :inert="uploading || confirmingCleanReview || entry.busy">
+        <div class="clean-stage" :inert="uploading || confirmingCleanReview || entry.busy">
           <EntryPriceReview v-if="mappingResponse?.entryTask" />
           <EntrySourceRows v-if="mappingResponse?.entryTask" />
           <EntryBookReview v-if="mappingResponse?.entryTask" :key="mappingResponse.batchId" />
@@ -561,6 +566,7 @@ async function goToConfirmStep() {
             :failed-row-indexes="failedRowIndexes"
             :preview-data="cleanRows"
             :preview-groups="cleanGroups"
+            :entry-names="entryNames"
             :product-headers="productHeaders"
             :variant-headers="variantHeaders"
             :preview-edits="previewEdits"
@@ -587,12 +593,29 @@ async function goToConfirmStep() {
           />
 
           <div class="actions clean">
-            <n-button :disabled="confirmingCleanReview || entry.busy || !!entry.done.length" @click="currentStep = 2">返回映射</n-button>
-            <span>{{ entry.done.length ? '已锁定 ' + entry.done.length + ' 款已入库商品' : '下一步可选择本次入库范围' }}</span>
-            <n-button v-if="mappingResponse?.entryTask" :loading="entry.busy" @click="entry.save">
-              {{ entry.savedAt && !entry.dirty ? '已保存 ' + entry.savedAt : '保存草稿' }}
+            <n-button quaternary class="back" :disabled="confirmingCleanReview || entry.busy || !!entry.done.length" @click="currentStep = 2">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 10H4m5-5-5 5 5 5" /></svg>
+              返回映射
             </n-button>
-            <n-button type="primary" :loading="confirmingCleanReview" :disabled="entry.busy" @click="goToConfirmStep">核对入库清单 →</n-button>
+            <div class="scope-hint">
+              <template v-if="entry.done.length">已锁定 {{ entry.done.length }} 款已入库商品。 </template>
+              <template v-if="pendingCategoryCount">{{ categoryPreview }}</template>
+              <template v-else>此处勾选仅用于批量调整<template v-if="mappingResponse?.entryTask">，下一步再选择入库商品</template></template>
+            </div>
+            <n-button v-if="pendingCategoryCount" @click="fillCategoriesByName">
+              按品名补全 {{ pendingCategoryCount }} 行品类
+            </n-button>
+            <div v-if="mappingResponse?.entryTask && entry.savedAt && !entry.dirty" class="saved" role="status">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 10 4 4 10-9" /></svg>
+              已保存 {{ entry.savedAt }}
+            </div>
+            <n-button v-if="mappingResponse?.entryTask" :loading="entry.busy && !confirmingCleanReview" @click="entry.save">
+              保存草稿
+            </n-button>
+            <n-button type="primary" :loading="confirmingCleanReview" :disabled="entry.busy" @click="goToConfirmStep">
+              核对入库清单
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12m-5-5 5 5-5 5" /></svg>
+            </n-button>
           </div>
         </div>
       </n-spin>
@@ -719,6 +742,10 @@ async function goToConfirmStep() {
           </n-button>
         </n-space>
         <EntryPriceReview v-if="mappingResponse?.entryTask" />
+        <n-space v-if="pendingCategoryCount && entry.task" align="center">
+          <n-text>按原表品名可补全{{ categoryPreview }}。已选品类保持不变。</n-text>
+          <n-button :disabled="entry.busy" @click="fillCategoriesByName">补全品类并保存草稿</n-button>
+        </n-space>
         <EntryConfirmation v-if="mappingResponse?.entryTask" :categories="categoryOptions" @clean="editSource" @settings="openSettings" />
       </n-space>
     </section>

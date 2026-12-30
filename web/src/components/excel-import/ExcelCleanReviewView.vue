@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onUnmounted } from 'vue'
 import { NButton, NCheckbox, NEmpty, NInput, NSelect, NSpace, NTag } from 'naive-ui'
-import { entryIdentity, entrySearchText } from '@/utils/entryIdentity'
+import { entrySearchText } from '@/utils/entryIdentity'
 import { useExcelImportStore } from '@/stores/excelImport'
 import { useEntryTask } from '@/stores/entryTask'
+import type { useEntryNames } from './useEntryNames'
 import EntryRowChoices from './EntryRowChoices.vue'
 import ExcelRowInspector from './ExcelRowInspector.vue'
 import { getExcelAiPreviewImageUrl } from '@/api/product'
 import type { PreviewDataGroup, PreviewDataRow, PreviewRowImage } from '@/types/product'
 
 interface Props {
+  entryNames: ReturnType<typeof useEntryNames>
   previewData: PreviewDataRow[]
   previewGroups: PreviewDataGroup[]
   productHeaders: string[]
@@ -34,26 +36,8 @@ interface Props {
 const props = defineProps<Props>()
 const entry = useEntryTask()
 const excel = useExcelImportStore()
-defineExpose({ locate })
-function model(g: PreviewDataGroup) {
-  return entryIdentity(excel, byRow.value.get(g.representativeRowIndex)).externalCode ?? g.externalCode
-}
-const byRow = computed(() => new Map(props.previewData.map(r => [r.rowIndex, r])))
-function productTitle(group: PreviewDataGroup) {
-  if (!props.mappingResponse?.entryTask) return group.productName
-  const row = group.representativeRowIndex
-  return entry.specs[row]?.name ?? byRow.value.get(row)?.suggestedName ?? group.productName ?? ''
-}
-function suggestedTitle(group: PreviewDataGroup) {
-  const row = group.representativeRowIndex
-  const category = props.categorySelectOptions.find(o => o.value === (props.rowCategorySelections[row] || excel.categoryHint))?.label
-  return [category, model(group)].filter(Boolean).join(' ')
-}
-function currentName(group: PreviewDataGroup) {
-  const title = productTitle(group)
-  if (entry.specs[group.representativeRowIndex]?.name == null && title === model(group)) return ''
-  return title ?? ''
-}
+const { nameHint, productTitle, model, setProductName } = props.entryNames
+defineExpose({ locate, selectedRow: () => currentGroupRowIndex.value })
 function locate(row: number) {
   const group = props.previewGroups.find(g => g.variants.some(v => v.rowIndex === row))
   if (!group) return
@@ -64,12 +48,6 @@ function editName(group: PreviewDataGroup) {
   const task = props.mappingResponse?.batchId
   return (name: string) => {
     if (task === props.mappingResponse?.batchId && currentGroup.value === group) setProductName(group, name)
-  }
-}
-function setProductName(group: PreviewDataGroup, name: string) {
-  for (const item of group.variants) {
-    entry.specs[item.rowIndex] ??= { imageRole: 'variant', shareWith: [], primary: false }
-    entry.specs[item.rowIndex].name = name
   }
 }
 
@@ -120,8 +98,10 @@ const checkedRowCount = computed(() =>
     (sum, g) => sum + g.variants.filter(v => !props.skippedRows.has(v.rowIndex)).length, 0)
 )
 
+const canApplyCategory = computed(() => !!batchCategoryCode.value && checkedRowCount.value > 0)
+
 function applyBatchCategory() {
-  if (!batchCategoryCode.value || checkedGroups.value.length === 0) return
+  if (!canApplyCategory.value) return
   emit('setGroupsCategory', checkedGroups.value, batchCategoryCode.value)
   checkedGroupKeys.value = new Set()
   batchCategoryCode.value = null
@@ -217,9 +197,16 @@ function groupStatus(group: PreviewDataGroup): { text: string; type: 'default' |
   return { text: '已归类', type: 'success' }
 }
 
-function categoryLabel(code: string | undefined): string {
-  if (!code) return '未选择'
-  return props.categorySelectOptions.find(c => c.value === code)?.label ?? code
+function itemSummary(group: PreviewDataGroup): string {
+  const code = model(group)
+  const title = productTitle(group)
+  const count = group.variants.length
+  if (code && title !== code && !title?.endsWith(' ' + code)) return code + ' · ' + count + ' 行'
+  const category = props.rowCategorySelections[group.representativeRowIndex]
+  const label = props.categorySelectOptions.find(c => c.value === category)?.label
+  if (!title) return (label || '待归类') + ' · ' + count + ' 行'
+  const source = '原表第 ' + groupKey(group) + ' 行'
+  return (label && !title.startsWith(label) ? label + ' · ' : '') + (count > 1 ? count + ' 行' : source)
 }
 
 /** 已懒加载的缩略图缓存：rowIndex -> PreviewRowImage[] */
@@ -331,15 +318,25 @@ watch(currentGroupRowIndex, async () => {
         只看失败行（{{ failedRowIndexes.length }}）
       </n-checkbox>
     </n-space>
-    <n-space align="center">
-      <n-button size="small" :disabled="currentGroupOrdinal <= 1" @click="goPrevious">← 上一款</n-button>
-      <span>{{ currentGroupOrdinal }} / {{ displayedGroups.length }}</span>
-      <n-button size="small" :disabled="!currentGroup || currentGroupOrdinal === displayedGroups.length" @click="goNext">下一款 →</n-button>
-    </n-space>
+    <div class="pager" role="group" aria-label="切换商品">
+      <n-button :disabled="currentGroupOrdinal <= 1" @click="goPrevious">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5" /></svg>
+        上一款
+      </n-button>
+      <span aria-live="polite"><b>{{ currentGroupOrdinal }}</b> / {{ displayedGroups.length }}</span>
+      <n-button :disabled="!currentGroup || currentGroupOrdinal === displayedGroups.length" @click="goNext">
+        下一款
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5" /></svg>
+      </n-button>
+    </div>
   </div>
   <div class="tools">
-    <n-input v-model:value="searchKeyword" placeholder="搜索品名、型号、行号或规格" clearable />
-    <n-space v-if="displayedGroups.length > 0" align="center" wrap>
+    <n-input v-model:value="searchKeyword" placeholder="搜索品名、型号、行号或规格" clearable>
+      <template #prefix>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4 4" /></svg>
+      </template>
+    </n-input>
+    <template v-if="displayedGroups.length > 0">
       <n-checkbox
         :checked="checkedGroupKeys.size > 0 && checkedGroupKeys.size === displayedGroups.length"
         :indeterminate="checkedGroupKeys.size > 0 && checkedGroupKeys.size < displayedGroups.length"
@@ -349,29 +346,26 @@ watch(currentGroupRowIndex, async () => {
       >
         全选当前列表
       </n-checkbox>
-      <template v-if="checkedGroupKeys.size > 0">
-        <n-tag type="info" :bordered="false">已选择 {{ checkedGroupKeys.size }} 件商品</n-tag>
-        <n-select
-          v-if="categoryMode"
-          v-model:value="batchCategoryCode"
-          :options="categorySelectOptions"
-          placeholder="批量设置商品品类"
-          filterable
-          size="small"
-          style="width: 200px;"
-        />
-        <n-button v-if="categoryMode" size="small" type="primary" :disabled="!batchCategoryCode || checkedRowCount === 0" @click="applyBatchCategory">
-          应用到所选
-        </n-button>
-        <n-button v-if="checkedRowCount > 0" size="small" type="warning" secondary @click="setCheckedGroupsSkipped(true)">
-          跳过所选
-        </n-button>
-        <n-button v-if="checkedSkippedGroups.length > 0" size="small" @click="setCheckedGroupsSkipped(false)">
-          恢复所选
-        </n-button>
-        <n-button size="small" @click="clearCheckedGroups">清除选择</n-button>
-      </template>
-    </n-space>
+      <div v-if="checkedGroupKeys.size" class="batch" role="group" aria-label="批量调整">
+        <span class="count" aria-live="polite">已选 {{ checkedGroupKeys.size }} 款</span>
+        <div v-if="categoryMode" class="category">
+          <n-select
+            v-model:value="batchCategoryCode"
+            :options="categorySelectOptions"
+            placeholder="批量设置商品品类"
+            filterable
+          />
+          <n-button type="primary" :secondary="!canApplyCategory" :disabled="!canApplyCategory" @click="applyBatchCategory">
+            应用到所选
+          </n-button>
+        </div>
+        <div class="selection">
+          <n-button v-if="checkedRowCount > 0" @click="setCheckedGroupsSkipped(true)">跳过所选</n-button>
+          <n-button v-if="checkedSkippedGroups.length > 0" @click="setCheckedGroupsSkipped(false)">恢复所选</n-button>
+          <n-button quaternary @click="clearCheckedGroups">清除选择</n-button>
+        </div>
+      </div>
+    </template>
   </div>
   <div class="workspace">
     <aside ref="list" aria-label="待处理商品">
@@ -391,8 +385,8 @@ watch(currentGroupRowIndex, async () => {
           <img v-if="groupThumbnail(group)" :src="groupThumbnail(group)!" alt="" loading="lazy">
           <span v-else class="blank">{{ group.images?.length ? '图像预览' : '待补图' }}</span>
           <span class="meta">
-            <b>{{ productTitle(group) || '第 ' + groupKey(group) + ' 行' }}</b>
-            <small>{{ model(group) || categoryLabel(rowCategorySelections[group.representativeRowIndex]) }} · {{ group.variants.length }} 行</small>
+            <b :title="productTitle(group) || undefined">{{ productTitle(group) || '第 ' + groupKey(group) + ' 行' }}</b>
+            <small>{{ itemSummary(group) }}</small>
           </span>
           <n-tag v-if="groupStatus(group).type !== 'success'" :type="groupStatus(group).type" :bordered="false" size="small">{{ groupStatus(group).text }}</n-tag>
         </button>
@@ -429,11 +423,10 @@ watch(currentGroupRowIndex, async () => {
       >
         <template v-if="mappingResponse?.entryTask" #name>
           <div>
-            商品名称 <small v-if="entry.specs[currentGroup.representativeRowIndex]?.name == null">
-              {{ currentName(currentGroup) ? '建议名称，可修改' : suggestedTitle(currentGroup) ? '建议使用 ' + suggestedTitle(currentGroup) : '待补名称' }}
-            </small>
+            商品名称 <small>{{ nameHint(currentGroup.representativeRowIndex) }}</small>
             <n-input
-              :value="currentName(currentGroup)" placeholder="填写商品名称" :maxlength="96"
+              :value="productTitle(currentGroup) ?? ''" placeholder="填写商品名称" :maxlength="96"
+              :input-props="{ 'aria-label': '商品名称' }"
               :on-update:value="editName(currentGroup)" @keyup.enter="goNext"
             />
           </div>
@@ -444,21 +437,33 @@ watch(currentGroupRowIndex, async () => {
 </template>
 
 <style scoped>
-.bar, .tools, .item, button { display: flex; align-items: center; }
+.bar, .tools, .item, .item > button, .pager, .batch, .category, .selection { display: flex; align-items: center; }
 .bar, .tools { padding: 14px 20px; gap: 12px; flex-wrap: wrap; }
 .bar { justify-content: space-between; }
 .bar span, small, .blank { color: var(--rsdp-text-secondary); font-size: 13px; }
 strong { font-size: 17px; }
-.tools { padding-top: 0; gap: 20px; }
+.pager, .category, .selection { gap: 8px; }
+.pager span { min-width: 58px; text-align: center; font-variant-numeric: tabular-nums; }
+.pager b { color: var(--rsdp-text); }
+.pager svg, .tools svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.pager svg { margin-inline: 0 4px; }
+.pager .n-button:last-child svg { margin-inline: 4px 0; }
+.tools { padding-top: 0; gap: 10px 16px; }
+.tools svg { color: var(--rsdp-text-secondary); }
 .tools > .n-input { max-width: 280px; }
-.workspace { display: grid; grid-template-columns: clamp(274px, 23vw, 340px) minmax(0,1fr); height: clamp(440px, calc(100dvh - 344px), 1040px); grid-template-rows: minmax(0,1fr); border-top: 1px solid var(--rsdp-border); }
+.batch { gap: 8px 14px; flex-wrap: wrap; }
+.count { font-size: 13px; line-height: 26px; background: var(--rsdp-success-bg); color: var(--rsdp-success); padding-inline: 10px; border-radius: var(--rsdp-radius); }
+.category .n-select { width: 176px; }
+.selection { flex-wrap: wrap; }
+.batch .n-button, .pager .n-button { padding-inline: 12px; font-size: 13px; }
+.workspace { display: grid; grid-template-columns: clamp(274px, 23vw, 340px) minmax(0,1fr); flex: 1 0 320px; min-height: 0; grid-template-rows: minmax(0,1fr); border-top: 1px solid var(--rsdp-border); }
 aside, .detail { overflow-y: auto; min-width: 0; }
 aside { border-right: 1px solid var(--rsdp-border); }
 .detail { padding: clamp(14px, 1.6vw, 28px); }
 .item { gap: 10px; padding: 0 14px; border-left: 3px solid transparent; cursor: pointer; border-bottom: 1px solid var(--rsdp-border); }
 .item:hover { background: var(--rsdp-bg); }
 .item.active { background: var(--rsdp-success-bg); border-left-color: var(--rsdp-success); }
-button { background: none; border: 0; text-align: left; font: inherit; color: inherit; min-width: 0; flex: 1; padding: 12px 0; gap: 12px; cursor: pointer; }
+.item > button { background: none; border: 0; text-align: left; font: inherit; color: inherit; min-width: 0; flex: 1; padding: 12px 0; gap: 12px; cursor: pointer; }
 img, .blank { width: 62px; height: 56px; object-fit: contain; background: white; border-radius: 6px; flex: none; }
 .blank { display: grid; place-items: center; background: var(--rsdp-bg); }
 .meta { display: grid; gap: 5px; flex: 1; min-width: 0; }
@@ -466,9 +471,17 @@ img, .blank { width: 62px; height: 56px; object-fit: contain; background: white;
 .meta b { font-weight: 550; }
 .n-empty { margin: 40px auto; }
 @media(max-width: 850px) {
-  .workspace { height: auto; display: block; }
+  .workspace { flex: none; display: block; }
   aside { max-height: 200px; border-bottom: 1px solid var(--rsdp-border); }
   .detail { overflow: visible; }
   .bar, .tools { padding-inline: 12px; }
+}
+@media(max-width: 640px) {
+  .pager { width: 100%; justify-content: space-between; }
+  .tools > .n-input { max-width: none; }
+  .batch { display: contents; }
+  .category { width: 100%; }
+  .category .n-select { flex: 1; min-width: 0; }
+  .selection .n-button { padding-inline: 8px; }
 }
 </style>

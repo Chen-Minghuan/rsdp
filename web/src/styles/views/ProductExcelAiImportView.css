@@ -25,7 +25,30 @@ h2 { font-size: 17px; white-space: normal; }
 .actions { position: sticky; bottom: 0; padding: 14px 0; background: var(--rsdp-card-bg); z-index: 2; border-top: 1px solid var(--rsdp-border); }
 .actions span { flex: 1; }
 .actions .warning { color: var(--rsdp-warning); }
-.clean { padding: 14px 54px 14px 20px; border-radius: 0 0 12px 12px; }
+.clean-stage { display: flex; flex-direction: column; }
+.clean-stage :deep(.intro) {
+  margin: 0;
+  padding: 12px 20px;
+  border: 0;
+  border-bottom: 1px solid var(--rsdp-border);
+  border-radius: var(--rsdp-radius-lg) var(--rsdp-radius-lg) 0 0;
+  background: var(--rsdp-bg);
+}
+.clean-stage :deep(.intro > span) { font-size: 13px; color: var(--rsdp-text-secondary); }
+@media (min-width: 851px) {
+  /* 给页头、进度条和外边距留位，工具栏换行时仅缩短商品区。 */
+  .clean-stage { min-height: min(1400px, calc(100dvh - var(--rsdp-header-height) - 100px)); }
+}
+.clean { padding: 14px 20px; border-radius: 0 0 var(--rsdp-radius-lg) var(--rsdp-radius-lg); }
+.clean .n-button { height: 38px; padding-inline: 16px; font-weight: 500; }
+.clean .back { padding-inline: 8px; margin-left: -8px; }
+.clean svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; fill: none; margin-left: 8px; }
+.clean .back svg, .clean .saved svg { margin-inline: 0 6px; }
+.scope-hint { color: var(--rsdp-text-secondary); font-size: 13px; flex: 1; }
+.saved { display: flex; align-items: center; font-size: 13px; color: var(--rsdp-success); font-variant-numeric: tabular-nums; }
+@media (max-width: 1760px) {
+  .clean { padding-right: 64px; }
+}
 summary { padding: 16px 20px; cursor: pointer; font-weight: 500; }
 summary span { float: right; }
 .settings-body { display: grid; grid-template-columns: 1fr 1.3fr; padding: 0 16px 16px; gap: 12px; }
@@ -39,13 +62,24 @@ summary span { float: right; }
   .start, .settings-body, .config { grid-template-columns: minmax(0,1fr); gap: 16px; }
   .identity span { max-width: 55vw; }
   summary span { float: none; }
+  .clean { justify-content: flex-end; gap: 8px; }
+  .clean .back { margin-right: auto; }
+  .scope-hint { order: -2; flex: 1 0 100%; }
 }
 @media (max-width: 640px) {
   .mast ol { width: 100%; justify-content: space-between; font-size: 12px; }
   .mast li { flex-direction: column; gap: 3px; }
-  .mast li + li::before, .actions span:empty, .clean span { display: none; }
-  .clean { padding: 10px 6px; gap: 4px; }
-  .clean :deep(.n-button) { padding-inline: 6px; font-size: 12px; }
+  .mast li + li::before, .actions span:empty, .clean svg { display: none; }
+  .clean { padding: 10px 66px 10px 10px; gap: 6px; }
+  .clean .n-button { padding-inline: 8px; font-size: 13px; }
+  .scope-hint, .saved { font-size: 12px; }
+  .saved { order: -1; width: 100%; }
+  .clean-stage :deep(.intro) { display: grid; grid-template-columns: 1fr auto; gap: 6px; padding: 10px 12px; }
+  .clean-stage :deep(.intro > span) { grid-row: 2; grid-column: 1 / -1; }
+}
+@media (max-width: 359px) {
+  .clean .n-button { padding-inline: 6px; font-size: 12px; }
+  .clean .back { margin-left: -6px; }
 }
 .factory-field-label {
   display: inline-block;

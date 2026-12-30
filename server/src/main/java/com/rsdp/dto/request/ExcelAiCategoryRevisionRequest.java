@@ -38,7 +38,7 @@ public class ExcelAiCategoryRevisionRequest {
     private String categoryHint;
 
     /**
-     * MIXED 候选品类码列表（≥2 个）。
+     * MIXED 新录入任务可选优先品类，旧批次需至少两个候选品类。
      */
     private List<String> candidateCategoryCodes;
 

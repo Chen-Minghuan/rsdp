@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rsdp.dto.request.CategoryMode;
 import com.rsdp.dto.request.ExcelAiCategoryRevisionRequest;
+import com.rsdp.dto.request.ExcelAiClassifyCategoriesRequest;
 import com.rsdp.dto.request.ExcelAiMappingRequest;
 import com.rsdp.dto.response.ExcelAiCategoryRevisionResponse;
 import com.rsdp.dto.response.ExcelAiImportResult;
@@ -266,6 +267,37 @@ class ExcelAiImportCategoryRevisionTest extends ExcelImportFixture {
         assertEquals(CategoryMode.MIXED, captor.getValue().getCategoryMode());
         assertNull(captor.getValue().getCategoryHint(), "MIXED 不允许携带 category_hint（§20.1）");
         assertEquals(List.of(CY, CZ), captor.getValue().getCandidateCategoryCodes());
+    }
+
+    @Test
+    void entryMixedAllowsNoPreferencesAndPersistsTheFullDictionary() {
+        stubCategoryDicts();
+        var batch = batchWithRows("B-entry-mixed", List.of(row("型号", "A-1", "名称", "茶几")));
+        batch.setPreviewRevision(1L);
+        batch.setStatus("entry_draft");
+        when(batchMapper.selectById("B-entry-mixed")).thenReturn(batch);
+        when(batchMapper.selectForUpdate("B-entry-mixed")).thenReturn(batch);
+
+        var classify = new ExcelAiClassifyCategoriesRequest();
+        classify.setMode(CategoryMode.MIXED);
+        classify.setMapping(basicMapping());
+        assertEquals(1, excelAiImportService.classifyRowCategories("B-entry-mixed", classify).getSuggestions().size());
+        var request = new ExcelAiCategoryRevisionRequest();
+        request.setCategoryMode(CategoryMode.MIXED);
+        request.setExpectedRevision(1L);
+        request.setMapping(basicMapping());
+        request.setCandidateCategoryCodes(List.of());
+        excelAiImportService.applyCategoryRevision("B-entry-mixed", request);
+        request.setCandidateCategoryCodes(List.of(CZ));
+        request.setRowCategorySelections(Map.of(2, CJ));
+        var result = excelAiImportService.applyCategoryRevision("B-entry-mixed", request);
+        assertEquals(CJ, result.getRows().getFirst().getFinalCategoryCode());
+        var captor = ArgumentCaptor.forClass(ExcelImportPreviewSnapshotService.CreateRevisionCommand.class);
+        verify(previewSnapshotService, org.mockito.Mockito.times(2)).createNextRevision(captor.capture());
+        assertEquals(List.of(CY, CZ, CJ), captor.getAllValues().getFirst().getCandidateCategoryCodes());
+        assertEquals(List.of(CZ, CY, CJ), captor.getValue().getCandidateCategoryCodes());
+        request.setCandidateCategoryCodes(List.of("UNKNOWN"));
+        assertThrows(BusinessException.class, () -> excelAiImportService.applyCategoryRevision("B-entry-mixed", request));
     }
 
     @Test

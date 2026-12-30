@@ -38,7 +38,7 @@ export function useExcelPreview({ fileList, uploading, errorMessage, currentStep
 
   /** 导入方式（SINGLE 单一品类 / MIXED 混合品类），按 Sheet（批次）生效；null = 未选择 */
   const categoryMode = ref<ExcelCategoryMode | null>(null)
-  /** MIXED 候选品类码列表（≥2 个），限定 AI 逐行分类的识别范围 */
+  /** MIXED 新录入任务的可选优先品类，旧批次仍限定至少两个候选品类。 */
   const candidateCategoryCodes = ref<string[]>([])
 
   const selectedPriceColumns = ref<string[]>([])
@@ -252,12 +252,12 @@ export function useExcelPreview({ fileList, uploading, errorMessage, currentStep
       selectedPriceColumns.value = (result.priceColumns || [])
         .filter(p => p.role !== 'review' && p.role !== 'none').map(p => p.header)
       // 导入方式 per-sheet 生效：切换 sheet / 重新预览即新批次，重置方式与行级品类状态
-      categoryMode.value = null
+      categoryMode.value = result.entryTask ? 'MIXED' : null
       candidateCategoryCodes.value = []
       resetRowCategoryState()
       // P0-B2：预览即生成首版 immutable Snapshot（revision=1）
       currentRevision.value = result.previewRevision ?? null
-      categoryRevisionDirty.value = false
+      categoryRevisionDirty.value = !!result.entryTask
       // 加载全量预览数据并清空上次编辑
       await loadPreviewData(result.batchId)
       if (!controller.signal.aborted) currentStep.value = 2

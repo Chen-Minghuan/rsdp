@@ -244,7 +244,7 @@ export const useExcelImportStore = defineStore('excelImport', () => {
 
   /**
    * 从字段映射页进入数据清洗页（步骤 3）。
-   * 先校验导入方式配置（§22），再触发候选集约束的行级品类预分类（SINGLE 不调 AI）。
+   * 校验导入方式后预分类，新录入任务再由清洗页按品名补齐空缺。
    */
   async function handleGoToCleanStep() {
     const batchId = mappingResponse.value?.batchId
@@ -257,7 +257,7 @@ export const useExcelImportStore = defineStore('excelImport', () => {
       errorMessage.value = '请选择默认商品品类'
       return
     }
-    if (categoryMode.value === 'MIXED' && candidateCategoryCodes.value.length < 2) {
+    if (!mappingResponse.value?.entryTask && categoryMode.value === 'MIXED' && candidateCategoryCodes.value.length < 2) {
       errorMessage.value = '混合品类导入请至少选择两个商品品类'
       return
     }

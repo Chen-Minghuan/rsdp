@@ -87,7 +87,7 @@ export interface CategoryMappingItem {
 
 /**
  * Excel 导入方式（按 Sheet/批次生效）：
- * SINGLE 单一品类（指定一个默认品类，不做品类 AI）；MIXED 混合品类（候选集约束的 AI 逐行预填）。
+ * SINGLE 指定默认品类。MIXED 在新录入任务中按品名匹配启用品类，在旧批次中按候选集预填。
  */
 export type ExcelCategoryMode = 'SINGLE' | 'MIXED'
 
@@ -99,7 +99,7 @@ export interface ExcelAiClassifyCategoriesRequest {
   mode: ExcelCategoryMode
   /** SINGLE 的默认品类 */
   categoryHint?: string
-  /** MIXED 候选品类码列表（≥2 个），AI 输出必须落在该集合内 */
+  /** MIXED 新录入任务可选优先品类，旧批次需至少两个候选品类。 */
   candidateCategoryCodes?: string[]
   /** 当前工作表名（仅作为 AI 分类的上下文线索，不作直接品类来源） */
   sheetName?: string
@@ -183,7 +183,7 @@ export interface ExcelAiCategoryRevisionRequest {
   categoryMode: ExcelCategoryMode
   /** SINGLE 的默认品类 */
   categoryHint?: string
-  /** MIXED 候选品类码列表（≥2 个） */
+  /** MIXED 新录入任务可选优先品类，旧批次需至少两个候选品类。 */
   candidateCategoryCodes?: string[]
   /** 用户确认后的字段映射（原始表头 → 系统字段） */
   mapping: Record<string, string>
@@ -223,7 +223,7 @@ export interface ExcelAiMappingRequest {
   categoryHint?: string
   /** 导入方式（SINGLE 单一品类 / MIXED 混合品类），按 Sheet 生效；缺省为未选模式的旧路径 */
   categoryMode?: ExcelCategoryMode
-  /** MIXED 候选品类码列表（≥2 个），限定 AI 逐行分类的识别范围 */
+  /** MIXED 新录入任务可选优先品类，旧批次需至少两个候选品类。 */
   candidateCategoryCodes?: string[]
   /** 数据清洗后的行级最终品类：Excel 物理行号（1-based）→ 品类字典码。新模式下后端只认本集合 */
   rowCategorySelections?: Record<number, string>

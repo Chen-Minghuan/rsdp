@@ -79,10 +79,15 @@ const columns = computed(() => [...new Set([...props.variantHeaders, ...priceHea
   const mapped = props.group?.variants.some(v => v.mappedFieldByHeader[header])
   return mapped || priceHeaders.value.has(header)
 }))
+// 入库商品名称在独立输入框编辑。单独的原表品名移到原文区，型号与品名合列仍可校对。
+const editableProductHeaders = computed(() => props.productHeaders.filter(header =>
+  !props.mappingResponse?.entryTask || props.group?.productMappedFieldByHeader[header]?.trim() !== 'productName'))
+const sourceFields = computed(() => new Set(props.mappingResponse?.entryTask
+  ? ['productName', 'description', 'materialTags'] : ['description', 'materialTags']))
 const rawNotes = computed(() => rows.value.flatMap(n => {
   const values = sourceRows.value.get(n)?.rawValues
   return Object.entries(excel.confirmedMapping)
-    .filter(([h,f]) => values?.[h] && f?.split(',').some(k => ['description','materialTags'].includes(k.trim())))
+    .filter(([h,f]) => values?.[h] && f?.split(',').some(k => sourceFields.value.has(k.trim())))
     .map(([h]) => '第 ' + n + ' 行 · ' + h + ' · ' + values?.[h])
 }))
 function fieldName(header: string, field?: string | null) {
@@ -145,6 +150,7 @@ function sourceTagText(source: string | undefined): string {
     case 'saved': return '草稿品类'
     case 'manual': return '人工修改'
     case 'ai': return 'AI 建议'
+    case 'name': return '按品名预填'
     case 'dict': return '类别列识别'
     case 'default': return '默认品类'
     default: return '未识别'
@@ -156,6 +162,7 @@ function sourceTagType(source: string | undefined): 'default' | 'info' | 'succes
     case 'saved': return 'default'
     case 'manual': return 'default'
     case 'ai': return 'info'
+    case 'name': return 'success'
     case 'dict': return 'success'
     case 'default': return 'default'
     default: return 'warning'
@@ -245,7 +252,7 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
       </div>
       <div>
         <div class="headline">
-          <h2>{{ group.externalCode || group.productName || '商品信息' }}</h2>
+          <h2>{{ currentModel || group.productName || '商品信息' }}</h2>
           <span>原表第 {{ rowNumbers(rows) }} 行</span>
           <n-tag v-if="categoryMode" :type="sourceTagType(categorySource)" size="small" :bordered="false">
             {{ sourceTagText(categorySource) }}
@@ -262,7 +269,7 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
             />
           </div>
           <div
-            v-for="header in productHeaders" :key="header" :title="header"
+            v-for="header in editableProductHeaders" :key="header" :title="header"
             :class="{ wide: group.productMappedFieldByHeader[header] === 'description' }"
           >
             {{ fieldName(header, group.productMappedFieldByHeader[header]) }}
@@ -278,13 +285,10 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
     </div>
 
     <details v-if="rawNotes.length">
-      <summary>查看材质与描述原文</summary>
+      <summary>{{ mappingResponse?.entryTask ? '查看原表品名、材质与描述' : '查看材质与描述原文' }}</summary>
       <p v-for="line in rawNotes" :key="line" style="white-space: pre-wrap; overflow-wrap: anywhere">{{ line }}</p>
     </details>
     <div class="table-bar">
-      <n-button size="small" secondary :aria-expanded="!collapsed" @click="collapsed = !collapsed">
-        {{ collapsed ? '展开商品信息' : '专注报价' }}
-      </n-button>
       <h3><template v-if="collapsed">{{ currentModel || group.productName }} · </template>规格与报价 <small>{{ activeRows.length }} / {{ rows.length }} 行</small></h3>
       <template v-if="dimensions && mappingResponse?.entryTask">
         <span>本款原始单位</span>
@@ -293,8 +297,11 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
           :value="commonUnit" placeholder="各行不同" @update:value="changeUnit"
         />
       </template>
+      <n-button size="small" :aria-expanded="!collapsed" @click="collapsed = !collapsed">
+        {{ collapsed ? '展开商品信息' : '专注报价' }}
+      </n-button>
       <n-button
-        v-if="rows.length > 1" size="small" quaternary
+        v-if="rows.length > 1" size="small"
         @click="$emit('setRowsSkipped', rows, !isGroupSkipped(group!))"
       >
         {{ isGroupSkipped(group) ? '恢复整款' : '跳过整款' }}

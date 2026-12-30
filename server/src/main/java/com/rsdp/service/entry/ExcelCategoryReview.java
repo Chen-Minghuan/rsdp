@@ -54,6 +54,23 @@ final class ExcelCategoryReview {
     private final ExcelPhysicalLayout excelPhysicalLayout;
     private final ExcelSnapshotGroups excelSnapshotGroups;
 
+    // 新任务只提交优先项，快照仍记录本次可用的完整字典范围。旧批次沿用显式候选集。
+    private static List<String> mixedCandidates(ExcelImportBatch batch, List<String> requested,
+                                                List<CategoryDict> categories) {
+        List<String> codes = requested;
+        if ("entry_draft".equals(batch.getStatus())) {
+            if (categories.size() < 2) throw new BusinessException("启用的商品品类不足两个，请检查品类字典或选用单一品类");
+            codes = new ArrayList<>();
+            if (requested != null) codes.addAll(requested);
+            // listByType 已过滤停用项及当前环境不开放的扩展品类。
+            for (var category : categories) codes.add(category.getDictCode());
+        }
+        ExcelSnapshotGroups.normalizeCategoryPolicy(CategoryMode.MIXED, null, codes, categories);
+        List<String> normalized = ExcelSnapshotGroups.normalizeCandidates(codes);
+        if (normalized.size() < 2) throw new BusinessException("混合品类导入请至少选择两个不同的商品品类");
+        return normalized;
+    }
+
     ExcelAiClassifyCategoriesResponse classifyRowCategories(String batchId,
                                                                    ExcelAiClassifyCategoriesRequest request) {
         ExcelImportBatch batch = batchMapper.selectById(batchId);
@@ -74,15 +91,7 @@ final class ExcelCategoryReview {
             }
             singleDefaultCategory = request.getCategoryHint().trim().toUpperCase();
         } else {
-            if (request.getCandidateCategoryCodes() == null || request.getCandidateCategoryCodes().size() < 2) {
-                throw new BusinessException("混合品类导入请至少选择两个商品品类");
-            }
-            for (String code : request.getCandidateCategoryCodes()) {
-                if (!StringUtils.hasText(code) || !ExcelRowValidation.isValidDictCode(code.trim().toUpperCase(), categories)) {
-                    throw new BusinessException("候选品类包含非法品类码: " + code);
-                }
-                candidateSet.add(code.trim().toUpperCase());
-            }
+            candidateSet.addAll(mixedCandidates(batch, request.getCandidateCategoryCodes(), categories));
         }
 
         // 映射优先取请求中用户确认的字段映射，缺省回退批次预览时保存的映射
@@ -204,11 +213,10 @@ final class ExcelCategoryReview {
         }
 
         List<CategoryDict> categories = ExcelBatchData.safeList(dictService.listByType("category"));
-        // 策略校验与 confirmAndImport 兜底同口径（§22）：SINGLE 默认品类必填且合法；MIXED 候选集 ≥2 且合法
-        String categoryHint = ExcelSnapshotGroups.normalizeCategoryPolicy(mode, request.getCategoryHint(),
-            request.getCandidateCategoryCodes(), categories);
+        String categoryHint = mode == CategoryMode.SINGLE
+            ? ExcelSnapshotGroups.normalizeCategoryPolicy(mode, request.getCategoryHint(), null, categories) : null;
         List<String> candidates = mode == CategoryMode.MIXED
-            ? ExcelSnapshotGroups.normalizeCandidates(request.getCandidateCategoryCodes()) : List.of();
+            ? mixedCandidates(batch, request.getCandidateCategoryCodes(), categories) : List.of();
 
         // 行级选择值合法性（防绕过前端提交非法品类码，与 confirm 兜底同口径）
         Map<Integer, String> selections = request.getRowCategorySelections() != null

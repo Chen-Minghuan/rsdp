@@ -49,7 +49,9 @@ const identities = computed(() => new Map(excel.previewData.map(row => {
   return [row.rowIndex, { code: identity.externalCode, name }] as const
 })))
 function productLabel(row: number, model = identities.value.get(row)?.code) {
-  return [...new Set([model, identities.value.get(row)?.name].filter(Boolean))].join(' · ')
+  const name = identities.value.get(row)?.name
+  if (model && name?.endsWith(' ' + model)) return name
+  return [...new Set([model, name].filter(Boolean))].join(' · ')
 }
 const title = (draft: EntryDraft) => draft.rows[0] < 0
   ? '画册拆款 #' + -draft.rows[0] + ' · 仅建档'

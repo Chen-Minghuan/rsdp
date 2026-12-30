@@ -48,7 +48,7 @@ public class ExcelAiMappingRequest {
     private CategoryMode categoryMode;
 
     /**
-     * MIXED 候选品类码列表（≥2 个），限定 AI 逐行分类的识别范围；随导入请求提交。
+     * MIXED 新录入任务可选优先品类，旧批次需至少两个候选品类。
      */
     private List<String> candidateCategoryCodes;
 
