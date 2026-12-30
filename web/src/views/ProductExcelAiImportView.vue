@@ -551,7 +551,7 @@ async function goToConfirmStep() {
         <div class="clean-stage" :inert="uploading || confirmingCleanReview || entry.busy">
           <EntryPriceReview v-if="mappingResponse?.entryTask" />
           <EntrySourceRows v-if="mappingResponse?.entryTask" />
-          <EntryBookReview v-if="mappingResponse?.entryTask" :key="mappingResponse.batchId" />
+          <EntryBookReview v-if="mappingResponse?.entryTask" :key="mappingResponse.batchId" :initial-row="cleaner?.selectedRow()" />
           <ExcelCleanReviewView
             ref="cleaner"
             :key="mappingResponse?.batchId"

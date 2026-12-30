@@ -11,14 +11,17 @@ const props = defineProps<{
   pdfRevision: number
   baseline?: string
   options: { value: string; label: string; conflicts: Field[] }[]
+  staged: boolean
+  scanning: boolean
 }>()
+defineEmits<{ save: [] }>()
 const entry = useEntryTask()
 const advice = ref<BookTextAdvice>()
 const busy = ref(false)
 const error = ref('')
 const ids = computed(() => props.options.map(o => o.value))
 const option = (id: string) => props.options.find(o => o.value === id)
-const stale = computed(() => entry.dirty || !entry.task || entry.task.form.book?.revision !== props.pdfRevision ||
+const stale = computed(() => props.staged || props.scanning || entry.dirty || !entry.task || entry.task.form.book?.revision !== props.pdfRevision ||
   entry.task.form.book?.task !== entry.book?.task)
 const context = computed(() => JSON.stringify([entry.task?.id, entry.task?.revision, stale.value,
   props.row, props.pdfRevision, ids.value]))
@@ -50,7 +53,7 @@ async function compare() {
     <summary>文字匹配试点 · 仅供人工核对</summary>
     <p>规则建议 {{ baseline ? option(baseline)?.label : '无唯一候选' }}</p>
     <p>从可用候选中按规则选取前 {{ ids.length }} 项，排除含报价、组合、配件及其他工作表占用的商品。配色、外观、结构和方向请看图核对。</p>
-    <n-button v-if="stale" size="small" :loading="entry.busy" @click="entry.save()">保存联合草稿后再对照</n-button>
+    <n-button v-if="stale" size="small" :loading="entry.busy" :disabled="scanning" @click="$emit('save')">保存联合草稿后再对照</n-button>
     <n-popconfirm v-else @positive-click="compare">
       <template #trigger><n-button size="small" :loading="busy">DeepSeek 文字对照</n-button></template>
       将发送本行和候选的商品文字，可能产生费用。若系统配置了 66opc，文字将经该平台转发。请确认资料允许外发。

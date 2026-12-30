@@ -18,8 +18,10 @@ const images = computed(() => orderedImages(props.page).map(({ asset, index }) =
       <button type="button" :disabled="disabled" :aria-pressed="current === page.preview.id" @click="$emit('choose', page.preview.id)">
         <img :src="pdf.image(task, page.thumbnail?.id || page.preview.id)" alt="">整页框选
       </button>
-      <button v-for="{ asset, index, title } in images" :key="index" type="button"
-        :aria-pressed="current === asset.id" :disabled="disabled" @click="$emit('choose',asset.id)">
+      <button
+        v-for="{ asset, index, title } in images" :key="index" type="button"
+        :aria-pressed="current === asset.id" :disabled="disabled" @click="$emit('choose',asset.id)"
+      >
         <img :src="pdf.image(task, asset.id)" loading="lazy" alt="">
         原图 {{ index + 1 }}<span v-if="title"> · {{ title }}</span>
       </button>

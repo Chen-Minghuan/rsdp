@@ -22,8 +22,10 @@ const depth = computed(() => evidence.value ?? depthMm(props.book))
     </strong>
     <template v-if="match && !disabled && !skipped">
       <label>手填画册深度（毫米）
-        <n-input-number :value="evidence ?? null" :min="1" :max="100000" :precision="0" clearable
-          :show-button="false" placeholder="仅留核对记录" @update:value="emit('record', $event)" />
+        <n-input-number
+          :value="evidence ?? null" :min="1" :max="100000" :precision="0" clearable
+          :show-button="false" placeholder="仅留核对记录" @update:value="emit('record', $event)"
+        />
       </label>
       <small>来源第 {{ match.depthPage || page }} 页。手填值随草稿保存，保留 Excel 原值。更改后需重新核实。</small>
     </template>
