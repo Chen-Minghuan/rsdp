@@ -162,7 +162,7 @@ it('保留型号前导零、分款后缀和斜杠', () => {
   for (const other of ['P10A', 'P010B', 'P010/A']) expect(normal(other)).not.toBe('P010A')
 })
 it('同款尺寸冲突不被同名或相似图抵消', () => {
-  const sheet = { externalCode: 'P-03', dimensions: '2400*900*800', colorPrimaryName: '灰' }
+  const sheet = { externalCode: 'P-03', dimensions: '2400*900*800', sizeUnit: 'mm', colorPrimaryName: '灰' }
   const pdf = { externalCode: 'P03', dimensions: '238×90×80 cm', colorPrimaryName: '红' }
   expect(compareBook(sheet, pdf, 100).conflicts).toEqual(['dimensions', 'colorPrimaryName'])
   expect(compareBook(sheet, { ...pdf, dimensions: '2.4×0.9×0.8米' }).same).toContain('dimensions')

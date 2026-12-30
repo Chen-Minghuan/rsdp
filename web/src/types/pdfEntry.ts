@@ -55,6 +55,8 @@ export interface Frame extends Subject {
   changed?: boolean
 }
 export interface Workspace {
+  /** 工作表批次内明确取消默认补图的行与候选。 */
+  declinedPhotos?: Record<string, Record<number, string>>
   variantHints?: Record<string, { page: number; index: number; raw: string }>
   references?: Record<number, { page: number; image: number }[]>
   page: number

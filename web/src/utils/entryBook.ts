@@ -1,4 +1,4 @@
-import { sizeHint } from './entryDisplay'
+import { sizeHint, sourceUnit } from './entryDisplay'
 import type { EntryBook, EntryTask } from '@/types/entryTask'
 import type { Candidate, Draft, Hint, Page, Workspace } from '@/types/pdfEntry'
 import type { PriceColumnImportMode } from '@/types/product'
@@ -11,7 +11,7 @@ export const fields = {
   colorPrimaryName: '颜色',
 }
 export type Field = keyof typeof fields
-export type Facts = Partial<Record<Field, string | null>>
+export type Facts = Partial<Record<Field, string | null>> & { sizeUnit?: string; sizeHeader?: string }
 
 /** 转表后尺寸偶尔落入材质列。只提示复核，不推断单位或改写单元格。 */
 const sizeTriple = /^\d{2,4}[x×*]\d{2,4}[x×*]\d{2,4}(?:[/-]\d{2,4})?(?:H|mm|cm)?$/i
@@ -87,6 +87,16 @@ export function splitKey(book: EntryBook, task: EntryTask | undefined, candidate
   return key
 }
 
+/** 目录的下一行可能已是下一组标题。只读同一型号所在首行的「系列 · 品名 | 英文」。 */
+function catalogName(h: Hint | undefined, item: Candidate) {
+  const saved = item.form.productName
+  if (!h?.model || h.model !== item.model || item.verified || saved !== h.name) return saved
+  const line = h.raw?.trim().split(/[\r\n]/, 1)[0]
+  const title = line?.match(/^(\S+)\s+[^·|｜]{1,24}·\s*([\p{Script=Han}]{2,12})\s*[|｜]\s*[a-z]/iu)
+  if (!title || normal(title[1]) !== normal(item.model)) return saved
+  return !saved || !line.includes(saved) ? title[2] : saved
+}
+
 /** 规格去重、排序或拆分后仍按规格 ID 找到原页。旧草稿仅在原始来源可唯一定位时采用提示。 */
 export function variantFacts(
   item: Candidate,
@@ -112,7 +122,7 @@ export function variantFacts(
     const single = f.variants.length === 1
     return {
       externalCode: item.model,
-      productName: f.productName,
+      productName: catalogName(h, item),
       dimensions: v.size ? v.size + (v.unit || '') : h?.size ? h.size + (h.unit || '') : null,
       materialTags: v.material
         ? dict.material.get(v.material) || v.material
@@ -144,16 +154,18 @@ export function normal(value?: string | null) {
     .replace(/[\s‐‑–—_-]/g, '')
 }
 
-function size(value: string) {
-  const raw = value.normalize('NFKC').toLowerCase().replace(/毫米/g, 'mm').replace(/厘米/g, 'cm').replace(/米/g, 'm')
-  const units = new Set(raw.match(/mm|cm|m/g))
-  if (units.size > 1 || !/^\s*\d+(?:\.\d+)?(?:\s*[x*×✕]\s*\d+(?:\.\d+)?){1,2}\s*(?:mm|cm|m)?\s*$/.test(raw))
-    return normal(raw)
-  const factor = units.has('cm') ? 10 : units.has('m') ? 1000 : 1
-  return raw
-    .split(/[x*×✕]/)
-    .map((v) => Math.round(parseFloat(v) * factor * 100) / 100)
-    .join('×')
+/** 保留可编辑的原文。行选单位优先于表头，正文自带单位与行选冲突时不作等值判定。 */
+export function bookSize({ dimensions, sizeUnit, sizeHeader }: Facts) {
+  const raw = dimensions?.trim().normalize('NFKC').replace(/✕/g, '×')
+  if (!raw) return {}
+  const explicit = sourceUnit(raw)
+  if (sizeUnit && explicit && sizeUnit !== explicit)
+    return { conflict: true, note: '原文与本行所选单位 ' + sizeUnit + ' 冲突' }
+  const unit = explicit || sizeUnit || sourceUnit(sizeHeader || '')
+  if (!unit || !['mm', 'cm', 'm'].includes(unit)) return { note: '单位未明确' }
+  const value = sizeHint(raw, unit)
+  if (!value.endsWith(' mm') || /座高|坐高|扶手高/.test(raw)) return { note: '请核对完整尺寸' }
+  return { value, note: explicit ? '' : (sizeUnit ? '本行单位 ' : '表头单位 ') + unit }
 }
 
 /** 比较用于排序，始终由操作员决定关联、选图及字段取舍。 */
@@ -168,20 +180,23 @@ export function compareBook(sheet: Facts, pdf: Facts, similarity?: number) {
   for (const key of Object.keys(fields) as Field[]) {
     const a = sheet[key]?.trim(),
       b = pdf[key]?.trim()
+    const measure = key === 'dimensions' ? bookSize(sheet) : undefined
+    if (measure?.conflict) {
+      conflicts.push(key)
+      continue
+    }
     if (!a || !b) continue
     if (key === 'materialTags' && (sizeInMaterial(a) || sizeInMaterial(b))) continue
-    const normalize = key === 'dimensions' ? size : normal
-    if (normalize(a) === normalize(b) && normalize(a)) {
+    const left = measure ? measure.value : normal(a)
+    const right = key === 'dimensions' ? bookSize(pdf).value : normal(b)
+    if (left && left === right) {
       same.push(key)
       score += { externalCode: 80, productName: 20, dimensions: 15, materialTags: 4, colorPrimaryName: 4 }[key]
     } else {
       conflicts.push(key)
       if (key === 'externalCode') score -= 40
-      if (key === 'productName') {
-        const left = normal(a),
-          right = normal(b)
-        if (Math.min(left.length, right.length) >= 3 && (left.includes(right) || right.includes(left))) score += 10
-      }
+      if (key === 'productName' && left && right && Math.min(left.length, right.length) >= 3 &&
+        (left.includes(right) || right.includes(left))) score += 10
     }
   }
   if (similarity != null && similarity >= 85) score += Math.round((similarity - 80) * 1.5)
