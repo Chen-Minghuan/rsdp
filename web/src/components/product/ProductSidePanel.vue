@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import ImageMagnifier from '@/components/ImageMagnifier.vue'
+import ProductImageActions from './ProductImageActions.vue'
 import type { ProductDetail } from '@/types/product'
 import type { RspuVariant } from '@/types/variant'
 import { IMAGE_FALLBACK_SRC } from '@/utils/constants'
+import { imageVariantIds } from '@/utils/productDetail'
 
-const props = defineProps<{ detail: ProductDetail; variants: RspuVariant[] }>()
+const props = defineProps<{ detail: ProductDetail; variants: RspuVariant[]; canEdit?: boolean }>()
+const emit = defineEmits<{ saved: [] }>()
 // ---------- 图廊 ----------
 const images = computed(() => props.detail.images ?? [])
 const activeImageId = ref<string | null>(null)
@@ -45,13 +48,25 @@ function thumbTitle(img: ProductDetail['images'][number]): string {
 }
 
 const activeIndex = computed(() => images.value.findIndex(img => img.imageId === activeImage.value?.imageId))
-const variant = computed(() => props.variants.find(v => v.variantId === activeImage.value?.variantId))
+const variantIds = computed(() => activeImage.value ? imageVariantIds(activeImage.value, props.detail.imageBindings) : [])
+const variant = computed(() => props.variants.find(v => v.variantId === variantIds.value[0]))
 const strip = ref<HTMLElement>()
+
+function saved(id: string | null) {
+  activeImageId.value = id
+  emit('saved')
+}
+
+function revealThumb(index: number) {
+  strip.value?.children[index]?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+}
+
+watch(() => images.value.length, () => revealThumb(activeIndex.value), { flush: 'post' })
 
 function step(delta: number, reveal = true) {
   const index = (activeIndex.value + delta + images.value.length) % images.value.length
   activeImageId.value = images.value[index].imageId
-  if (reveal) strip.value?.children[index]?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  if (reveal) revealThumb(index)
 }
 </script>
 
@@ -91,7 +106,11 @@ function step(delta: number, reveal = true) {
       <button type="button" aria-label="上一张" @click="step(-1)">‹</button>
       <button type="button" aria-label="下一张" @click="step(1)">›</button>
     </div>
-    <p v-if="variant">关联变体 · {{ variant.displayName || variant.variantCode || variant.variantId }}</p>
+    <p v-if="variantIds.length > 1">关联 {{ variantIds.length }} 个规格</p>
+    <p v-else-if="variant">关联变体 · {{ variant.displayName || variant.variantCode || variant.variantId }}</p>
+    <ProductImageActions
+      v-if="canEdit" :key="detail.rspu.rspuId" :detail="detail" :index="activeIndex" @saved="saved"
+    />
   </div>
 </template>
 

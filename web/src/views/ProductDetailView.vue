@@ -329,18 +329,22 @@ function validateRspuId(): boolean {
   return true
 }
 
+// 图片变动和识别任务可能同时触发回读，只接收最新请求。
+let detailRequest = 0
 async function loadDetail() {
   if (!validateRspuId()) return
   loading.value = true
   errorMessage.value = ''
   const id = rspuId.value
+  const request = ++detailRequest
+  const current = () => request === detailRequest && id === rspuId.value && !signal.aborted
   try {
     const result = await getProductDetail(id, { signal })
-    if (id === rspuId.value) detail.value = result
+    if (current()) detail.value = result
   } catch (e) {
-    if (id === rspuId.value) errorMessage.value = e instanceof Error ? e.message : '加载产品详情失败'
+    if (current()) errorMessage.value = e instanceof Error ? e.message : '加载产品详情失败'
   } finally {
-    if (id === rspuId.value) loading.value = false
+    if (current()) loading.value = false
   }
 }
 
@@ -669,7 +673,10 @@ onBeforeUnmount(() => confirmation?.destroy())
       <template v-if="detail">
         <article class="profile">
           <div class="hero">
-            <ProductSidePanel :detail="detail" :variants="variantList" />
+            <ProductSidePanel
+              :detail="detail" :variants="variantList" :can-edit="canUpdateProduct && canManageProduct"
+              @saved="loadDetail"
+            />
             <section class="summary">
               <div class="name-row">
                 <h1>{{ pageTitle }}</h1>

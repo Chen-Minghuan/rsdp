@@ -229,6 +229,18 @@ GET    /api/v1/products/{rspuId}
        #   styleCodes: [string...]
        # }
 
+POST   /api/v1/products/{rspuId}/images
+       # 需 product:update 和该商品维护权限。multipart/form-data 的 file 每次上传一张 JPG、PNG、GIF 或 BMP。
+       # 单张不超过 10 MiB、3200 万像素。校验文件名、类型和实际内容，拒绝截断的 JPEG 及已入库的重复图片。
+       # 详情上传与入库后批量补图按内容哈希串行查重，防止并发上传同一图片时重复写入。
+       # 直接保存整款图（style），没有主图时设为主图。data 返回新图片 ID。不会触发裁剪或 AI 调用。
+
+DELETE /api/v1/products/{rspuId}/images/{imageId}
+       # 权限同上。软删本商品图片并移除该图在本款的全部绑定，保留原始录入记录。不能删除 RSKU 图片。
+       # 若该图仍有排队或处理中的 product_entry 任务，返回业务码 409，识别结束后可重试。
+       # 删除主图后按已有封面规则补选，兼容未绑定的历史整款原图和白底图。无合适图片时允许无主图。
+       # data 返回 true。增删图片均刷新商品 updatedAt，客户端重新读取商品详情。
+
 ~~PUT /api/v1/products/{rspuId}/review~~（已下线，2026-09-28，V18）
        # 二次复核机制已整体移除：数据清洗环节即人工审核确认，执行导入直接入库。
        # 状态机语义：识别成功→active；识别失败/收割超时→processing（可重新识别）；

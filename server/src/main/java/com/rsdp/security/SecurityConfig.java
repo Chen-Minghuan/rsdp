@@ -183,6 +183,10 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.DELETE, "/api/v1/products/*/factories/*").hasAuthority(Permissions.PRODUCT_UPDATE)
                 .requestMatchers(HttpMethod.POST, "/api/v1/products/*/variants").hasAuthority(Permissions.PRODUCT_UPDATE)
 
+                // 增删商品图片均属商品维护，须在整款删除的通配规则之前。
+                .requestMatchers(HttpMethod.POST, "/api/v1/products/*/images").hasAuthority(Permissions.PRODUCT_UPDATE)
+                .requestMatchers(HttpMethod.DELETE, "/api/v1/products/*/images/*").hasAuthority(Permissions.PRODUCT_UPDATE)
+
                 // 产品重新识别（识别中产品的手动重试入口）
                 .requestMatchers(HttpMethod.POST, "/api/v1/products/*/re-recognize").hasAuthority(Permissions.PRODUCT_UPDATE)
 

@@ -1,5 +1,6 @@
 import dayjs from 'dayjs'
 import type { DictItem, ProductTypeOption } from '@/types/dict'
+import type { ProductDetail } from '@/types/product'
 import { safeParseJson } from './jsonDisplay'
 
 export function categoryPathText(raw?: string) {
@@ -30,6 +31,23 @@ export function displayTime(value?: string) {
 const money = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 export function priceText(value?: number | null) {
   return value == null ? '—' : '¥' + money.format(value)
+}
+
+/** 同一规格可有多种用途。仅在图片没有正式绑定时回退旧的单规格字段。 */
+export function imageVariantIds(image: ProductDetail['images'][number], bindings: ProductDetail['imageBindings']) {
+  const links = bindings?.filter(link => link.imageId === image.imageId)
+  if (!links?.length) return image.variantId ? [image.variantId] : []
+  return [...new Set(links.flatMap(link => link.variantId ? [link.variantId] : []))]
+}
+
+export function imageRemovalNote(detail: Pick<ProductDetail, 'images' | 'imageBindings'>, index: number) {
+  const image = detail.images[index]
+  const variants = imageVariantIds(image, detail.imageBindings)
+  let text = `删除第 ${index + 1} 张${image.primary ? '主图' : '图片'}？`
+  if (variants.length) text += `此图将从 ${variants.length} 个规格中移除。`
+  if (detail.images.length === 1) text += '删除后商品将没有图片。'
+  else if (image.primary) text += '系统会从剩余图片中另选主图，如无合适图片则留空。'
+  return text
 }
 
 /** HSV 转 HSL，兼容饱和度和明度同时按比例或百分数存储。 */

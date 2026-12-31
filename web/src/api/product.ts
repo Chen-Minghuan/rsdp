@@ -73,6 +73,19 @@ export async function getProductDetail(rspuId: string, options?: ApiOptions): Pr
   return result.data
 }
 
+/** 追加整款图片，返回正式图片 ID。 */
+export async function uploadProductImage(rspuId: string, file: File, options?: ApiOptions): Promise<string> {
+  const body = new FormData()
+  body.append('file', file)
+  const { data: result } = await uploadClient.post<ApiResult<string>>(`/v1/products/${rspuId}/images`, body, options)
+  return result.data
+}
+
+/** 删除该商品下的一张图片及其规格关联。 */
+export async function deleteProductImage(rspuId: string, imageId: string, options?: ApiOptions): Promise<void> {
+  await apiClient.delete(`/v1/products/${rspuId}/images/${imageId}`, options)
+}
+
 /**
  * 重新触发产品 AI 识别（识别中产品的手动重试入口）。
  *

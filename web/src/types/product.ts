@@ -281,6 +281,7 @@ export interface ProductDetail {
   images: Array<{
     imageId: string
     variantId?: string
+    rskuId?: string | null
     imageType: string
     storagePath: string
     storageUrl: string

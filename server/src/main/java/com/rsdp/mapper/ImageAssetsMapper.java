@@ -102,6 +102,10 @@ public interface ImageAssetsMapper extends BaseMapper<ImageAssets> {
     @Delete("DELETE FROM image_assets WHERE rspu_id = #{rspuId}")
     int physicalDeleteByRspuId(String rspuId);
 
+    /** 详情上传与批次补图在锁定商品后、查重前串行处理相同内容，事务结束自动释放。 */
+    @Select("SELECT 1 FROM pg_advisory_xact_lock(hashtextextended('product-image:' || #{hash}, 0))")
+    int lockUploadHash(@Param("hash") String hash);
+
     /**
      * 按内容哈希查询未软删的图片资产（录入查重：同一张图是否已入库）。
      *

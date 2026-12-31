@@ -122,6 +122,8 @@ final class ProductEntryImages {
             return imageIds;
         }
         List<String> storedObjectKeys = new ArrayList<>();
+        // 先注册再逐张写入，后续图片校验或登记失败时也能清理已经保存的原件。
+        registerStorageRollbackCleanup(storedObjectKeys);
         Set<String> seenHashes = new HashSet<>();
         // 主图裁剪所需信息：字节 + imageId + 对象键，事务提交后异步裁剪使用
         byte[] primaryBytes = null;
@@ -186,7 +188,6 @@ final class ProductEntryImages {
                 primaryObjectKey = storagePath;
             }
         }
-        registerStorageRollbackCleanup(storedObjectKeys);
         if (primaryImageId != null) {
             registerPostCommitSubjectCrop(primaryBytes, rspuId, variantId, primaryImageId, primaryObjectKey);
         }
@@ -216,6 +217,10 @@ final class ProductEntryImages {
      * @param objectKeys 已存储文件的对象键列表
      */
     void registerStorageRollbackCleanup(List<String> objectKeys) {
+        registerStorageRollbackCleanup(storageService, objectKeys);
+    }
+
+    static void registerStorageRollbackCleanup(StorageService storageService, List<String> objectKeys) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             return;
         }
