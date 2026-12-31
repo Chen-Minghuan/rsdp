@@ -67,7 +67,9 @@ describe('管理端页面初始化', () => {
   })
 
   for (const [name, load] of Object.entries(pages)) {
-    it(name, async () => renderPage((await load()).default))
+    const skip = process.env.RSDP_SKIP_SLOW_VIEW_TESTS === '1'
+      && (name === 'ProductExcelAiImportView' || name === 'FloorPlanEntryView')
+    it.skipIf(skip)(name, async () => renderPage((await load()).default))
   }
 
   it('画册只提供草稿上传，缺少创建或读取权限时不展示上传控件', async () => {
