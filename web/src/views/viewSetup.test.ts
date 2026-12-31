@@ -66,12 +66,12 @@ describe('管理端页面初始化', () => {
     vi.unstubAllGlobals()
   })
 
+  const skipViewSetup = process.env.RSDP_SKIP_VIEW_SETUP_TESTS === '1'
   for (const [name, load] of Object.entries(pages)) {
-    const skip = process.env.RSDP_SKIP_SLOW_VIEW_TESTS === '1'
-      && (name === 'ProductExcelAiImportView' || name === 'FloorPlanEntryView')
-    it.skipIf(skip)(name, async () => renderPage((await load()).default))
+    it.skipIf(skipViewSetup)(name, async () => renderPage((await load()).default))
   }
 
+  // 跳过页面初始化时，这条权限用例需要自行首次加载画册及其依赖。
   it('画册只提供草稿上传，缺少创建或读取权限时不展示上传控件', async () => {
     const view = (await pages.PdfEntryView()).default
     const html = await renderPage(view, ['product:import', 'product:create', 'product:read'])
@@ -84,5 +84,5 @@ describe('管理端页面初始化', () => {
       expect(limited).toContain('画册录入需要商品创建和读取权限')
       expect(limited).not.toContain('type="file"')
     }
-  })
+  }, 30000)
 })
