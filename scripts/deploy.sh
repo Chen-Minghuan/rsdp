@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # RSDP 主项目服务器发布脚本（参考 rsdp-office scripts/deploy.sh）
 # 用法：bash scripts/deploy.sh {check|build|deploy}
-#   check  预检：工具链、.env 权限与必填项、Compose 配置、目录权限
+#   check  预检：工具链、.env 权限与必填项、Compose 配置、发布目录及文件权限
 #   build  构建全部镜像（含 server/web 测试阶段）
 #   deploy 备份数据库后按 IMAGE_TAG 发布；Flyway 迁移随 server 启动执行
 set -euo pipefail
@@ -16,7 +16,29 @@ compose() {
     docker compose --project-name rsdp --env-file "$ENV_FILE" -f "$1" "${@:2}"
 }
 
+check_deploy_paths() {
+    local dir file failed=0
+    for dir in "$DEPLOY_ROOT/release" "$DEPLOY_ROOT/backups"; do
+        if [[ ! -d "$dir" || ! -w "$dir" || ! -x "$dir" ]]; then
+            echo "发布目录不存在或当前用户无法写入、进入：$dir" >&2
+            failed=1
+        fi
+    done
+    # 首次发布允许文件不存在。预检只读，不能创建锁或截断当前版本标记。
+    for file in "$DEPLOY_ROOT/release/deploy.lock" "$DEPLOY_ROOT/release/current-image-tag"; do
+        if [[ -L "$file" || ( -e "$file" && ! -f "$file" ) ]]; then
+            echo "发布路径必须是普通文件，不能是链接或目录：$file" >&2
+            failed=1
+        elif [[ -e "$file" && ! -w "$file" ]]; then
+            echo "当前用户无法写入发布文件，请检查属主和权限：$file" >&2
+            failed=1
+        fi
+    done
+    return "$failed"
+}
+
 check() {
+    check_deploy_paths
     for tool in docker curl git flock python3 gzip; do
         command -v "$tool" >/dev/null || { echo "缺少命令：$tool" >&2; exit 1; }
     done
@@ -55,9 +77,6 @@ if not values.get('RSDP_INITIAL_ADMIN_PASSWORD'):
 print('服务器 .env 必填项及权限检查通过（不输出配置值）。')
 PY
     compose "$repo_root/deploy/compose.deploy.yaml" config --quiet
-    for dir in release backups; do
-        test -w "$DEPLOY_ROOT/$dir" || { echo "无写入权限：$DEPLOY_ROOT/$dir" >&2; exit 1; }
-    done
 }
 
 case "${1:-check}" in
