@@ -32,6 +32,13 @@ function setup() {
   return { excel, entry, task, ...useBookQueue(task, ref(4)) }
 }
 
+it('按首图排序优先展示相似图片，保留型号冲突提示', () => {
+  const { candidates, scores } = setup()
+  scores.value = { B1101: 95, B1102: 74 }
+  expect(candidates.value[0].value).toBe('B1101')
+  expect(candidates.value[0].conflicts).toContain('externalCode')
+})
+
 it('从任意一行继续，先向后走再回看，不要求核对未出现的型号或暂放的行', () => {
   const { todo } = setup()
   expect(todo.value.map(r => r.value)).toEqual([3, 4, 5])

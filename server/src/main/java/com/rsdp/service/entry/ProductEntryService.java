@@ -578,7 +578,7 @@ public class ProductEntryService {
             var result = writer.write(input,specs);
             composition.save(batch.getFactoryCode(),specs,result.lines());
             bind(work.id(),batch,form,result,joint,input.sharedPhotos(),writer);
-            books.complete(joint,result.target());
+            books.complete(joint,result.target(),form,work.id());
             String note=result.note();
             if (specs.values().stream().anyMatch(Specification::missingModel))
                 note="已独立建档，厂号待补"+(note==null?"":"，"+note);
@@ -694,16 +694,25 @@ public class ProductEntryService {
             db.update("INSERT INTO image_occurrence VALUES(?,?,?,?::jsonb)",UUID.randomUUID(),draft,id,locator.toString());
             bindSelectedImage(id,result.target(),decision,variants);
         }
-        if (joint!=null) for (int row:variants.keySet()) {
-            var match=form.book().rows().get(row);
-            if (match==null || match.pictures()==null) continue;
+        if (joint!=null) bindBookImages(draft,batch,form,result.target(),variants);
+        if (!found.containsAll(decisions.keySet())) throw new BusinessException("来源图片已变更，请重新核对选图");
+    }
+
+    private void bindBookImages(UUID draft,ExcelImportBatch batch,EntryTaskRequest form,String target,
+                                Map<Integer,List<String>> variants) {
+        var matches=variants.keySet().stream().map(form.book().rows()::get)
+            .filter(m->m!=null && m.pictures()!=null).toList();
+        // 自动补充的整款图不能抢占工作表规格图的封面。手工指定主图时沿用原有选图规则。
+        if (matches.stream().anyMatch(EntryTaskRequest.Match::photosOnly)
+                && matches.stream().flatMap(m->m.pictures().values().stream()).noneMatch(EntryTaskRequest.Picture::primary))
+            media.ensureCover(target);
+        for (var match:matches) {
             for (var item:match.pictures().entrySet()) {
                 var pic=item.getValue();
-                String image=books.image(result.target(),item.getKey(),draft);
-                bindSelectedImage(image,result.target(),pic,variants);
+                String image=books.image(target,item.getKey(),draft,match.photosOnly()?batch.getBatchId():null);
+                bindSelectedImage(image,target,pic,variants);
             }
         }
-        if (!found.containsAll(decisions.keySet())) throw new BusinessException("来源图片已变更，请重新核对选图");
     }
 
     private void bindSelectedImage(String image,String product,EntryTaskRequest.Picture pic,Map<Integer,List<String>> variants) {

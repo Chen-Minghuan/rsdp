@@ -29,7 +29,7 @@ function setStart(n: number | null) {
   <section>
     <template v-if="!connected">
       <h3>选择工厂 {{ factory }} 的 PDF 画册</h3>
-      <p>型号和图片能明确对应时会自动选图。保存草稿前可调整，报价沿用 Excel。</p>
+      <p>优先比对商品图片，高度相似的图片会自动勾选。可逐张取消，型号、尺寸和报价沿用 Excel。</p>
       <div class="line">
         <input
           hidden

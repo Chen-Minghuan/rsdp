@@ -2,73 +2,12 @@ import { pdf } from '@/api/pdfEntry'
 import type { Asset, Draft, Page, Task } from '@/types/pdfEntry'
 import { normal } from './entryBook'
 import { angledOriginal } from './pdfEntry'
+import { decodeVisual as read, type VisualFeature as Feature } from './bookVisual'
 
-const side = 96
-const cells = 16
-type Feature = { ratio: number; pixels: number[] }
 type Suggestion = { asset: Asset; reason: string }
 type PhotoResult = { suggestion?: Suggestion; alternatives?: Asset[]; reason: string }
 // 仅随当前画册缓存缩小后的特征，不持有图片或原始数据。
 const cache = new WeakMap<Asset, Feature | null>()
-
-function feature(img: HTMLImageElement): Feature | undefined {
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = side
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  if (!ctx) return
-  ctx.imageSmoothingQuality = 'high'
-  ctx.fillStyle = '#fff'
-  ctx.fillRect(0, 0, side, side)
-  ctx.drawImage(img, 0, 0, side, side)
-  const data = ctx.getImageData(0, 0, side, side).data
-  let left = side,
-    top = side,
-    right = -1,
-    bottom = -1
-  let darkest = 255,
-    lightest = 0
-  // 表格缩略图与画册图留白不同。先在白底上定位主体，再按相对坐标采样。
-  for (let i = 0; i < side * side; i++) {
-    const k = 4 * i
-    const light = (data[k] + data[k + 1] + data[k + 2]) / 3
-    darkest = Math.min(darkest, light)
-    lightest = Math.max(lightest, light)
-    if (light > 237) continue
-    const x = i % side,
-      y = Math.floor(i / side)
-    left = Math.min(left, x)
-    top = Math.min(top, y)
-    right = Math.max(right, x)
-    bottom = Math.max(bottom, y)
-  }
-  const w = right + 1 - left,
-    h = bottom + 1 - top
-  if (lightest - darkest < 28 || Math.min(w, h) < cells) return
-  // 整格取均值，避免边缘刚好落在单个采样点上，让缩略图和高清图的轮廓出现假差异。
-  const pixels: number[] = []
-  for (let y = 0; y < cells; y++) {
-    const y0 = top + Math.floor((y * h) / cells)
-    const y1 = top + Math.floor(((y + 1) * h) / cells)
-    for (let x = 0; x < cells; x++) {
-      const x0 = left + Math.floor((x * w) / cells)
-      const x1 = left + Math.floor(((x + 1) * w) / cells)
-      let r = 0,
-        g = 0,
-        b = 0
-      for (let row = y0; row < y1; row++) {
-        for (let col = x0; col < x1; col++) {
-          const k = 4 * (row * side + col)
-          r += data[k]
-          g += data[k + 1]
-          b += data[k + 2]
-        }
-      }
-      const count = (x1 - x0) * (y1 - y0)
-      pixels.push(r / count, g / count, b / count)
-    }
-  }
-  return { pixels, ratio: (img.naturalWidth * w) / (img.naturalHeight * h) }
-}
 
 function distance(a: Feature, b: Feature) {
   let color = 0,
@@ -80,19 +19,6 @@ function distance(a: Feature, b: Feature) {
     shape += Math.abs(Math.max(0, x - 205) - Math.max(0, y - 205)) / 50
   }
   return (color + shape * 0.5) / a.pixels.length + Math.abs(Math.log(a.ratio / b.ratio)) * 0.25
-}
-
-async function read(src: string, signal?: AbortSignal) {
-  const img = new Image()
-  const abort = () => img.removeAttribute('src')
-  signal?.addEventListener('abort', abort, { once: true })
-  try {
-    img.src = src
-    await img.decode()
-    if (!signal?.aborted) return feature(img)
-  } finally {
-    signal?.removeEventListener('abort', abort)
-  }
 }
 
 function recommended(asset: Asset, reason: string): PhotoResult {

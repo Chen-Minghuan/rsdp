@@ -14,10 +14,9 @@ import {
   sizeInMaterial,
   suggestedBook,
   bookTextOptions,
+  bookLinkIssue,
   occupiedByOthers,
   hasBookQuotes,
-  fingerprint,
-  similarity,
   splitKey,
 } from '@/utils/entryBook'
 import type { Task, Workspace, RecordRow, Frame } from '@/types/pdfEntry'
@@ -35,6 +34,7 @@ import type { RelatedPhoto } from '@/utils/bookRelated'
 import { type GalleryRole } from '@/utils/bookGallery'
 import { nextBookRow, useBookQueue } from './useBookQueue'
 import { useBookPictures } from './useBookPictures'
+import { rankBook } from './scanBook'
 
 const props = defineProps<{ compact?: boolean; initialRow?: number | null }>()
 defineExpose({ launch })
@@ -100,12 +100,13 @@ const chosen = computed(() => candidates.value.find((c) => c.value === choice.va
 const draft = computed(() => chosen.value?.d)
 const identified = computed(() => pending.value.filter((d) => d.item.model || d.item.form.productName).length)
 const attached = computed(() => (match.value?.candidate === choice.value ? match.value : undefined))
+const visual = computed(() => recommendation.value?.visual?.candidate === choice.value ? recommendation.value?.visual : undefined)
 const isStale = computed(() => !!(task.value && entry.book && task.value.revision !== entry.book.revision))
 const ready = computed(() => !!entry.book && !isStale.value && !!pending.value.length)
 const reviewing = computed(() => open.value && ready.value && !settings.value)
 const active = computed(() => reviewing.value && !finished.value)
 const { adopted, selected, scanning, canStage, decline, setPhoto, clearDefaults, defaultCount, apply, edited,
-  linkCurrent, manualChoice, needsReview } =
+  linkCurrent, manualChoice, needsReview, index: bookIndex } =
   useBookAdoption(task, reviewing, current, choice, queueState, batch, !!props.compact)
 const todo = computed(() => queueState.todo.value.filter((r) => !adopted.value.has(r.value)))
 const total = computed(() => [...adopted.value.values()].reduce((sum, count) => sum + count, 0))
@@ -139,6 +140,8 @@ const {
   unavailable,
   error,
   active,
+  visual,
+  scanning,
 )
 const sourceSplits = computed(() =>
   Object.entries(entry.book?.rows || {}).filter(([k, m]) => +k < 0 && m.sourceRow === current.value),
@@ -164,26 +167,13 @@ const blocked = computed(() => {
   if (occupied.value.has(d.id)) return '其他工作表已使用这款，请换一款。'
   if (hasBookQuotes(d)) return '画册含独立报价或组合引用，请换一款，或在画册工作台核对。'
   if (!['ready', 'failed'].includes(d.state)) return '这款暂不可用，请在画册工作台查看状态。'
-  const other = Object.entries(entry.book?.rows ?? {}).find(
-    ([k, m]) => m.candidate === d.id && +k !== current.value && !siblings.value.includes(+k),
-  )
-  if (other)
-    return +other[0] < 0
-      ? '这款已拆为独立商品，请在拆款中核对。'
-      : '第 ' + other[0] + ' 行的其他商品已关联这款，请换一款。'
-  if (match.value && !attached.value) return '本行已有匹配。要更换，请先解除原匹配。'
-  if (
-    attached.value &&
-    Object.values(attached.value.pictures).some(
-      (p) => p.role !== 'style' && (!p.targets.length || p.targets.some((n) => !siblings.value.includes(n))),
-    )
-  )
-    return '请在选图与裁剪中指定图片适用的规格行。'
-  return ''
+  return bookLinkIssue(entry.book, current.value!, d.id, siblings.value, !!(attached.value?.photosOnly || visual.value))
 })
 const reason = computed(() => {
   const c = chosen.value
   if (!c) return recommendation.value?.reason || '请选择画册商品'
+  if (attached.value?.photosOnly) return '按图匹配 · 保留 Excel 资料'
+  if (visual.value) return recommendation.value!.reason
   if (recommendation.value?.series && recommendation.value.suggestion === choice.value)
     return recommendation.value.reason
   if (c.conflicts.length) return c.conflicts.map((k) => fields[k]).join('、') + '不同'
@@ -215,8 +205,9 @@ const canSplit = computed(() => {
 function selectPicture(id: string) {
   if (!valid.value || usedElsewhere.value.has(id)) return
   run('关联画册图', async () => {
-    await linkCurrent()
+    const m = await linkCurrent(!!visual.value)
     picture(id)
+    if (m.photosOnly && !Object.keys(m.pictures).length) remove(m.sourceRow)
   })
 }
 const valid = computed(() => !!chosen.value && !blocked.value)
@@ -237,18 +228,27 @@ function pick(id?: string) {
   unmatched.value = false
   content.value?.scrollTo({ top: 0 })
 }
+let manual = false
 function choose(id: string) {
+  manual = true
   if (id !== choice.value && canStage.value) decline(current.value!, choice.value)
   pick(id)
 }
 function select(n?: number, id?: string) {
   current.value = n
+  manual = !!id
   finished.value = false
   scores.value = {}
   notice.value = ''
   error.value = ''
   pick(id || match.value?.candidate || manualChoice.value || automatic.value)
 }
+watch(() => recommendation.value?.visual, (hit) => {
+  if (hit && !manual && !match.value && !manualChoice.value && !finished.value) {
+    if (choice.value !== hit.candidate) pick(hit.candidate)
+    pageNo.value = hit.page
+  }
+})
 function focusQueue() {
   later.value.clear()
   settings.value = false
@@ -446,11 +446,12 @@ function confirm() {
 }
 function saveCrop(f: Frame, use: boolean) {
   run('保存到画册', async () => {
+    const photosOnly = !!visual.value
     if (selected.value.length) await linkCurrent()
     const id = await crop(f)
     if (use) {
       if (!valid.value || usedElsewhere.value.has(id)) throw Error('请重新核对图片归属')
-      const m = await linkCurrent()
+      const m = await linkCurrent(photosOnly)
       m.pictures[id] = { role: 'style', targets: [], primary: m.pictures[id]?.primary ?? false }
       m.checked = false
     }
@@ -461,17 +462,18 @@ function saveCrop(f: Frame, use: boolean) {
 }
 function changePhoto(photo?: RelatedPhoto, id?: string, type?: GalleryRole) {
   if (!valid.value || !current.value || (id && usedElsewhere.value.has(id))) return
+  if (photo && canStage.value) return setPhoto({ ...photo, role: type || photo.role }, !!type)
   if (id) {
     run('更新画册图', async () => {
-      const m = await linkCurrent()
+      const m = await linkCurrent(!!visual.value)
       const confirmed = m.checked
       if (!type) picture(id)
       else if (m.pictures[id]) role(m.pictures[id], type)
       else m.pictures[id] = { role: type, primary: false, targets: type === 'style' ? [] : [m.sourceRow] }
       m.checked = confirmed
+      if (m.photosOnly && !Object.keys(m.pictures).length) remove(m.sourceRow)
     })
-  } else if (photo && canStage.value) setPhoto({ ...photo, role: type || photo.role }, !!type)
-  else if (photo && type) useSupplement(photo.page, photo.asset.id, type)
+  } else if (photo && type) useSupplement(photo.page, photo.asset.id, type)
 }
 function useSupplement(page: number, source: string, type: GalleryRole) {
   if (!valid.value || !current.value) return
@@ -483,10 +485,11 @@ function useSupplement(page: number, source: string, type: GalleryRole) {
     return
   }
   run('保存画册图片', async () => {
+    const photosOnly = !!visual.value
     const confirmed = attached.value?.checked
     const id = await supplementId(page, source, type)
     if (!valid.value || !current.value || usedElsewhere.value.has(id)) throw Error('请重新核对图片归属')
-    const m = await linkCurrent()
+    const m = await linkCurrent(photosOnly)
     if (m.pictures[id]) throw Error('图片归属已变化，请重新核对')
     m.pictures[id] = { role: type, targets: type === 'style' ? [] : [current.value], primary: false }
     m.checked = !!confirmed
@@ -511,22 +514,18 @@ function similar() {
   const src = anchor.value?.src
   if (!src) return
   run('比对图片', async () => {
-    const reference = await fingerprint(src)
-    const t = task.value!,
-      values: Record<string, number> = {}
-    for (const d of pending.value) {
-      if (stop.value) break
-      const p = d.item.form.pictures[0]
-      const r = t.book.workspace?.references?.[d.item.key]?.[0]
-      const a = (r && pages.value.get(r.page)?.images[r.image]) || pages.value.get(d.item.pages[0])?.thumbnail
-      const src = p ? single.image(p.id) : a && pdf.image(t, a.id)
-      if (!src) continue
-      const score = similarity(reference, await fingerprint(src))
-      if (score != null) values[d.id] = score
+    const controller = new AbortController()
+    const cancel = watch(stop, () => controller.abort(), { flush: 'sync' })
+    try {
+      const values = await rankBook(task.value!, src, controller.signal, bookIndex)
+      if (stop.value) return
+      if (!Object.keys(values).length) throw Error('没有可比对的商品图，请手动选择画册商品')
+      scores.value = values
+      changing.value = true
+      content.value?.scrollTo({ top: 0 })
+    } finally {
+      cancel()
     }
-    scores.value = values
-    changing.value = true
-    content.value?.scrollTo({ top: 0 })
   })
 }
 </script>
@@ -577,13 +576,13 @@ function similar() {
             <template v-else>
               <div class="bar title">
                 <h2>{{ [...new Set([sheet.externalCode,sheet.productName].filter(Boolean))].join(' ')||'第 '+current+' 行' }}</h2>
-                <span class="pill" :class="{uncertain:!simple}">{{ reason }}</span>
+                <span class="pill" :class="{uncertain:!simple && !visual && !attached?.photosOnly}">{{ reason }}</span>
                 <div class="bar push">
                   <n-button v-if="chosen" size="small" @click="changing=!changing">{{ changing?'收起选择':'换一款' }}</n-button>
                   <n-button size="small" :aria-expanded="advanced" @click="advanced=!advanced;panel=''">{{ advanced?'收起操作':'更多操作' }}</n-button>
                 </div>
               </div>
-              <div class="bar chooser" v-if="!chosen||changing">
+              <div class="bar chooser" v-if="!chosen||changing" :inert="scanning">
                 <n-select class="grow" filterable :value="choice" :options="options" placeholder="从画册选择商品，输入型号、品名或页码搜索" @update:value="choose" />
                 <n-checkbox v-model:checked="unmatched">只看未关联</n-checkbox>
                 <n-button v-if="anchor?.src" size="small" @click="similar">按首图排序</n-button>
@@ -611,8 +610,11 @@ function similar() {
                 <n-button size="small" @click="pick(match.candidate)">查看原匹配</n-button>
                 <n-button v-if="!entry.locked.has(current)" size="small" @click="remove(current)">解除原匹配</n-button>
               </div>
-              <div v-if="recommendation?.series && recommendation.suggestion===choice" class="alert">
-                这款画册图只能关联一个型号，请按尺寸和材质核对。<button class="action" @click="expand('fields')">核对规格</button>
+              <div v-if="visual || attached?.photosOnly" class="progress">
+                只补充勾选的图片，型号、尺寸和报价沿用 Excel。取消勾选只影响当前行。
+              </div>
+              <div v-else-if="recommendation?.series && recommendation.suggestion===choice" class="alert">
+                画册仅标注系列号，请按图片、尺寸和材质核对。<button class="action" @click="expand('fields')">核对规格</button>
               </div>
               <div v-else-if="conflict" class="alert">
                 <div v-for="k in chosen?.conflicts" :key="k">{{ fields[k] }}待核对 · Excel「{{ sheet[k] }}」 / 画册「{{ chosen?.facts[k] || '未填写' }}」</div>
@@ -621,16 +623,17 @@ function similar() {
               <div v-if="sizeInMaterial(sheet.materialTags)" class="alert">材质列疑似填入尺寸，请核实尺寸单位、材质和报价。</div>
               <BookResults
                 v-if="draft" :key="current+':'+draft.id" :task="task" :draft="draft" :attached="attached"
-                :suggestion="suggested?.asset" :alternatives="alternatives" :selected="selected" :needs-review="needsReview" :unavailable="usedElsewhere" :disabled="!valid || !!busy"
+                :visual="visual" :suggestion="visual?.asset || suggested?.asset" :alternatives="alternatives" :selected="selected" :needs-review="needsReview" :unavailable="usedElsewhere" :disabled="!valid || !!busy || scanning"
                 :loading="comparing||loading" :empty="photoReason" :roles="roles" :browsing="panel==='gallery'" :has-original="!!anchor"
                 @change="changePhoto" @browse="expand('gallery')" @crop="expand('photo')"
               />
+              <div v-else-if="scanning" class="summary">正在比对已读页面中的商品图片…</div>
               <div v-else class="summary">已读页面没有明确的同款图片，保留 Excel 资料。<n-button size="small" @click="settings=true">补读画册</n-button></div>
               <div v-if="advanced || panel" ref="tools" class="additional">
                 <BookGallery
                   v-if="panel==='gallery' && draft" :key="draft.id" :task="task" :draft="draft" :selected="attached?.pictures" :staged="selected"
                   :unavailable="usedElsewhere" :disabled="!valid || !!busy"
-                  @use="useSupplement" @remove="picture" @unstage="p=>setPhoto(p,false)" @more="settings=true"
+                  @use="useSupplement" @remove="selectPicture" @unstage="p=>setPhoto(p,false)" @more="settings=true"
                 />
                 <nav class="bar" v-if="advanced">
                   <button
@@ -713,7 +716,7 @@ function similar() {
                         >
                           主图
                         </n-checkbox>
-                        <n-button text @click="picture(String(id))">移除</n-button>
+                        <n-button text @click="selectPicture(String(id))">移除</n-button>
                       </div>
                     </template>
                     <BookCropPanel :key="draft.id" :initial="suggested?.asset.id" :task="task" :draft="draft" :disabled="!!busy||!!blocked" v-model="pageNo" @crop="saveCrop" />
@@ -780,7 +783,7 @@ function similar() {
                 <template #trigger><n-button text>解除匹配</n-button></template>
                 解除此行匹配和选图，已采用的字段值会保留。
               </n-popconfirm>
-              <template v-if="valid && !attached?.checked && (!selected.length || needsReview) && (!canStage || !scanning)">
+              <template v-if="valid && !scanning && !attached?.checked && (!selected.length || needsReview) && (!visual || needsReview)">
                 <n-button text @click="advance(false)">稍后处理</n-button>
                 <n-button @click="confirm">{{ selectedIds.length || selected.length?'确认本款及选图':'仅确认匹配' }}</n-button>
               </template>

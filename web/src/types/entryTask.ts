@@ -107,6 +107,7 @@ export interface EntryMediaJob {
 }
 
 export interface BookMatch {
+  photosOnly?: boolean
   depthPage?: number
   depthMm?: number
   originalQuoteVerified?: boolean

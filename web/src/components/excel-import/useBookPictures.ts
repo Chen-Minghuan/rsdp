@@ -6,6 +6,7 @@ import { getBookRowImages } from './rowImages'
 import { pdf } from '@/api/pdfEntry'
 import { frame, sameBox } from '@/utils/pdfEntry'
 import { explainPhoto } from '@/utils/bookPhoto'
+import type { VisualHit } from '@/utils/bookVisualMatch'
 import { fullBox, readablePages, type GalleryRole } from '@/utils/bookGallery'
 import { prepareBookPicture } from '@/utils/bookAdoption'
 import type { Asset, Task, Draft, Workspace, Frame } from '@/types/pdfEntry'
@@ -24,6 +25,8 @@ export function useBookPictures(
   unavailable: Ref<boolean>,
   error: Ref<string>,
   active: Ref<boolean>,
+  visual?: Ref<VisualHit | undefined>,
+  scanning?: Ref<boolean>,
 ) {
   const entry = useEntryTask()
   const excel = useExcelImportStore()
@@ -113,7 +116,7 @@ export function useBookPictures(
     () =>
       new Set(
         siblings.value
-          .filter((n) => n !== current.value)
+          .filter((n) => n !== current.value && !(entry.book?.rows[n]?.photosOnly && (visual?.value || attached.value?.photosOnly)))
           .flatMap((n) => Object.keys(entry.book?.rows[n]?.pictures ?? {})),
       ),
   )
@@ -124,7 +127,8 @@ export function useBookPictures(
     )
     return eligible.find((p) => selectedIds.value.includes(p.id)) ?? (eligible.length === 1 ? eligible[0] : undefined)
   })
-  watch([active, draft, page, anchor, loading, stored], async ([visible, d, p, a, wait, saved], _, cleanup) => {
+  const compare = computed(() => active.value && !visual?.value && !scanning?.value)
+  watch([compare, draft, page, anchor, loading, stored], async ([visible, d, p, a, wait, saved], _, cleanup) => {
     const ctrl = new AbortController()
     cleanup(() => ctrl.abort())
     suggested.value = undefined

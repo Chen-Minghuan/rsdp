@@ -4,15 +4,18 @@ import { ref, effectScope, nextTick, type EffectScope } from 'vue'
 import { useExcelImportStore } from '@/stores/excelImport'
 import { useEntryTask } from '@/stores/entryTask'
 import { pdf } from '@/api/pdfEntry'
-import { candidate } from '@/utils/pdfEntry'
+import { candidate, frame } from '@/utils/pdfEntry'
+import * as visual from '@/utils/bookVisual'
 import type { Draft, Frame, Hint, Page, Task, Workspace } from '@/types/pdfEntry'
 import { useBookQueue } from './useBookQueue'
 import { useBookAdoption } from './useBookAdoption'
+import { rankBook } from './scanBook'
 
 vi.mock('@/api/entryTask', () => ({}))
 vi.mock('@/api/product', () => ({}))
 vi.mock('@/api/pdfEntry', () => ({
   pdf: {
+    image: (_: Task, id: string) => id,
     crop: vi.fn(async (_: Task, f: Frame) => ({ id: 'pic-' + f.source, hash: 'out-' + f.source })),
     save: vi.fn(async (t: Task, drafts: Draft[], workspace: Workspace) => ({
       ...t, revision: t.revision + 1, drafts, book: { ...t.book, workspace },
@@ -25,7 +28,10 @@ beforeEach(() => {
   setActivePinia(createPinia())
   scope = effectScope()
 })
-afterEach(() => scope.stop())
+afterEach(() => {
+  scope.stop()
+  vi.restoreAllMocks()
+})
 
 function setup(compact = false) {
   const excel = useExcelImportStore(),
@@ -97,6 +103,106 @@ function setup(compact = false) {
   }
   return { task, plans, entry, excel, current, choice, open }
 }
+
+function mockPhotos(levels: Record<string, number>) {
+  const excel = useExcelImportStore()
+  for (const [i, thumbnailBase64] of ['square', 'long', 'shared', 'shared'].entries()) {
+    excel.previewData[i].images = [{ imageKey: String(i), columnHeader: '图片', primaryCandidate: true, thumbnailBase64 }]
+  }
+  return vi.spyOn(visual, 'readVisual').mockImplementation(async (src) => {
+    const level = levels[src.split('?')[0]]
+    if (level != null) return { ratio: 1, pixels: Float32Array.of(level) }
+  })
+}
+
+it('图片优先于冲突的完整型号，系列共图只读和裁剪一次，分别保存到各行', async () => {
+  const { plans, task, open, entry, current, choice } = setup()
+  const read = mockPhotos({ square: 60, long: 10, shared: 180, image0: 10, image1: 60, image2: 180 })
+  await open()
+  expect(read.mock.calls.filter(([src]) => src === 'shared')).toHaveLength(1)
+  expect(await rankBook(task.value, 'square', new AbortController().signal, plans.index))
+    .toEqual({ B1101: 50, B1102: 100, B1104: 0 })
+  expect(read.mock.calls.filter(([src]) => src.endsWith('?thumbnail=true'))).toHaveLength(3)
+  expect(plans.adopted.value.size).toBe(4)
+  current.value = 5
+  choice.value = 'B1104'
+  const photo = plans.selected.value[0]
+  plans.setPhoto(photo, false)
+  expect(plans.adopted.value.has(5)).toBe(false)
+  expect(plans.adopted.value.has(6)).toBe(true)
+  plans.setPhoto(photo, true)
+  await plans.apply(vi.fn())
+  expect(pdf.crop).toHaveBeenCalledTimes(3)
+  expect(Object.values(entry.book!.rows).map(m => m.candidate)).toEqual(['B1102', 'B1101', 'B1104', 'B1104'])
+  for (const n of [5, 6]) {
+    expect(entry.book!.rows[n]).toMatchObject({
+      checked: true, sourceRow: n, photosOnly: true, pictures: { 'pic-image2': { role: 'style' } },
+    })
+  }
+  await vi.waitFor(() => expect(plans.scanning.value).toBe(false))
+  plans.decline(5, 'B1104')
+  delete entry.book!.rows[5]
+  expect(plans.selected.value).toEqual([])
+  expect(plans.canStage.value).toBe(true)
+  plans.setPhoto(photo, true)
+  await plans.apply(vi.fn())
+  expect(pdf.crop).toHaveBeenCalledTimes(3)
+  expect(entry.book!.rows[5].checked).toBe(true)
+})
+
+it('已核实画册的手选匹配图仍可共用，不能与整款混用', async () => {
+  const { plans, task, current, choice, open, entry } = setup()
+  task.value.drafts[2].item.verified = true
+  mockPhotos({ shared: 180, image2: 180 })
+  await open()
+  current.value = 5
+  choice.value = 'B1104'
+  expect(plans.selected.value).toHaveLength(0)
+  const first = await plans.linkCurrent(true)
+  first.pictures.saved = { role: 'style', targets: [], primary: false }
+  expect(first.photosOnly).toBe(true)
+  current.value = 6
+  await expect(plans.linkCurrent()).rejects.toThrow('整款关联')
+  expect(entry.book!.rows[6]).toBeUndefined()
+  expect((await plans.linkCurrent(true)).photosOnly).toBe(true)
+})
+
+it('两款不同图片得分过近时，型号完全一致也留给人工核对', async () => {
+  const { plans, open } = setup()
+  mockPhotos({ square: 60, image0: 60, image1: 61 })
+  await open()
+  expect(plans.adopted.value.has(3)).toBe(false)
+  expect(plans.canStage.value).toBe(false)
+})
+
+it('同一素材跨页复用时按厂号定位来源页，不让第一页的选框覆盖其他款', async () => {
+  const { plans, task, open, entry } = setup()
+  const book = task.value.book
+  const image = book.pages[0].images[0]
+  book.pages[1].images = [image]
+  book.workspace = {
+    page: 1, handled: [1, 2], skipped: [],
+    frames: [{ ...frame(1, image.id, { x: 0, y: 0, width: 1, height: 1 }), owner: 1 }],
+  }
+  const read = mockPhotos({ square: 60, long: 60, shared: 60, image0: 60 })
+  await open()
+  expect(read.mock.calls.filter(([src]) => src.startsWith('image0?'))).toHaveLength(1)
+  expect([...plans.adopted.value.keys()]).toEqual([3, 4])
+  await plans.apply(vi.fn())
+  expect(entry.book!.rows[3].candidate).toBe('B1101')
+  expect(entry.book!.rows[4].candidate).toBe('B1102')
+  expect(vi.mocked(pdf.crop).mock.calls.map(([, f]) => f.page)).toEqual([1, 2])
+})
+
+it('整页扫描图即使与 Excel 首图相同也不自动采纳', async () => {
+  const { plans, task, open } = setup()
+  task.value.book.pages[0].images[0].matrix = [960, 0, 0, 540, 0, 0, 960, 540, 0.5, 0.5]
+  const read = mockPhotos({ square: 60, image0: 60 })
+  await open()
+  expect(read.mock.calls.some(([src]) => src.startsWith('image0?'))).toBe(false)
+  expect(plans.adopted.value.has(3)).toBe(false)
+})
+
 it('整表预选唯一命中行，系列尾号不自动关联；改用途、取消和清除预选互不覆盖', async () => {
   const { plans, current, choice, open, entry } = setup()
   await open()

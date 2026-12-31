@@ -1,10 +1,12 @@
 import { compareBook, fields, normal, sizeInMaterial, type Facts } from './entryBook'
+import type { VisualHit } from './bookVisualMatch'
 
 type SheetRow = { row: number; facts: Facts; combined?: boolean }
 type BookItem = { id: string; variants: Facts[]; unavailable?: boolean }
 export type BookMatch = {
   kind: 'exact' | 'review' | 'none'
   suggestion?: string
+  visual?: VisualHit
   series?: string
   reason: string
 }
@@ -15,7 +17,7 @@ function indexItem(index: Index, key: string, item: BookItem) {
   if (key) index.set(key, index.has(key) ? null : item)
 }
 
-/** 按型号优先匹配。每次只比对唯一候选，避免逐行遍历全册或反复扫描同名款。 */
+/** 建立型号、品名的文字候选索引，供图片未命中的行使用。 */
 export function matchSheet(rows: SheetRow[], candidates: BookItem[]): Map<number, BookMatch> {
   const codes: Index = new Map()
   const names: Index = new Map()

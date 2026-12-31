@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest'
-import { normal, depthMm, depthComparison, compareBook, similarity, suggestedBook, variantFacts, bookPrices, splitKey, bookTextOptions, occupiedByOthers, bookIdentity, sizeInMaterial } from './entryBook'
+import { normal, depthMm, depthComparison, compareBook, suggestedBook, variantFacts, bookPrices, splitKey, bookTextOptions, occupiedByOthers, bookIdentity, sizeInMaterial } from './entryBook'
 import { addPage, candidate, orderedImages } from './pdfEntry'
 import type { Draft, Page, Workspace } from '@/types/pdfEntry'
 import type { EntryBook, EntryTask } from '@/types/entryTask'
@@ -175,10 +175,7 @@ it('同款尺寸冲突不被同名或相似图抵消', () => {
   expect(compareBook(sheet, { ...pdf, dimensions: '2.4×0.9×0.8米' }).same).toContain('dimensions')
   expect(compareBook(sheet, pdf).score).toBeGreaterThan(compareBook(sheet, { ...pdf, externalCode: 'P03B' }, 100).score)
 })
-it('单色和缺图不会产生虚假的满分', () => {
-  expect(similarity([0, 0], [0, 0])).toBeUndefined()
-  expect(similarity([10, -20], [1, -2])).toBe(100)
-  expect(similarity([1, 1], [1, -1])).toBe(0)
+it('缺少文字线索不产生虚假的匹配分', () => {
   expect(compareBook({}, {}).score).toBe(0)
 })
 

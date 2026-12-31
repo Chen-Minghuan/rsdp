@@ -6,12 +6,14 @@ import { single } from '@/api/singleEntry'
 import type { Task, Draft } from '@/types/pdfEntry'
 import type { BookMatch } from '@/types/entryTask'
 import { savedOriginal, type GalleryRole } from '@/utils/bookGallery'
-import { relatedPhotos, type RelatedPhoto } from '@/utils/bookRelated'
+import { relatedPhotos, visualPhotos, type RelatedPhoto } from '@/utils/bookRelated'
+import type { VisualHit } from '@/utils/bookVisualMatch'
 
 const props = defineProps<{
   task: Task
   draft: Draft
   attached?: BookMatch
+  visual?: VisualHit
   suggestion?: RelatedPhoto['asset']
   alternatives: RelatedPhoto['asset'][]
   selected: RelatedPhoto[]
@@ -44,8 +46,9 @@ const cards = computed(() => {
   const result: Card[] = []
   const choices = new Map(props.selected.map((p) => [p.asset.id, p]))
   const related = relatedPhotos(task, draft, props.suggestion, props.alternatives)
-  const sources = new Map(related.map((p) => [p.asset.id, p]))
-  for (const p of props.selected) if (!sources.has(p.asset.id)) sources.set(p.asset.id, p)
+  const matched = props.visual ? visualPhotos(task, draft, props.visual) : []
+  const sources = new Map(matched.map((p) => [p.asset.id, p]))
+  for (const p of [...related, ...props.selected]) if (!sources.has(p.asset.id)) sources.set(p.asset.id, p)
   const shown = new Set<string>()
   for (const [key, p] of sources) {
     const id = savedOriginal(task, draft, p.page, key)

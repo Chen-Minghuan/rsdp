@@ -29,7 +29,7 @@ class EntryBook {
     private final JdbcTemplate db;
     private final ObjectMapper json;
 
-    record Source(PdfEntry.Book book,Map<UUID,PdfEntry.Candidate> candidates) {}
+    record Source(PdfEntry.Book book,Map<UUID,PdfEntry.Candidate> candidates,Set<UUID> photosOnly) {}
 
     void release(String id) {
         release(id,null);
@@ -151,7 +151,9 @@ class EntryBook {
                 factory,link.task(),factory)!=1) throw new BusinessException("画册与工作簿工厂不一致");
         var index=new HashMap<Integer,Integer>();
         for (int i=0;i<groups.size();i++) for(int row:groups.get(i).rows()) index.put(row,i);
-        var owners=new HashMap<UUID,Integer>();
+        // 图像匹配只借用图片。同一批次允许多款共图，不能同时将来源当作独立拆款或整款关联。
+        record Claim(boolean photosOnly,int group) {}
+        var owners=new HashMap<UUID,Claim>();
         var priorRows=historyTargets(batch).keySet();
         var skipped=form.settings().getSkipRows();
         for (int i=0;i<groups.size();i++) {
@@ -168,8 +170,11 @@ class EntryBook {
                 || form.references()!=null && form.references().containsKey(m.sourceRow()))
                 throw new BusinessException("画册只能关联参与录入的工作表原始行，排除或复用前请解除关联");
             int group=row<0?row:index.get(row);
-            Integer prior=owners.putIfAbsent(m.candidate(),group);
-            if (prior!=null && prior!=group) throw new BusinessException("同一画册商品只能关联同款规格");
+            if (m.photosOnly() && (row<0 || m.pictures()==null || m.pictures().isEmpty()))
+                throw new BusinessException("按图匹配须为工作表原行选图");
+            var claim=new Claim(m.photosOnly(),m.photosOnly()?0:group);
+            var prior=owners.putIfAbsent(m.candidate(),claim);
+            if (prior!=null && !prior.equals(claim)) throw new BusinessException("同一画册商品只能关联同款规格");
             if (prior==null && db.update("""
                 UPDATE product_entry_draft SET joined_by=? WHERE task_id=? AND draft_id=?
                 AND state IN ('ready','failed') AND joined_by IS NULL
@@ -220,10 +225,12 @@ class EntryBook {
         var book=lock(form);
         var candidates=new LinkedHashMap<UUID,PdfEntry.Candidate>();
         var chosen=new HashSet<UUID>();
+        var photosOnly=new HashSet<UUID>();
         for(int row:rows) {
             Match m=link.rows().get(row);
             if (m==null) continue;
             if (!m.checked()) throw new BusinessException("请核实画册归属");
+            if (m.photosOnly()) photosOnly.add(m.candidate());
             var c=candidates.computeIfAbsent(m.candidate(),key->{
                 var payload=db.queryForList("""
                     SELECT payload_cipher FROM product_entry_draft WHERE draft_id=? AND task_id=? AND joined_by=?
@@ -250,7 +257,7 @@ class EntryBook {
             } else if (m.pictures()!=null) for(var pic:m.pictures().entrySet()) {
                 var p=pic.getValue();
                 if (p==null || p.role()==null || !Set.of("style","variant","scene","dimension","module","bundle","detail").contains(p.role())
-                    || p.targets()==null || !rows.containsAll(p.targets()) || !chosen.add(pic.getKey())
+                    || p.targets()==null || !rows.containsAll(p.targets()) || !m.photosOnly() && !chosen.add(pic.getKey())
                     || p.targets().size()!=new HashSet<>(p.targets()).size()
                     || "style".equals(p.role())!=p.targets().isEmpty()
                     || p.primary() && !Set.of("style","variant").contains(p.role()))
@@ -261,7 +268,7 @@ class EntryBook {
                         throw new BusinessException("同一范围只能有一张主图");
             }
         }
-        return new Source(book,candidates);
+        return new Source(book,candidates,photosOnly);
     }
 
     private void verifyImage(String task,PdfEntry.Candidate c,UUID id) {
@@ -286,6 +293,7 @@ class EntryBook {
             .put("name",c.form().productName()).put("candidate",m.candidate().toString())
             .put("ruleVersion",1).put("checked",true).put("operator",owner());
         book.set("pages",json.valueToTree(c.pages()));
+        if (m.photosOnly()) book.put("photosOnly",true);
         if (m.depthMm()!=null) book.put("manualDepthMm",m.depthMm()).put("depthPage",m.depthPage());
         var hints=book.putArray("pageHints");
         for (var page:source.book().pages()) if (c.pages().contains(page.number()))
@@ -297,17 +305,26 @@ class EntryBook {
             .put("material",v.material()).put("color",v.color());
     }
 
-    String image(String target,UUID id,UUID draft) {
+    String image(String target,UUID id,UUID draft,String sharedBatch) {
         var data=media.data(id);
         var existing=db.queryForList("SELECT image_id FROM image_assets WHERE rspu_id=? AND content_hash=? AND deleted_at IS NULL",
             String.class,target,data.hash());
         if (existing.isEmpty()) {
-            if (!db.queryForList("SELECT 1 FROM image_assets WHERE content_hash=? AND deleted_at IS NULL LIMIT 1",
-                    data.hash()).isEmpty()) throw new BusinessException("画册图已在其他商品使用，请核对重复来源");
+            checkSharedImage(data.hash(),sharedBatch);
             return media.create(target,data,draft);
         }
         db.update("INSERT INTO image_occurrence VALUES(?,?,?,?::jsonb)",UUID.randomUUID(),draft,existing.getFirst(),data.locator());
         return existing.getFirst();
+    }
+
+    // 仅允许复用同一录入任务的图片，不能凭相同的文件内容关联其他批次的来源。
+    void checkSharedImage(String hash,String sharedBatch) {
+        if (Boolean.TRUE.equals(db.queryForObject("""
+                SELECT EXISTS (SELECT FROM image_assets a WHERE a.content_hash=? AND a.deleted_at IS NULL
+                    AND NOT EXISTS (SELECT FROM image_occurrence o JOIN product_entry_draft d USING(draft_id)
+                        WHERE o.image_id=a.image_id AND d.task_id=?))
+                """,Boolean.class,hash,sharedBatch)))
+            throw new BusinessException("图片已在其他商品使用，请核对重复来源");
     }
 
     ProductEntryLedger.Written split(EntryTaskRequest form,int row,Source source,UUID draft) {
@@ -322,13 +339,24 @@ class EntryBook {
         mapping.setFactoryCode(form.settings().getDefaultFactoryCode());
         factoryMappings.saveMappingForEntry(mapping);
         media.apply(task,result.target(),result.variants(),draft);
-        complete(source,result.target());
+        complete(source,result.target(),form,draft);
         return new ProductEntryLedger.Written(result.target(),"拆款仅建档，未复制原行报价");
     }
 
-    void complete(Source source,String target) {
-        if (source!=null) for (UUID id:source.candidates().keySet())
-            if (db.update("UPDATE product_entry_draft SET target_id=?,state='done',note='联合录入完成' WHERE draft_id=? AND target_id IS NULL",
+    void complete(Source source,String target,EntryTaskRequest form,UUID draft) {
+        if (source==null) return;
+        for (UUID id:source.candidates().keySet()) {
+            if (source.photosOnly().contains(id)) {
+                // 当前商品的结果在返回后才落账。部分提交或失败时保留其他行占用，最后一行成功才释放。
+                var rows=form.book().rows().entrySet().stream().filter(e->id.equals(e.getValue().candidate()))
+                    .map(Map.Entry::getKey).toArray(Integer[]::new);
+                db.update("""
+                    UPDATE product_entry_draft p SET joined_by=NULL WHERE p.draft_id=? AND p.joined_by=?
+                    AND NOT EXISTS (SELECT FROM product_entry_draft d WHERE d.task_id=p.joined_by
+                        AND d.draft_id<>? AND d.target_id IS NULL AND d.source_rows && ?)
+                    """,id,form.settings().getBatchId(),draft,rows);
+            } else if (db.update("UPDATE product_entry_draft SET target_id=?,state='done',note='联合录入完成' WHERE draft_id=? AND target_id IS NULL",
                     target,id)!=1) throw new BusinessException(409,"画册商品已处理");
+        }
     }
 }

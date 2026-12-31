@@ -1,4 +1,4 @@
-import { computed, ref, type Ref } from 'vue'
+import { computed, ref, shallowRef, type Ref } from 'vue'
 import { useEntryTask } from '@/stores/entryTask'
 import { useExcelImportStore } from '@/stores/excelImport'
 import {
@@ -11,6 +11,7 @@ import {
   type Field,
 } from '@/utils/entryBook'
 import { matchSheet } from '@/utils/bookMatches'
+import type { VisualHit } from '@/utils/bookVisualMatch'
 import { mappedRowHeader } from '@/utils/excelFields'
 import type { Task } from '@/types/pdfEntry'
 import type { PreviewDataRow } from '@/types/product'
@@ -101,12 +102,27 @@ export function useBookQueue(task: Ref<Task | undefined>, current: Ref<number | 
       }
     }),
   )
-  const results = computed(() =>
-    matchSheet(
+  const visuals = shallowRef(new Map<number, VisualHit | null>())
+  const results = computed(() => {
+    const matches = matchSheet(
       rows.value.map((r) => ({ row: r.rowIndex, facts: facts.value.get(r.rowIndex)!, combined: !!combinedFor(r) })),
       items.value,
-    ),
-  )
+    )
+    for (const [n, visual] of visuals.value) {
+      if (!matches.has(n) || entry.book?.rows[n]) continue
+      if (!visual) {
+        matches.set(n, { kind: 'review', suggestion: matches.get(n)?.suggestion, reason: '多款图片相似，请核对' })
+        continue
+      }
+      matches.set(n, {
+        kind: 'exact',
+        suggestion: visual.candidate,
+        visual,
+        reason: '图片相似度 ' + Math.round(visual.score) + '% · 第 ' + visual.page + ' 页',
+      })
+    }
+    return matches
+  })
   const thumbnails = computed(() =>
     bookThumbnails(excel.mappingResponse?.batchId ?? '', rows.value, groups.value, excel.rowImageOverrides, entry.specs),
   )
@@ -148,7 +164,7 @@ export function useBookQueue(task: Ref<Task | undefined>, current: Ref<number | 
           .join(' · ')
         return { d, value: d.id, label, ...best }
       })
-      .sort((a, b) => b.score - a.score),
+      .sort((a, b) => (b.similarity ?? -1) - (a.similarity ?? -1) || b.score - a.score),
   )
   return {
     occupied,
@@ -159,6 +175,7 @@ export function useBookQueue(task: Ref<Task | undefined>, current: Ref<number | 
     pages,
     group,
     groups,
+    visuals,
     facts,
     results,
     rows,

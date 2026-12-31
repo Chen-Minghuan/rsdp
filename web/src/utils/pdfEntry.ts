@@ -205,15 +205,25 @@ export function sourceOptions(page: Page) {
   return options
 }
 
+function pageAreaRatio(page: Page, asset: Asset) {
+  if (!page.bounds || !asset.matrix) return 0
+  const [a, b, c, d] = asset.matrix
+  const area = page.bounds[2] * page.bounds[3]
+  return area > 0 ? Math.abs(a * d - b * c) / area : 0
+}
+
+/** 原位图也可能是整页扫描。按 PDF 绘制面积判定，不受旋转和原图像素尺寸影响。 */
+export function isPageBackground(page: Page, asset: Asset): boolean {
+  return pageAreaRatio(page, asset) >= 0.92
+}
+
 // 仅改变预览来源。多款、页底图、图标或重复绘制先展示整页。
 export function preferredOriginal(page?: Page) {
   if (!page?.preview || page.hints.length > 1 || !page.bounds || page.sampled?.length) return
-  const area = page.bounds[2] * page.bounds[3]
   const candidates = page.images.filter((a) => {
     if (!a.matrix || angledOriginal(a) || Math.min(a.width, a.height) < 320 || a.id === page.preview.id) return false
-    const [x, y, u, v, , , , , cx, cy] = a.matrix
-    const ratio = Math.abs(x * v - y * u) / area
-    return ratio >= 0.06 && ratio < 0.92 && cx > 0 && cx < 1 && cy > 0 && cy < 1
+    const cx = a.matrix[8], cy = a.matrix[9]
+    return pageAreaRatio(page, a) >= 0.06 && !isPageBackground(page, a) && cx > 0 && cx < 1 && cy > 0 && cy < 1
   })
   if (candidates.length === 1) return candidates[0]
 }

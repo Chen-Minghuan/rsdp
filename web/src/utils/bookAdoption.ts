@@ -8,6 +8,7 @@ import { fullBox, readablePages, savedFrame, type GalleryRole } from './bookGall
 export interface PhotoPlan {
   candidate: string
   photos: RelatedPhoto[]
+  photosOnly?: boolean
 }
 
 type Source = {
@@ -66,7 +67,7 @@ export async function applyBookPlans(
     else delete work.declinedPhotos[batch]
     dirty = true
   }
-  const claimed = new Set<string>()
+  const claimed = new Map<string, boolean>()
   const total = [...plans.values()].reduce((sum, p) => sum + p.photos.length, 0)
   let done = 0
   for (const [row, plan] of plans) {
@@ -78,11 +79,11 @@ export async function applyBookPlans(
       d.item.excluded ||
       !['ready', 'failed'].includes(d.state) ||
       hasBookQuotes(d) ||
-      claimed.has(d.id) ||
+      (claimed.has(d.id) && !(plan.photosOnly && claimed.get(d.id))) ||
       row <= 0
     )
       throw Error('第 ' + row + ' 行的画册归属已变化，请重新核对')
-    claimed.add(d.id)
+    claimed.set(d.id, !!plan.photosOnly)
     const pictures: BookMatch['pictures'] = {}
     for (const photo of plan.photos) {
       const { asset, page, role } = photo
@@ -98,6 +99,7 @@ export async function applyBookPlans(
       progress(++done, total)
     }
     matches[row] = { candidate: d.id, sourceRow: row, pictures, checked: true }
+    if (plan.photosOnly) matches[row].photosOnly = true
   }
   if (!alive()) throw Error('画册已变化，请重新打开')
   const saved = dirty ? await source.save(t, copy, work) : t

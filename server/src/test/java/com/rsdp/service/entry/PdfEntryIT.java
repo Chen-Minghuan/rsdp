@@ -132,6 +132,61 @@ class PdfEntryIT {
         return r;
     }
 
+    @Test void pictureMatchSharesImagesAcrossSeparateProductsWithoutConsumingTheirModelOrQuote() throws Exception {
+        var file=new ByteArrayOutputStream();
+        String sheetHash;
+        try (var workbook=new org.apache.poi.xssf.usermodel.XSSFWorkbook(new ByteArrayInputStream(jointWorkbook()))) {
+            var source=workbook.getSheetAt(0);
+            source.getRow(1).createCell(4).setCellValue("产品图片");
+            EntryMergedPhotoChecks.addPicture(source,2,4,480);
+            sheetHash=ContentHashes.sha256Hex(workbook.getAllPictures().getFirst().getData());
+            var row=workbook.getSheetAt(0).createRow(3);
+            row.createCell(0).setCellValue("IT"+UUID.randomUUID().toString().substring(0,8));
+            row.createCell(1).setCellValue("测试沙发");
+            row.createCell(2).setCellValue("2100*800*900");
+            row.createCell(3).setCellValue(1800);
+            workbook.write(file);
+        }
+        var sheet=sheetRequest(file.toByteArray());
+        String id=start().task();
+        var image=api.parse(id,1,1,0,false).getData().images().getFirst();
+        var small=ImageIO.read(new ByteArrayInputStream(api.thumbnail(id,image.id()).getBody()));
+        assertEquals(256,small.getHeight());
+        assertEquals(153,small.getWidth());
+        auth("stranger","ROLE_ADMIN");
+        assertThrows(BusinessException.class,()->api.thumbnail(id,image.id()));
+        auth("book","ROLE_ADMIN");
+        var pic=api.crop(id,2,new Crop(1,image.id(),new ProductBoundingBox(.1,0,.82,1),1)).getData();
+        var pdf=api.save(id,new Save(2,List.of(item(1,pic.id())),null)).getData();
+        var candidate=pdf.drafts().getFirst().id();
+        var gallery=Map.of(pic.id(),new EntryTaskRequest.Picture("style",List.of(),false));
+        var matches=new HashMap<Integer,EntryTaskRequest.Match>();
+        var book=new EntryTaskRequest.Book(id,pdf.revision(),matches);
+        matches.put(3,new EntryTaskRequest.Match(candidate,3,true,gallery,false,null,null,true));
+        matches.put(4,new EntryTaskRequest.Match(candidate,4,true,gallery));
+        assertThrows(BusinessException.class,()->entries.save(new EntryTaskRequest(0,sheet,Map.of(),null,false,false,book)));
+        matches.put(4,new EntryTaskRequest.Match(candidate,4,true,gallery,false,null,null,true));
+        var saved=entries.save(new EntryTaskRequest(0,sheet,Map.of(),null,false,false,book));
+        assertEquals(2,saved.drafts().size());
+        var targets=new HashSet<String>();
+        for (int i=0;i<2;i++) {
+            var ids=List.of(saved.drafts().get(i).id());
+            var plan=entries.preview(saved.id(),new EntryTaskRequest.Selection(saved.revision(),ids));
+            saved=entries.confirm(saved.id(),new EntryTaskRequest.Confirm(plan.token(),UUID.randomUUID()));
+            var done=saved.drafts().get(i);
+            assertEquals("done",done.state(),done.note());
+            assertTrue(targets.add(done.target()));
+            assertEquals(i==0,api.get(id).getData().drafts().getFirst().joined());
+            assertEquals(1,db.queryForObject("SELECT count(*) FROM image_assets WHERE rspu_id=? AND content_hash=?",
+                Integer.class,done.target(),pic.hash()));
+            // 有 Excel 商品图时沿用原封面，另一款缺图时才由画册图补位。
+            assertEquals(i==0?sheetHash:pic.hash(),db.queryForObject(
+                "SELECT content_hash FROM image_assets WHERE rspu_id=? AND is_primary",String.class,done.target()));
+            assertEquals(1,db.queryForObject("SELECT count(*) FROM rsku_supply WHERE rspu_id=?",Integer.class,done.target()));
+            assertEquals("true",db.queryForObject("SELECT plan_evidence->0->'book'->>'photosOnly' FROM rspu_variant WHERE rspu_id=?",String.class,done.target()));
+        }
+    }
+
     @Test void emptyTextAndRetryReturnOnlyValidatedNoMatch() throws Exception {
         models.resetAll();
         var sheet=sheetRequest(jointWorkbook());

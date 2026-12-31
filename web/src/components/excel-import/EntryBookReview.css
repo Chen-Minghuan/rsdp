@@ -154,7 +154,8 @@ nav button:hover {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.alert + .related {
+.alert + .related,
+.progress + .related {
   --photo-height: clamp(136px, 20dvh, 178px);
 }
 .progress {

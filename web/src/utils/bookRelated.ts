@@ -2,6 +2,7 @@ import type { Asset, Draft, Page, Task } from '@/types/pdfEntry'
 import { galleryAssets, galleryPages, readablePages, type GalleryRole } from './bookGallery'
 import { normal } from './entryBook'
 import { preferredOriginal } from './pdfEntry'
+import type { VisualHit } from './bookVisualMatch'
 
 export type RelatedPhoto = {
   page: number
@@ -39,7 +40,7 @@ function occupied(task: Task, draft: Draft, pages: Page[]) {
 }
 
 // 单型号介绍页的左右分栏，一侧为横向单品图，另一侧为通高局部图。按排版比例预填，允许人工调整。
-function pairedStyle(p: Page, originals: ReturnType<typeof galleryAssets>) {
+function pairedStyle(p: Page, originals: ReturnType<typeof galleryAssets>, matched?: Asset) {
   if (originals.length !== 2 || !p.bounds || p.sampled?.length) return
   const vertical = ((p.rotation || 0) + (p.correction || 0)) % 180 !== 0
   const height = p.bounds[vertical ? 2 : 3]
@@ -52,7 +53,8 @@ function pairedStyle(p: Page, originals: ReturnType<typeof galleryAssets>) {
   const left = columns.some(({ center }) => center > 0 && center < 0.4)
   const right = columns.some(({ center }) => center > 0.6 && center < 1)
   if (!left || !right) return
-  const detail = columns.some(({ asset, ratio }) => ratio >= 0.9 && ratio <= 1.1 && asset.height >= asset.width)
+  const detail = columns.some(({ asset, ratio }) =>
+    ratio >= 0.9 && ratio <= 1.1 && (asset.height >= asset.width || !!matched))
   if (detail)
     return columns.find(({ asset, ratio }) => ratio >= 0.25 && ratio <= 0.7 && asset.width > asset.height)?.asset
 }
@@ -78,7 +80,7 @@ export function relatedPhotos(
     const near = matches[0]?.image
     const matched = originals.find(({ asset }) => asset.id === suggestion?.id)?.asset
     const single = originals.length === 1 && preferredOriginal(p)
-    const pair = pairedStyle(p, originals)
+    const pair = pairedStyle(p, originals, matched)
     const clearPair =
       pair &&
       (!matched || pair === matched) &&
@@ -96,7 +98,7 @@ export function relatedPhotos(
           photos.push({ page, asset, role: 'style', auto: false, reason: '外观相近，请核对' })
         continue
       } else if (clearPair) {
-        const role = asset === pair ? 'style' : 'detail'
+        const role = asset === pair ? 'style' : asset.width > asset.height ? 'scene' : 'detail'
         photos.push({ page, asset, role, auto: true, reason: '按单款页版式预选' })
       } else if (single && single.id === asset.id) {
         photos.push({ page, asset, role: 'style', auto: true, reason: '本型号唯一单品图' })
@@ -116,4 +118,16 @@ export function relatedPhotos(
       if (asset.hash) hashes.add(asset.hash)
       return true
     })
+}
+
+/** 仅在命中单品的同一页补选明确配对的另一视图。相邻无标注的场景图仍由人工勾选。 */
+export function visualPhotos(task: Task, draft: Draft, hit: VisualHit): RelatedPhoto[] {
+  const photos: RelatedPhoto[] = []
+  for (const { page, asset } of hit.photos) {
+    photos.push({ page, asset, role: 'style', auto: true, reason: '图片匹配' })
+    const source = task.book.pages.find(p => p.number === page)
+    if (source?.images.length === 2 && source.hints.length === 1)
+      photos.push(...relatedPhotos(task, draft, asset).filter(p => p.auto && p.page === page && p.role !== 'style'))
+  }
+  return photos.filter((p, i) => photos.findIndex(other => other.asset.hash === p.asset.hash) === i)
 }

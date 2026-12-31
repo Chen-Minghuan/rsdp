@@ -2553,7 +2553,7 @@ scripts/test_product_entry.sh 默认使用临时 pgvector 和 WireMock。可设�
 | GET 根路径 | 本人画册 task、name、pages、saved、done、total |
 | GET /{id} | Task 含 task、revision、book、drafts、running。book.pages 仅含处理过的页。drafts 含 id、item、state、note、target、attempts |
 | POST /{id}/pages/{page} | 查询参数 revision、correction（0/90/180/270）、retry（默认 false）。返回 1 起算的页、text、preview、thumbnail、images、sampled、hints、failure。成功响应含已记录的失败页均使 revision 加一。失败可逐页重试，重解析不重写已编辑候选 |
-| GET /{id}/images/{source} | 当前任务的 PNG，禁止缓存。不能用来读取 PDF 文件 |
+| GET /{id}/images/{source} | 当前任务的 PNG，禁止缓存。可选 `thumbnail=true` 返回长边不超过 256 像素的等比缩略图，用于浏览器比图。权限同原图，不能读取 PDF 文件 |
 | POST /{id}/images/{source}/detect | 明确选择单图后定位。返回 model、width、height、subjects，含 box、label、category、occlusion、reason、confidence。空集合允许手工添加，失败可单独重试 |
 | POST /{id}/crop?revision=… | JSON 包含 page、source、version、box。box 的 x、y、width、height 均相对已定向图片，范围 0–1。左上向下取整，右下向上取整。返回 id、width、height、hash，不改变任务修订号。重新裁剪从原图发起 |
 | POST /{id}/save | revision、items 和 workspace。items 为全部未完成组，含正整数 key、model、verified、pages、form、excluded。form 沿用单品表单。取消填写原因，不能遗漏旧组。workspace 保存当前页、选框、跳过及已生成页、原图线索等。返回新版 Task |
@@ -2571,7 +2571,8 @@ scripts/test_product_entry.sh 默认使用临时 pgvector 和 WireMock。可设�
 |---|---|
 | book.task、book.revision | 本人画册 ID 及当前修订号。沿用画册权限、账号水位与 30 天期限。首次保存按工作簿工厂绑定画册哈希 |
 | book.rows | 正键为工作表物理行号，负键为当前 Excel 任务中分配的拆款编号。新拆款应避开已有草稿与当前编辑使用的编号。sourceRow 始终是实际正行号 |
-| rows[key].candidate、sourceRow、checked | 已保存的画册候选 UUID、来源行、人工核实结果。未核实组保留草稿并阻止入库。已排除行与复用引用行不能关联 |
+| rows[key].candidate、sourceRow、checked | 已保存的画册候选 UUID、来源行、采纳状态。自动匹配并勾选的图片保存时记为已采纳，未核实组保留草稿并阻止入库。已排除行与复用引用行不能关联 |
+| rows[key].photosOnly | 可选，默认 false。true 表示只采纳画册图片，正行号且 pictures 非空。同一工作表批次内不同商品可共用同一候选及图片，各自保留 Excel 型号、规格与报价。同一候选不能混用整款关联或拆款。入库证据 `plan_evidence[].book.photosOnly` 记录该选择 |
 | rows[key].depthPage、depthMm | 可选，旧草稿可同时省略。仅限关联中的工作表正行。手填时两者同时提交，页码从 1 开始，须属于该候选，深度为 1 至 100000 的整数毫米。更改后界面撤销该行的核实，预检和写入校验候选来源页。正式入库在 `plan_evidence[].book` 保留 `depthPage` 与 `manualDepthMm`，不改 Excel 规格、报价或编码。解除关联即移除本次草稿中的手填值 |
 | rows[key].pictures | 以候选内裁剪临时 UUID 为键，值为 role、targets、primary。style 绑定整款且 targets 为空。variant、module、bundle、scene、dimension、detail 绑定同组参与行。只有 style 和 variant 可明确设为主图 |
 | 拆款 | pictures 为空，使用画册已核实表单及其图片。画册候选须关闭独立向量任务且无报价、组合明细。新拆款关联本批工厂，不设为主供，不复制报价。识别、向量与打标统一按 Excel 批次设置执行。原行默认停用报价，specifications[sourceRow].omitQuote 为 true |
@@ -2581,7 +2582,9 @@ scripts/test_product_entry.sh 默认使用临时 pgvector 和 WireMock。可设�
 
 画册 workspace.variantHints 可按规格 ID 保存来源页 page、从零开始的页内提示序号 index 和原文前 240 字符 raw。联合核对时先校验原文，旧草稿按来源页和原文唯一匹配。颜色、材质优先使用已编辑的规格字典值。
 
-字段采纳沿用 settings.previewEdits，只提交人工编辑。画册报价及组合引用不参与联合确认。未关联的画册候选不会进入工作簿清单。已关联候选在 PDF 独立预检、确认和放弃时受保护。工作簿预检及确认复核来源修订，冲突需刷新画册、核实并重新保存。成功时两边指向同一正式商品，确认结果和重放凭据以工作簿为准。
+清洗页优先比对 Excel 商品图与已读页的原图缩略图。图片相似度达到 88 分可跨型号预选，若不同候选的不同图片均达标且相差不足 2 分则待核对。同图跨页对应多款时按完整厂号或系列号定位，仍不明确则手工核对。未命中时保留原有文字与版式规则。逐行取消后保留其余勾选，整行取消记录在画册 workspace.declinedPhotos 对应批次中。仅采纳图片且未手动指定画册主图时，优先保留 Excel 封面，缺图时才从可用画册图中补选。
+
+字段采纳沿用 settings.previewEdits，只提交人工编辑。画册报价及组合引用不参与联合确认。未关联的画册候选不会进入工作簿清单。已关联候选在 PDF 独立预检、确认和放弃时受保护。工作簿预检及确认复核来源修订，冲突需刷新画册、核实并重新保存。整款关联成功后两边指向同一正式商品。仅采纳图片时，最后一个引用该候选的商品成功后释放占用，画册候选保留独立草稿。确认结果和重放凭据以工作簿为准。
 
 联合页“错图 · 不入库”沿用 specifications[原行].pictures[内容哈希]，role 为 variant、targets 为空、primary 为 false，仅保留来源。画册选图默认用 scene 并绑定当前原行。原表同文件哈希、同工作表、同物理行在其他批次已成功或已拆款成功时，联合草稿标为 blocked。预检复核历史记录，逐款写入前再次加锁核对，已准备的旧清单也不能绕过。
 

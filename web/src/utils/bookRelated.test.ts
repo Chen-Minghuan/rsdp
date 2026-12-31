@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { Asset, Hint, Page, Task } from '@/types/pdfEntry'
 import { fullBox } from './bookGallery'
-import { relatedPhotos } from './bookRelated'
+import { relatedPhotos, visualPhotos } from './bookRelated'
 import { candidate, frame } from './pdfEntry'
 
 function asset(id: string, matrix?: number[]): Asset {
@@ -65,6 +65,16 @@ it('同型号单品页按版式预选整款及细节，前页无标注场景只�
   }
   expect(draft.item.pages).toEqual([23])
   expect(draft.item.form.pictures).toEqual([])
+})
+
+it('命中单款单品图时补选同页通高场景图，不带入相邻页或其他候选已选图', () => {
+  const { task, draft, product, detail } = setup()
+  detail.width = 4600
+  const hit = { asset: product, page: 23, candidate: draft.id, score: 92 }
+  const selected = () => visualPhotos(task, draft, { ...hit, photos: [hit] }).map(p => [p.page, p.role])
+  expect(selected()).toEqual([[23, 'style'], [23, 'scene']])
+  task.book.workspace!.references = { 2: [{ page: 23, image: 0 }] }
+  expect(selected()).toEqual([[23, 'style']])
 })
 
 it('多款目录只显示唯一比对图，不会展示其他商品或同页整图', () => {

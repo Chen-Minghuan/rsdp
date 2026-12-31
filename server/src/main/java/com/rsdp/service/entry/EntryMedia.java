@@ -41,11 +41,12 @@ class EntryMedia {
         return current(target)!=null;
     }
 
-    boolean finish(UUID draft,String target,EntryTaskRequest form) {
+    // 仅确定展示封面，不发起模型任务。补图前和最终入库共用相同的优先级。
+    ImageAssets ensureCover(String target) {
         ImageAssets cover=current(target);
         if (cover==null) {
             var candidates=images.selectCoverCandidates(List.of(target));
-            if (candidates.isEmpty()) return false;
+            if (candidates.isEmpty()) return null;
             cover=candidates.getFirst();
             // 款式封面和规格主图独立。沿用规格图作展示封面，不改变原图及规格主图优先级。
             db.update("UPDATE image_assets SET is_primary=true WHERE image_id=? AND rspu_id=? AND deleted_at IS NULL",
@@ -55,6 +56,12 @@ class EntryMedia {
                 WHERE image_id=? AND rspu_id=? AND role='style' AND variant_id IS NULL
                 """,cover.getImageId(),target);
         }
+        return cover;
+    }
+
+    boolean finish(UUID draft,String target,EntryTaskRequest form) {
+        var cover=ensureCover(target);
+        if (cover==null) return false;
         if (form.recognize() || form.vectorize()) {
             enqueue(draft,target,cover,form.recognize(),form.vectorize(),"initial",SecurityOperatorContext.currentUsername(),form.reviewMode());
         }

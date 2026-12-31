@@ -29,7 +29,12 @@ public record EntryTaskRequest(long revision, @Valid @NotNull ExcelAiMappingRequ
     /** 正数键为工作表行，负数键为本工作簿任务内的拆款编号，关联由画册任务和候选 UUID 标识。 */
     public record Book(String task,long revision,Map<Integer,Match> rows) {}
     public record Match(UUID candidate,int sourceRow,boolean checked,Map<UUID,Picture> pictures,boolean originalQuoteVerified,
-                        Integer depthPage,Integer depthMm) {
+                        Integer depthPage,Integer depthMm,boolean photosOnly) {
+        /** 旧草稿的画册商品保持独占绑定，图片匹配只借用已选图片。 */
+        public Match(UUID candidate,int sourceRow,boolean checked,Map<UUID,Picture> pictures,boolean originalQuoteVerified,
+                     Integer depthPage,Integer depthMm) {
+            this(candidate,sourceRow,checked,pictures,originalQuoteVerified,depthPage,depthMm,false);
+        }
         /** 未手工测读深度的工作簿沿用原关联。 */
         public Match(UUID candidate,int sourceRow,boolean checked,Map<UUID,Picture> pictures,boolean originalQuoteVerified) {
             this(candidate,sourceRow,checked,pictures,originalQuoteVerified,null,null);

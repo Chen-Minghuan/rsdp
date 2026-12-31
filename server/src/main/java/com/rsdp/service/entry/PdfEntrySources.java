@@ -120,6 +120,23 @@ public class PdfEntrySources {
         return bytes(id,source);
     }
 
+    /** 等比缩略后供工作表在本地比图。解码时采样，避免并发请求持有多张完整大图。 */
+    public byte[] thumbnail(String id,UUID source) throws IOException {
+        var data=image(id,source);
+        try (var in=new javax.imageio.stream.MemoryCacheImageInputStream(new ByteArrayInputStream(data))) {
+            var reader=ImageIO.getImageReadersByFormatName("png").next();
+            try {
+                reader.setInput(in,true,true);
+                int size=Math.max(reader.getWidth(0),reader.getHeight(0));
+                if (size<=256) return data;
+                var param=reader.getDefaultReadParam();
+                int step=Math.max(1,size/512);
+                param.setSourceSubsampling(step,step,0,0);
+                return PdfBookParser.png(PdfBookParser.resize(reader.read(0,param),256));
+            } finally { reader.dispose(); }
+        }
+    }
+
     private byte[] bytes(String id,UUID source) {
         return db.queryForList("SELECT payload FROM entry_pdf_asset WHERE task_id=? AND asset_id=? AND kind='image'",
             byte[].class,id,source).stream().findFirst().orElseThrow(()->new BusinessException("找不到画册图片"));

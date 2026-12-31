@@ -4,9 +4,9 @@ import { useExcelImportStore } from '@/stores/excelImport'
 import { pdf } from '@/api/pdfEntry'
 import type { Task, Draft } from '@/types/pdfEntry'
 import { applyBookPlans, type PhotoPlan } from '@/utils/bookAdoption'
-import { explainPhoto } from '@/utils/bookPhoto'
-import { relatedPhotos, type RelatedPhoto } from '@/utils/bookRelated'
-import { getBookRowImages } from './rowImages'
+import { bookLinkIssue, hasBookQuotes } from '@/utils/entryBook'
+import { relatedPhotos, visualPhotos, type RelatedPhoto } from '@/utils/bookRelated'
+import { createBookIndex, scanBook } from './scanBook'
 import type { useBookQueue } from './useBookQueue'
 
 type Queue = ReturnType<typeof useBookQueue>
@@ -27,10 +27,13 @@ export function useBookAdoption(
   const edits = ref(new Map<number, PhotoPlan>())
   const dismissed = ref<Record<number, string>>({})
   const scanning = ref(false)
+  const index = createBookIndex()
   let disposed = false
   onScopeDispose(() => {
     disposed = true
   })
+  const exclusive = computed(() => new Set(Object.values(entry.book?.rows ?? {})
+    .filter(m => !m.photosOnly).map(m => m.candidate)))
   const eligible = computed(() => {
     const accept = new Map<number, Draft>()
     if (compact) return accept
@@ -38,10 +41,11 @@ export function useBookAdoption(
     for (const r of queue.queue.value) {
       const n = r.value
       if (r.status !== 'exact' || entry.book?.rows[n] || entry.bookWarnings[n] || !queue.groups.value.has(n)) continue
-      const id = queue.results.value.get(n)?.suggestion
-      const draft = id && byId.get(id)
-      if (draft && !draft.joined && draft.state === 'ready' && !draft.item.verified && !draft.item.form.pictures.length)
-        accept.set(n, draft)
+      const match = queue.results.value.get(n)
+      const draft = match?.suggestion && byId.get(match.suggestion)
+      if (!draft || draft.state !== 'ready' || draft.item.verified || queue.occupied.value.has(draft.id) ||
+        exclusive.value.has(draft.id) || hasBookQuotes(draft)) continue
+      if (match.visual || (!draft.joined && !draft.item.form.pictures.length)) accept.set(n, draft)
     }
     return accept
   })
@@ -55,22 +59,6 @@ export function useBookAdoption(
           excel.rowImageOverrides[v.rowIndex]?.length || Object.keys(entry.specs[v.rowIndex]?.pictures ?? {}).length,
       )
     )
-  }
-  async function recommend(t: Task, n: number, d: Draft, signal: AbortSignal) {
-    if (originalChanged(n)) return []
-    const group = queue.groups.value.get(n)!
-    const page = t.book.pages.find((p) => p.number === d.item.pages[0])
-    let photos = relatedPhotos(t, d)
-    if (page && page.hints.length > 1 && !photos.some((p) => p.auto)) {
-      const row = group.imageRowIndex || n
-      const key = group.images?.[0]?.imageKey
-      const primary = key ? (await getBookRowImages(batch, row)).find((i) => i.imageKey === key) : undefined
-      if (primary?.thumbnailBase64 && !signal.aborted) {
-        const result = await explainPhoto(t, d, page, primary.thumbnailBase64, signal)
-        if (result.suggestion) photos = relatedPhotos(t, d, result.suggestion.asset)
-      }
-    }
-    return photos.filter((p) => p.auto)
   }
 
   watch(
@@ -89,22 +77,31 @@ export function useBookAdoption(
       const ctrl = new AbortController()
       cleanup(() => ctrl.abort())
       proposals.value.clear()
+      queue.visuals.value = new Map()
       scanning.value = false
       if (!t || !visible || compact) return
-      const jobs = [...eligible.value.entries()]
-      jobs.sort(([a], [b]) => Number(b === current.value) - Number(a === current.value))
+      const rows = queue.queue.value.filter(({ status, value }) => {
+        const saved = entry.book?.rows[value]
+        return status !== 'disabled' && (!saved || saved.photosOnly) && !entry.bookWarnings[value] && !originalChanged(value)
+      })
       scanning.value = true
       try {
-        for (const [n, d] of jobs) {
-          if (ctrl.signal.aborted) return
-          if (dismissed.value[n] === d.id || edits.value.has(n)) continue
-          try {
-            const photos = await recommend(t, n, d, ctrl.signal)
-            if (!ctrl.signal.aborted && photos.length) proposals.value.set(n, { candidate: d.id, photos })
-          } catch {
-            // 读取某行失败时留给逐款核对，其余行照常处理。
+        const hits = await scanBook(t, rows, queue.facts.value, ctrl.signal, index)
+        if (ctrl.signal.aborted) return
+        queue.visuals.value = hits
+        const next = new Map<number, PhotoPlan>()
+        const visualIds = new Set([...hits.values()].map(hit => hit?.candidate))
+        for (const [n, d] of eligible.value) {
+          if (dismissed.value[n] || edits.value.has(n) || originalChanged(n)) continue
+          const hit = hits.get(n)
+          if (hit) {
+            next.set(n, { candidate: d.id, photos: visualPhotos(t, d, hit), photosOnly: true })
+          } else if (!visualIds.has(d.id)) {
+            const photos = relatedPhotos(t, d).filter(p => p.auto)
+            if (photos.length) next.set(n, { candidate: d.id, photos })
           }
         }
+        proposals.value = next
       } finally {
         if (!ctrl.signal.aborted) scanning.value = false
       }
@@ -122,7 +119,7 @@ export function useBookAdoption(
     const owners = new Map<string, number>()
     for (const [n, p] of [...proposals.value, ...edits.value]) {
       if (edits.value.has(n) ? edits.value.get(n) !== p : eligible.value.get(n)?.id !== p.candidate) continue
-      if (dismissed.value[n] === p.candidate) continue
+      if (dismissed.value[n] || p.photosOnly) continue
       for (const { asset } of p.photos) {
         const key = asset.hash || asset.id
         owners.set(key, owners.has(key) && owners.get(key) !== n ? -1 : n)
@@ -130,9 +127,9 @@ export function useBookAdoption(
     }
     for (const [n, d] of eligible.value) {
       const p = edits.value.get(n) ?? proposals.value.get(n)
-      if (!p || p.candidate !== d.id || dismissed.value[n] === d.id || (!edits.value.has(n) && originalChanged(n)))
+      if (!p || p.candidate !== d.id || dismissed.value[n] || (!edits.value.has(n) && originalChanged(n)))
         continue
-      const photos = edits.value.has(n)
+      const photos = p.photosOnly || edits.value.has(n)
         ? p.photos
         : p.photos.filter(({ asset }) => owners.get(asset.hash || asset.id) === n)
       if (photos.length) accepted.set(n, { ...p, photos })
@@ -166,7 +163,7 @@ export function useBookAdoption(
     if (include) photos.push(photo)
     if (!photos.length) return decline(n, choice.value)
     delete dismissed.value[n]
-    edits.value.set(n, { candidate: choice.value!, photos })
+    edits.value.set(n, { candidate: choice.value!, photos, photosOnly: !!queue.results.value.get(n)?.visual })
   }
   function clearDefaults() {
     for (const [n, p] of plans.value) if (!edits.value.has(n)) decline(n, p.candidate)
@@ -191,7 +188,7 @@ export function useBookAdoption(
       choice.value === plan.candidate &&
       !queue.unavailable.value &&
       !queue.occupied.value.has(plan.candidate) &&
-      !queue.linked.value.has(plan.candidate) &&
+      !(plan.photosOnly ? exclusive : queue.linked).value.has(plan.candidate) &&
       other?.candidate === plan.candidate &&
       other.photos.length === plan.photos.length &&
       other.photos.every((photo, index) => photo === plan.photos[index])
@@ -222,7 +219,7 @@ export function useBookAdoption(
   }
 
   /** 单行关联时先保存当前选图。已有关联保留深度、图片、用途和主图设置。 */
-  async function linkCurrent() {
+  async function linkCurrent(photosOnly = false) {
     const n = current.value,
       candidate = choice.value,
       book = entry.book
@@ -231,11 +228,17 @@ export function useBookAdoption(
     if (!book.rows[n] && selected.value.length) await apply(() => {}, n)
     const match = book.rows[n]
     if (match && match.candidate !== candidate) throw Error('本行已有其他匹配，请重新选择')
-    if (!match) book.rows[n] = { candidate, sourceRow: n, checked: false, pictures: {} }
+    if (!match) {
+      // 已核实的画册候选不参加自动预选。手动勾选比图命中的图片也只借图，不消耗整款。
+      const siblings = queue.group.value?.variants.map(v => v.rowIndex) ?? []
+      const issue = bookLinkIssue(book, n, candidate, siblings, photosOnly)
+      if (issue) throw Error(issue)
+      book.rows[n] = { candidate, sourceRow: n, checked: false, pictures: {}, ...(photosOnly && { photosOnly }) }
+    }
     return book.rows[n]
   }
   return {
     adopted, selected, scanning, canStage, decline, setPhoto, clearDefaults, defaultCount, apply, edited,
-    linkCurrent, manualChoice, needsReview,
+    linkCurrent, manualChoice, needsReview, index,
   }
 }

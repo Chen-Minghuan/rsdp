@@ -50,6 +50,13 @@ public class PdfEntryController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.IMAGE_PNG).body(sources.image(id,source));
     }
 
+    /** 批量比图只传小图，仍按原任务校验权限。 */
+    @GetMapping(value="/{id}/images/{source}",params="thumbnail=true")
+    public ResponseEntity<byte[]> thumbnail(@PathVariable String id,@PathVariable UUID source) throws IOException {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.IMAGE_PNG)
+            .body(sources.thumbnail(id,source));
+    }
+
     /** 可选的场景主体识别。 */
     @PostMapping("/{id}/images/{source}/detect")
     public Result<Detection> detect(@PathVariable String id,@PathVariable UUID source) throws IOException {

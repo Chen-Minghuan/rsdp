@@ -222,6 +222,22 @@ export function hasBookQuotes(draft: Draft) {
   return draft.item.form.variants.some(v => v.quotes.length || v.bundles?.length || v.parts.length)
 }
 
+/** 仅借图可以跨款复用，整款只能在同组规格内复用。手选与自动匹配遵循相同的占用规则。 */
+export function bookLinkIssue(book: EntryBook | undefined, row: number, candidate: string, siblings: number[], photosOnly: boolean) {
+  const match = book?.rows[row]
+  if (match && match.candidate !== candidate) return '本行已有匹配。要更换，请先解除原匹配。'
+  for (const [key, other] of Object.entries(book?.rows ?? {})) {
+    if (+key === row || other.candidate !== candidate) continue
+    if (+key < 0) return '这款已拆为独立商品，请在拆款中核对。'
+    if (!!other.photosOnly !== photosOnly) return '同一画册商品不能同时用于补图和整款关联，请核对已有匹配。'
+    if (!photosOnly && !siblings.includes(+key)) return '第 ' + key + ' 行的其他商品已关联这款，请换一款。'
+  }
+  if (match && Object.values(match.pictures).some(p =>
+    p.role !== 'style' && (!p.targets.length || p.targets.some(n => !siblings.includes(n)))))
+    return '请在选图与裁剪中指定图片适用的规格行。'
+  return ''
+}
+
 /** 取载入时其他工作表已占用的候选，当前工作表解除自己的关联后仍可对照。 */
 export function occupiedByOthers(drafts: Draft[], saved?: EntryBook) {
   const own = new Set(Object.values(saved?.rows ?? {}).map(m => m.candidate))
@@ -232,30 +248,4 @@ export function occupiedByOthers(drafts: Draft[], saved?: EntryBook) {
 export function bookTextOptions<T extends { d: Draft }>(ranked: T[], occupied: Set<string>) {
   return ranked.filter(({ d }) => d.id && !d.target && !d.item.excluded &&
     (d.state === 'ready' || d.state === 'failed') && !occupied.has(d.id) && !hasBookQuotes(d)).slice(0, 12)
-}
-
-/** 仅在浏览器内比较小图的水平亮度梯度，纯色图不产生匹配分。 */
-export async function fingerprint(src: string) {
-  const img = new Image()
-  img.src = src
-  await img.decode()
-  const canvas = document.createElement('canvas')
-  canvas.width = 9
-  canvas.height = 8
-  const ctx = canvas.getContext('2d')!
-  ctx.fillStyle = '#fff'
-  ctx.fillRect(0, 0, 9, 8)
-  ctx.drawImage(img, 0, 0, 9, 8)
-  const data = ctx.getImageData(0, 0, 9, 8).data
-  const luminance = (i: number) => data[4 * i] * 0.299 + data[4 * i + 1] * 0.587 + data[4 * i + 2] * 0.114
-  return Array.from({ length: 64 }, (_, i) => {
-    const j = i + Math.floor(i / 8)
-    return luminance(j + 1) - luminance(j)
-  })
-}
-
-export function similarity(a: number[], b: number[]) {
-  const scale = Math.hypot(...a) * Math.hypot(...b)
-  if (!scale || a.length !== b.length) return
-  return Math.round(100 * Math.max(0, a.reduce((sum, v, i) => sum + v * b[i], 0) / scale))
 }
