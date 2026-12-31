@@ -143,6 +143,39 @@ export interface EntryDraft {
   attempts: number
 }
 
+/** 仅使用已入库商品的当前型号、主图和图片指纹。 */
+export interface SupplementTarget {
+  draft: string
+  target: string
+  name: string
+  code: string
+  models: string[]
+  imageId: string | null
+  hashes: string[]
+}
+
+export type SupplementSource = File | { pdfTask: string; page: number; asset: string }
+export type SupplementRole = 'style' | 'scene' | 'detail' | 'dimension' | 'factory'
+
+export interface SupplementPhoto {
+  key: number
+  title: string
+  src: string
+  original: string
+  source: SupplementSource
+  hash?: string
+  reason: string
+  target?: string
+  role: SupplementRole
+  checked: boolean
+  result?: 'saved' | 'duplicate'
+  suggestions?: string[]
+  wholePage?: boolean
+  unidentified?: boolean
+  manual?: boolean
+  error?: string
+}
+
 export interface EntryConflict {
   draft: string
   row: number

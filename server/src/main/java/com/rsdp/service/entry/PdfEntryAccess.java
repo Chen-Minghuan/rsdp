@@ -34,4 +34,12 @@ class PdfEntryAccess {
         if (book.operator()!=version) throw new BusinessException(403,"授权已变化");
         return book;
     }
+
+    // 调用者已锁定并核实本人的画册。工作表入库和入库后补图共用同一份原件归属。
+    void claimFactory(String id,String hash,String factory) {
+        db.update("INSERT INTO entry_file_factory(file_hash,factory_code) VALUES(?,?) ON CONFLICT DO NOTHING",hash,factory);
+        if (!factory.equals(db.queryForObject("SELECT factory_code FROM entry_file_factory WHERE file_hash=?",String.class,hash))
+            || db.update("UPDATE product_entry_task SET factory_code=? WHERE task_id=? AND (factory_code IS NULL OR factory_code=?)",
+                factory,id,factory)!=1) throw new BusinessException("画册与工作簿工厂不一致");
+    }
 }

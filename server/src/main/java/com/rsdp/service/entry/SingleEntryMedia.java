@@ -190,6 +190,11 @@ public class SingleEntryMedia {
     }
 
     String create(String target,Data data,UUID draft) {
+        return create(target,data,draft,ImageDimensions.read(data.bytes),false,null);
+    }
+
+    // 已校验像素尺寸的来源无需为正式存储再次解码整张原图。
+    String create(String target,Data data,UUID draft,int[] dims,boolean primary,Integer order) {
         String id=IdGenerator.imageId();
         String ext=data.type.substring(6);
         String path;
@@ -210,10 +215,10 @@ public class SingleEntryMedia {
         asset.setStoragePath(path);
         asset.setFormat(ext);
         asset.setFileSize((long)data.bytes.length);
-        int[] dims=ImageDimensions.read(data.bytes);
         if (dims!=null) { asset.setWidth(dims[0]); asset.setHeight(dims[1]); }
         asset.setUploadedBy(SecurityOperatorContext.currentUsername());
-        asset.setPrimary(false);
+        asset.setPrimary(primary);
+        asset.setDisplayOrder(order);
         images.insert(asset);
         db.update("INSERT INTO image_occurrence VALUES(?,?,?,?::jsonb)",UUID.randomUUID(),draft,id,data.locator);
         audit.logCreate("image_assets",id,asset,SecurityOperatorContext.currentUsername());

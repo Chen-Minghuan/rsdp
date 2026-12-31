@@ -120,6 +120,22 @@ public class PdfEntrySources {
         return bytes(id,source);
     }
 
+    record BookImage(String name,String bookHash,Asset asset,byte[] bytes) {}
+
+    // 工作表持锁后再锁画册。按当前页重验来源，不能直接传缩略图、过期资产或其他页的 ID。
+    BookImage supplement(String id,int number,UUID source) {
+        if (db.queryForList("""
+                SELECT task_id FROM product_entry_task WHERE task_id=? AND owner_id=? AND source_kind='pdf' FOR UPDATE
+                """,String.class,id,owner()).isEmpty())
+            throw new BusinessException(410,"画册已关闭或无权访问");
+        var book=access.read(id);
+        var page=book.pages().stream().filter(p->p.number()==number && p.failure()==null && p.preview()!=null)
+            .findFirst().orElseThrow(()->new BusinessException("请先解析所选画册页"));
+        var asset=page.preview().id().equals(source) ? page.preview() : page.images().stream()
+            .filter(a->a.id().equals(source)).findFirst().orElseThrow(()->new BusinessException("图片不属于所选画册页"));
+        return new BookImage(book.name(),book.hash(),asset,bytes(id,source));
+    }
+
     /** 等比缩略后供工作表在本地比图。解码时采样，避免并发请求持有多张完整大图。 */
     public byte[] thumbnail(String id,UUID source) throws IOException {
         var data=image(id,source);

@@ -145,10 +145,7 @@ class EntryBook {
                 || form.references()!=null && form.references().keySet().stream().anyMatch(n->n==null || n<=0))
             throw new BusinessException("画册拆款不可作为工作表行复用或排除");
         String factory=form.settings().getDefaultFactoryCode();
-        db.update("INSERT INTO entry_file_factory(file_hash,factory_code) VALUES(?,?) ON CONFLICT DO NOTHING",pdf.hash(),factory);
-        if (!factory.equals(db.queryForObject("SELECT factory_code FROM entry_file_factory WHERE file_hash=?",String.class,pdf.hash()))
-            || db.update("UPDATE product_entry_task SET factory_code=? WHERE task_id=? AND (factory_code IS NULL OR factory_code=?)",
-                factory,link.task(),factory)!=1) throw new BusinessException("画册与工作簿工厂不一致");
+        access.claimFactory(link.task(),pdf.hash(),factory);
         var index=new HashMap<Integer,Integer>();
         for (int i=0;i<groups.size();i++) for(int row:groups.get(i).rows()) index.put(row,i);
         // 图像匹配只借用图片。同一批次允许多款共图，不能同时将来源当作独立拆款或整款关联。

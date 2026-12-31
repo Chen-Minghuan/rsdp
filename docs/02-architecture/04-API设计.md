@@ -905,6 +905,8 @@ DELETE /api/v1/products/{rspuId}/factories/{mappingId}
 | POST `/{id}/reviews` | 另需 `product:update`。提交 `{draft,original,model}`。补号传 `original=null`，纠号传原始声明。锁定本任务的有效商品并复核待办、管理权限、同厂唯一性后建立正式映射，记录审计并保留业务编码。返回 true |
 | GET `/{id}/supplements?draft=…&row=…` | 另需 `product:update`。查询已完成组目标的现有图片指纹，旧图片无指纹时使用图片 ID |
 | POST `/{id}/supplements` | 另需 `product:update`。提交 `{draft,row,hash,role,inventory}`。inventory 须与上次查询完全一致，hash 必须属于原行。仅允许新增 style、scene、dimension 或 factory，返回图片 ID。拒绝重复、越权或覆盖主图 |
+| GET `/{id}/supplement-images` | 另需 `product:read` 和 `product:update`。列出本人本批已入库、仍关联同厂且可维护的商品，每款一条 `{draft,target,name,code,models,imageId,hashes}`。target 为 RSPU 主键，models 取该厂当前正式型号，imageId 为当前主图 ID，无主图时为空，hashes 为现有有效图片的内容指纹 |
+| POST `/{id}/supplement-images` | 另需 `product:update`。multipart 逐张提交，必填 `draft`、`target` 和 `role`（style、scene、detail、dimension、factory）。上传原图传 `file`（JPG、PNG、GIF 或 BMP，最多 10 MB、3200 万像素），或传 `pdfTask`、`page`（从 1 开始）、`asset`（该页内嵌图或预览页图 ID）。返回 `{imageId,duplicate}`，同款重复返回已有 ID，不改原用途 |
 | GET 根路径 | 仅返回未删除的录入记录，含 revision（待配置为 0）、active（入库或图片任务执行中）、联合批次 collection、待配置标记 unmapped、任务 id、文件名、sheet（从 0 开始）、first_row（原表首条商品行）、工厂、总组数、成功数和剩余数 |
 | DELETE `/{id}?revision=列表版本` | 删除本人有权访问的单条记录，成功返回 true。版本变更、入库执行中、图片排队或处理中拒绝删除。来源状态变为 `entry_deleted`，作废未提交的摘要，拒绝续办和编辑。保留正式商品、报价、图片、来源证据及执行账本。同批其他文件不随之删除 |
 | POST `/drafts` | `{revision,settings,specifications,references?,book?,recognize?,vectorize?,reviewMode?}`。首次 revision 为 0，其后使用任务最新 revision。settings 沿用 ExcelAiMappingRequest，含 batchId、expectedRevision（Excel 预览版本）、defaultFactoryCode、映射、清洗修订和价格用途。禁止 updateIfExists。管理端新批次默认提交 recognize=true、vectorize=true、reviewMode=smart。关联、补读画册与恢复草稿均保留本批设置。直接调用接口时，省略的开关为 false，省略模式按人工复核处理。首次保存绑定整份文件，所有工作表共享工厂 |
@@ -913,6 +915,10 @@ DELETE /api/v1/products/{rspuId}/factories/{mappingId}
 | POST `/{id}/confirm` | `{token,requestId}` 均为 UUID。仅执行预检清单，每组独立事务。同步返回累计任务结果，断线后查任务，重试沿用原凭据和请求 ID。失败组修正后用新清单预检 |
 
 **主图处理**　每款新商品在入库事务中按批次设置登记主图任务，提交成功后异步执行千问识别和向量存储。自动写入模式按权限补齐标签空项，保留已有值和人工修改。无可用主图、复用商品和已成功的重复提交均不会新建任务。进度见 `GET /{id}/analysis`。
+
+**入库后批量补图**　管理端按用户确认的配对逐张提交。每次重新核实任务、成功组和目标商品的归属，允许同批共图，拒绝复用批次外已登记的图片。PDF 另需 ADMIN 或 EDITOR 角色及 `product:create` 权限。后端只从本人未过期的画册任务读取已解析页的原件，新增图片时校验画册和工作簿的工厂一致，首次使用时登记工厂归属。新图按整款追加，记录来源和审计，仅在无主图时将首张款式图设为主图，不改变已有绑定、报价或商品编码。单张失败可以独立重试。
+
+画册整页预览及绘制面积达到页面 92% 的内嵌图须手动配对，不参与 AI 相似款搜索。同一张图出现多个厂号时，只有全部指向同一款且与主图判断无冲突才预选。提交时复查录入任务与工作表的绑定，工厂不一致返回业务码 409。
 
 **跨表核对**　按独立商品、引用与套装两步确认。独立商品未完成时，建议显示依赖文件和来源行。前端刷新核对并明确勾选后，references 以原表行号为键，值为 `{row:0,quantity:1,supply,version}`。仅适用于未独立编辑的单行组。确认仅关联目标，不重复写入供应。套装用 specifications 的 components 明细，已有单件使用供应版本和数量，本组模块使用其行号。omitQuote 为 true 时按明细计价。预检和写入复查同厂、状态和版本。执行中账号权限版本改变会中止，重新授权后沿用原请求续办，完成组保持锁定。
 

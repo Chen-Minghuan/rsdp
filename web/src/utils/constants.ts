@@ -5,6 +5,15 @@ export const IMAGE_FALLBACK_SRC =
 /** 独立画册和 Excel 联合录入共用的单份 PDF 上限。 */
 export const PDF_ENTRY_MAX_MB = 200
 
+/** 补充整款图片时可用的用途，保持与录入任务接口一致。 */
+export const SUPPLEMENT_ROLES = [
+  { value: 'style', label: '款式图' },
+  { value: 'scene', label: '场景图' },
+  { value: 'detail', label: '细节图' },
+  { value: 'dimension', label: '尺寸图' },
+  { value: 'factory', label: '工厂实拍' },
+] satisfies Array<{ value: import('@/types/entryTask').SupplementRole; label: string }>
+
 // 角色常量
 export const ROLES = {
   ADMIN: 'ADMIN',

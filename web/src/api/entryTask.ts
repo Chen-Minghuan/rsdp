@@ -1,5 +1,5 @@
-import { apiClient, type ApiResult } from './client'
-import type { EntryForm, EntryRecord, EntrySummary, EntryTask } from '@/types/entryTask'
+import { apiClient, uploadClient, type ApiResult } from './client'
+import type { EntryForm, EntryRecord, EntrySummary, EntryTask, SupplementRole, SupplementSource, SupplementTarget } from '@/types/entryTask'
 
 const base = '/v1/products/entry-tasks'
 export async function listEntries() {
@@ -63,6 +63,30 @@ export async function entryInventory(id: string, draft: string, row: number) {
 }
 export async function supplementEntryImage(id: string, draft: string, row: number, hash: string, role: string, inventory: string[]) {
   return apiClient.post(base + '/' + encodeURIComponent(id) + '/supplements', { draft, row, hash, role, inventory })
+}
+
+const supplementUrl = (id: string) => base + '/' + encodeURIComponent(id) + '/supplement-images'
+export async function listSupplementTargets(id: string, signal: AbortSignal) {
+  return (await apiClient.get<ApiResult<SupplementTarget[]>>(supplementUrl(id), { signal })).data.data
+}
+
+export async function addSupplementPhoto(
+  id: string, product: SupplementTarget, role: SupplementRole, source: SupplementSource, signal: AbortSignal,
+) {
+  const body = new FormData()
+  body.append('draft', product.draft)
+  body.append('target', product.target)
+  body.append('role', role)
+  if ('pdfTask' in source) {
+    body.append('pdfTask', source.pdfTask)
+    body.append('page', String(source.page))
+    body.append('asset', source.asset)
+  } else {
+    body.append('file', source)
+  }
+  return (await uploadClient.post<ApiResult<{ imageId: string; duplicate: boolean }>>(
+    supplementUrl(id), body, { signal },
+  )).data.data
 }
 
 export async function entryMediaJobs(id: string) {

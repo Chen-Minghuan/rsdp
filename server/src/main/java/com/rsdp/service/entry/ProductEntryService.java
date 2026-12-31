@@ -90,7 +90,7 @@ public class ProductEntryService {
         return response;
     }
 
-    private ExcelImportBatch source(String id, boolean lock) {
+    ExcelImportBatch source(String id, boolean lock) {
         var batch = lock ? batches.selectForUpdate(id) : batches.selectById(id);
         if (batch == null || !"entry_draft".equals(batch.getStatus()) || !owner().equals(batch.getCreatedBy()))
             throw new BusinessException(404,"录入来源不存在或无权访问");
@@ -227,7 +227,7 @@ public class ProductEntryService {
             """,id,batch.getFactoryCode(),id,batch.getFactoryCode());
     }
 
-    private String editableTarget(ExcelImportBatch batch,UUID draft,Integer row) {
+    String editableTarget(ExcelImportBatch batch,UUID draft,Integer row) {
         var found=db.queryForList("""
             SELECT p.rspu_id FROM product_entry_draft d JOIN rspu_master p ON d.target_id=p.rspu_id
             WHERE d.draft_id=? AND d.task_id=? AND d.state='done' AND p.deleted_at IS NULL
@@ -726,7 +726,7 @@ public class ProductEntryService {
         }
     }
 
-    private void bindImage(String image,String target,String variant,String role,boolean primary) {
+    void bindImage(String image,String target,String variant,String role,boolean primary) {
         db.update("""
             INSERT INTO product_image_binding(binding_id,image_id,rspu_id,variant_id,role,is_primary)
             VALUES(?,?,?,?,?,?) ON CONFLICT(image_id,rspu_id,variant_id,role)
