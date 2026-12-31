@@ -5,10 +5,15 @@ import {
 } from 'naive-ui'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { previewAi, applyAi, feedbackAi } from '@/api/productAi'
+import { SIX_DIM_KEYS } from '@/composables/useSixDimCatalog'
+import type { DictItem } from '@/types/dict'
 import type { ProductAiRow, AiAction, AiOutcome, AiVerdict } from '@/types/productAi'
-import { aiEstimate, aiFields, aiLabel, automaticLabels, eligibleFor, reviewFields } from '@/utils/productAi'
+import { aiEstimate, aiFields, aiLabel, automaticLabels, eligibleFor, reviewFields, verdictOptions } from '@/utils/productAi'
+import { canFillSingleField } from '@/utils/productAiSuggestions'
+import { getSixDimSchema } from '@/utils/sixDimLabels'
+import ProductAiSuggestions from './ProductAiSuggestions.vue'
 
-const props = defineProps<{ ids: string[]; compact?: boolean; center?: boolean; updated?: string }>()
+const props = defineProps<{ ids: string[]; compact?: boolean; center?: boolean; updated?: string; dictionaries?: Record<string, DictItem[]> }>()
 const emit = defineEmits<{ saved: []; submitted: [ids: string[]]; advice: [row?: ProductAiRow] }>()
 const message = useMessage()
 const rows = ref<ProductAiRow[]>([])
@@ -16,7 +21,6 @@ const error = ref('')
 const loading = ref(false)
 const busy = ref(false)
 const extras = ref(false)
-const open = ref(false)
 const excluded = ref<string[]>([])
 const outcome = ref<AiOutcome>()
 const pending = ref<{ action: AiAction; items: ProductAiRow[]; extras: boolean }>()
@@ -24,19 +28,31 @@ const page = ref(1)
 const statusLabels: Record<string, string> = { pending: '排队中', processing: '处理中', done: '已完成', partial_success: '部分成功', failed: '失败' }
 const assessment = ref<ProductAiRow>()
 const verdicts = ref<Record<string, AiVerdict>>({})
-const verdictOptions = [
-  { value: 'correct', label: '正确' }, { value: 'incorrect', label: '错误' }, { value: 'corrected', label: '错误且已人工修正' }
-]
 const chosen = ref<string[]>([])
-const axes = ['A', 'B', 'C', 'D', 'E', 'F']
+const axes: readonly string[] = SIX_DIM_KEYS
 const available = computed(() => [...new Set(rows.value.flatMap(row => row.missingFields || []))])
+const directFill = computed(() => !!props.compact && rows.value.length === 1 && canFillSingleField(rows.value[0]))
 const fillRows = computed(() => rows.value.map(row => ({
-  ...row, missingFields: row.missingFields?.filter(key => chosen.value.includes(key))
+  ...row, missingFields: row.missingFields?.filter(key => directFill.value || chosen.value.includes(key))
 })).filter(row => !(row.missingFields?.some(key => axes.includes(key)) && row.fillType && !row.missingFields?.includes('type'))))
 const estimate = computed(() => pending.value && aiEstimate(pending.value.action, pending.value.items))
+const fillConfirmation = computed(() => {
+  if (!props.compact || pending.value?.action !== 'fill') return
+  const item = pending.value.items[0]
+  const keys = item.missingFields || []
+  const dims = getSixDimSchema(item.category).dims
+  return {
+    name: item.name || item.code,
+    labels: keys.map(key => dims[key]?.label || aiFields[key] || key).join('、'),
+    inferred: keys.some(key => item.inferredDimensions?.includes(key))
+  }
+})
 const titles = { fill: '保存所选空字段', vector: '补向量', adopt: '确认采纳', missing: '补识别', retry: '重试失败步骤', recognize: '重新识别' }
-const actions = computed<AiAction[]>(() => props.compact ? ['adopt', 'missing', 'vector', 'retry', 'recognize'] : ['adopt', 'missing', 'vector', 'retry'])
 const eligible = (action: AiAction) => (action === 'fill' ? fillRows.value : rows.value).filter(r => !excluded.value.includes(r.rspuId) && eligibleFor(r, action))
+const actions = computed(() => {
+  const candidates: AiAction[] = props.compact ? ['missing', 'vector', 'retry', 'recognize'] : ['adopt', 'missing', 'vector', 'retry']
+  return candidates.filter(key => eligible(key).length && !(key === 'recognize' && eligible('missing').length))
+})
 let timer: ReturnType<typeof setTimeout> | undefined
 let generation = 0
 let disposed = false
@@ -49,7 +65,14 @@ async function refresh() {
     const data = await previewAi(props.ids)
     if (current !== generation) return
     const finished = rows.value.some(r => (r.running || r.autoPending) && data.some(d => r.rspuId === d.rspuId && !d.running && !d.autoPending))
-    if (!props.compact) {
+    if (props.compact) {
+      if (data[0]?.suggestionTaskId !== rows.value[0]?.suggestionTaskId || data[0]?.historical !== rows.value[0]?.historical) {
+        chosen.value = []
+        extras.value = false
+      } else {
+        chosen.value = chosen.value.filter(field => data[0]?.missingFields?.includes(field))
+      }
+    } else {
       const previous = new Map(rows.value.map(row => [row.rspuId, row]))
       const unchecked = new Set(excluded.value)
       for (const row of data) {
@@ -104,7 +127,8 @@ async function assess() {
 }
 
 function confirm(action: AiAction) {
-  pending.value = { action, items: eligible(action), extras: extras.value }
+  const items = eligible(action)
+  if (items.length) pending.value = { action, items, extras: extras.value }
 }
 async function submit() {
   if (!pending.value || busy.value) return
@@ -128,21 +152,30 @@ async function submit() {
 </script>
 
 <template>
-  <section class="ai-review">
-    <n-space align="center" justify="space-between">
+  <section class="ai-review" :class="{ compact }">
+    <ProductAiSuggestions
+      v-if="compact" v-model:chosen="chosen" v-model:extras="extras"
+      :row="rows[0]" :dictionaries="dictionaries" :busy="busy" :loading="loading" :error="error"
+      :direct-fill="directFill" :can-fill="!!eligible('fill').length"
+      @refresh="refresh" @confirm="confirm" @assess="assessment = rows[0]; verdicts = {}"
+    >
+      <n-button
+        v-for="action in actions" :key="action" text size="small" :disabled="loading || busy || !!error"
+        @click="confirm(action)"
+      >
+        {{ titles[action] }}
+      </n-button>
+    </ProductAiSuggestions>
+    <n-space v-else align="center" justify="space-between">
       <n-space align="center" :size="8">
         <strong>AI 商品识别</strong>
-        <n-tag v-if="compact && rows.length" size="small" :type="rows[0].canAdopt && rows[0].mode !== 'smart' ? 'warning' : 'default'">{{ aiLabel(rows[0]) }}</n-tag>
-        <span v-else-if="!compact">可维护 {{ rows.length }} / {{ ids.length }} 款</span>
+        <span>可维护 {{ rows.length }} / {{ ids.length }} 款</span>
       </n-space>
-      <n-space>
-        <n-button v-if="compact && rows.length" size="small" secondary type="primary" @click="open = !open">{{ open ? '收起' : '查看识别建议' }}</n-button>
-        <n-button text :loading="loading" :disabled="busy" @click="refresh">刷新</n-button>
-      </n-space>
+      <n-button text :loading="loading" :disabled="busy" @click="refresh">刷新</n-button>
     </n-space>
-    <n-text v-if="error" type="error">{{ error }}</n-text>
-    <template v-if="(!compact || open) && rows.length">
-      <n-space v-if="!compact" align="center">
+    <n-text v-if="error" type="error" role="alert">{{ error }}</n-text>
+    <template v-if="!compact && rows.length">
+      <n-space align="center">
         <n-checkbox
           :checked="excluded.length === 0" :indeterminate="excluded.length > 0 && excluded.length < rows.length"
           @update:checked="(v: boolean) => excluded = v ? [] : rows.map(r => r.rspuId)"
@@ -158,15 +191,15 @@ async function submit() {
       </n-space>
       <div v-for="row in rows.slice((page-1)*10, page*10)" :key="row.rspuId" class="row">
         <n-checkbox
-          v-if="!compact" :checked="!excluded.includes(row.rspuId)" :aria-label="'选择 ' + row.code"
+          :checked="!excluded.includes(row.rspuId)" :aria-label="'选择 ' + row.code"
           @update:checked="(v: boolean) => excluded = v ? excluded.filter(id => id !== row.rspuId) : [...excluded, row.rspuId]"
         />
-        <n-image v-if="row.imageId && !compact" width="56" height="56" object-fit="contain" :src="'/api/v1/images/' + row.imageId" />
+        <n-image v-if="row.imageId" width="56" height="56" object-fit="contain" :src="'/api/v1/images/' + row.imageId" />
         <div class="body">
           <n-space align="center" :size="8">
             <router-link v-if="center" :to="'/products/' + row.rspuId">{{ row.name || '未命名商品' }} · {{ row.code || row.rspuId }}</router-link>
-            <strong v-else-if="!compact">{{ row.name }} · {{ row.code }}</strong>
-            <n-tag v-if="!compact" size="small">{{ aiLabel(row) }}</n-tag>
+            <strong v-else>{{ row.name }} · {{ row.code }}</strong>
+            <n-tag size="small">{{ aiLabel(row) }}</n-tag>
             <n-tag v-if="center" size="small" :type="row.vectorReady ? 'success' : 'default'">{{ row.vectorReady ? '向量就绪' : '缺向量' }}</n-tag>
             <n-text v-if="center && row.current" depth="3">已识别 · {{ row.missingFields?.length ? '有可补建议' : '已生成建议' }}</n-text>
             <n-text v-if="automaticLabels(row).length" type="success">自动写入记录 · {{ automaticLabels(row).join('、') }}</n-text>
@@ -179,7 +212,7 @@ async function submit() {
           <template v-if="row.visionReady && row.current && !row.reviewBlocked">
             <div>{{ row.fillType ? row.typeName || row.typeCode || '二级类型待核实' : '保留二级类型' }} · {{ row.fillStyle ? row.style || '风格待核实' : '保留原风格' }}</div>
             <div class="tags">
-              <n-text v-for="dim in ['A','B','C','D','E','F']" :key="dim" :type="row.inferredDimensions?.includes(dim) ? 'warning' : 'default'">
+              <n-text v-for="dim in axes" :key="dim" :type="row.inferredDimensions?.includes(dim) ? 'warning' : 'default'">
                 {{ dim }} {{ row.tags?.[dim]?.join('、') || '无法判断' }}{{ row.inferredDimensions?.includes(dim) ? '（推测）' : '' }}
                 <n-text v-if="row.ambiguousDimensions?.includes(dim)" type="warning">（有备选）</n-text>
                 <n-text v-if="row.verdicts?.[dim]" :type="row.verdicts[dim] === 'correct' ? 'success' : 'error'">
@@ -193,7 +226,7 @@ async function submit() {
               <span v-if="row.fabric?.length">面料 {{ row.fabric.join('、') }}</span>
               <span v-if="row.scene?.length">场景 {{ row.scene.join('、') }}</span>
             </n-space>
-            <n-space v-if="center || compact">
+            <n-space v-if="center">
               <n-text v-if="row.missingFields?.length" type="info">可补 {{ row.missingFields.map(k => aiFields[k] || k).join('、') }}</n-text>
               <n-button v-if="!row.running && !row.autoPending && !!Object.keys(row.fieldSuggestions || {}).length" text @click="assessment = row; verdicts = {}">字段抽检</n-button>
             </n-space>
@@ -214,22 +247,25 @@ async function submit() {
       </div>
       <n-checkbox v-if="eligible('adopt').some(r => r.color || r.fabric?.length || r.scene?.length)" v-model:checked="extras">同时补齐上方主色、面料和场景建议</n-checkbox>
       <n-space>
-        <template v-for="action in actions" :key="action">
-          <n-button
-            v-if="eligible(action).length && !(action === 'recognize' && eligible('missing').length)"
-            :type="action === 'adopt' ? 'primary' : 'default'" size="small" :disabled="loading || busy || !!error" @click="confirm(action)"
-          >
-            {{ titles[action] }} {{ compact ? '' : eligible(action).length + ' 款' }}
-          </n-button>
-        </template>
+        <n-button
+          v-for="action in actions" :key="action"
+          :type="action === 'adopt' ? 'primary' : 'default'" size="small" :disabled="loading || busy || !!error" @click="confirm(action)"
+        >
+          {{ titles[action] }} {{ eligible(action).length }} 款
+        </n-button>
       </n-space>
-      <n-text v-for="item in outcome?.skipped" :key="item.rspuId" type="warning">{{ rows.find(r => r.rspuId === item.rspuId)?.code || item.rspuId }} · {{ item.reason }}</n-text>
     </template>
+    <n-text v-for="item in outcome?.skipped" :key="item.rspuId" type="warning">{{ rows.find(r => r.rspuId === item.rspuId)?.code || item.rspuId }} · {{ item.reason }}</n-text>
     <n-modal
-      :show="!!pending" preset="dialog" :title="pending ? titles[pending.action] : ''" positive-text="确认" negative-text="取消"
+      :show="!!pending" preset="dialog" :title="fillConfirmation ? '确认补充' : pending ? titles[pending.action] : ''" positive-text="确认" negative-text="取消"
       @positive-click="submit" @negative-click="pending = undefined" @close="pending = undefined" :mask-closable="false" :close-on-esc="false"
     >
-      <template v-if="pending">
+      <template v-if="fillConfirmation">
+        将为「{{ fillConfirmation.name }}」补充{{ fillConfirmation.labels }}，保留已有内容。
+        <template v-if="fillConfirmation.inferred">所选建议包含推测标签。</template>
+        本次不会重新调用模型。
+      </template>
+      <template v-else-if="pending">
         本次处理 {{ pending.items.length }} 款{{ pending.items.length === 1 ? '（' + pending.items[0].name + '）' : '' }}。
         <template v-if="pending.action === 'adopt'">
           将保存完整六维及缺失的类型和风格{{ pending.extras ? '，并补齐可用的主色、面料和场景' : '' }}。
@@ -276,6 +312,7 @@ async function submit() {
 .fields { display: grid; gap: 8px; justify-items: start; padding: 12px; background: var(--rsdp-bg); border-radius: 6px; }
 .body a { color: var(--rsdp-text); font-weight: 600; }
 .ai-review { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px 0; border-top: 1px solid var(--n-border-color, #e4e7e5); }
+.ai-review.compact { margin-top: 20px; padding: 14px 0 0; border-color: var(--rsdp-border); container-type: inline-size; }
 .row { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid #eee; }
 .body { min-width: 0; flex: 1; display: grid; gap: 6px; overflow-wrap: anywhere; }
 .tags { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 6px; font-size: 13px; }

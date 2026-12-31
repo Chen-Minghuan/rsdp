@@ -705,6 +705,7 @@ onBeforeUnmount(() => confirmation?.destroy())
               />
               <ProductAiReview
                 v-if="canUpdateProduct && canManageProduct && detail.rspu.status !== 'processing'"
+                :dictionaries="{ style: positioningOptions, material: materialOptions, fabric: fabricOptions, scene: sceneOptions, color: colorOptions }"
                 :key="rspuId" :ids="[rspuId]" compact :updated="detail.rspu.updatedAt" @saved="loadDetail" @advice="aiAdvice = $event"
               />
             </section>

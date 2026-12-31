@@ -51,6 +51,10 @@ export const aiFields: Record<string, string> = {
   type: '二级类型', style: '风格', color: '主色', material: '材质', fabric: '面料', scene: '场景'
 }
 
+export const verdictOptions = [
+  { value: 'correct', label: '正确' }, { value: 'incorrect', label: '错误' }, { value: 'corrected', label: '错误且已人工修正' }
+]
+
 /** 已写入的独立字段也有采纳记录。排除后续人工改动和已重新出现的空项。 */
 export function automaticLabels(row: ProductAiRow) {
   const extras = ['scene', 'color', 'fabric'].filter(key =>
