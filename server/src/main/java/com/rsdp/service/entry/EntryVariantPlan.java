@@ -9,6 +9,14 @@ import java.util.*;
 final class EntryVariantPlan {
     private EntryVariantPlan() {}
 
+    static String structureLabel(Specification spec, String suggested, String finish) {
+        String structure = spec != null && StringUtils.hasText(spec.structure()) ? spec.structure().strip()
+            : StringUtils.hasText(suggested) ? suggested : null;
+        if (StringUtils.hasText(finish)) structure = structure == null ? finish.strip() : structure + " · " + finish.strip();
+        if (structure != null && structure.length() > 96) throw new BusinessException("请精简结构与材质配置");
+        return structure;
+    }
+
     static boolean hasFields(Specification choice, String... values) {
         return choice!=null && (StringUtils.hasText(choice.structure()) || StringUtils.hasText(choice.finish()))
             || Arrays.stream(values).anyMatch(StringUtils::hasText);

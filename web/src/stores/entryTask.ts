@@ -5,6 +5,7 @@ import { getExcelAiPreviewData } from '@/api/product'
 import { useUserStore } from './user'
 import { useExcelImportStore } from './excelImport'
 import { useSharedPrices } from './useSharedPrices'
+import { entryVariantGroups } from '@/utils/entryVariantGroups'
 import type { EntryAdvice, EntryComponent, EntryForm, EntryRecord, EntrySpec, EntrySummary, EntryTask, ReviewMode } from '@/types/entryTask'
 import type { PriceColumnImportMode } from '@/types/product'
 
@@ -32,6 +33,8 @@ export const useEntryTask = defineStore('entryTask', () => {
   const missing = computed(() => task.value?.drafts.filter(d => d.state !== 'done' && d.state !== 'excluded') ?? [])
   const done = computed(() => task.value?.drafts.filter(d => d.state === 'done') ?? [])
   const locked = computed(() => new Set(done.value.flatMap(d => d.rows)))
+  const previewGroups = computed(() => entryVariantGroups(excel, specs.value, references.value, task.value?.drafts))
+  const groupsByRow = computed(() => new Map(previewGroups.value.flatMap(g => g.variants.map(v => [v.rowIndex, g] as const))))
   useSharedPrices(excel, specs, locked)
   const eligible = computed(() => missing.value.filter(d => d.state !== 'blocked'))
   const dirty = ref(false)
@@ -381,5 +384,5 @@ export const useEntryTask = defineStore('entryTask', () => {
   }
 
   return { task, records, book, bookWarnings, reviewMode, recognize, vectorize, selected, specs, references, adopt, scope, busy, summary, missing, done, locked, eligible, dirty, savedAt,
-    connectBook, removeRecord, resume, preview, confirm, save: () => run(persist), refresh: () => run(loadRecords), reset }
+    previewGroups, groupsByRow, connectBook, removeRecord, resume, preview, confirm, save: () => run(persist), refresh: () => run(loadRecords), reset }
 })

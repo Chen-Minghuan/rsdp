@@ -207,11 +207,7 @@ final class ExcelBatchData {
         void applyStructure(RspuVariantCreateRequest request) {
             if (specification==null) return;
             request.setVariantKind(specification.kind());
-            String structure=StringUtils.hasText(specification.structure()) ? specification.structure().strip() : null;
-            if (structure==null && StringUtils.hasText(this.structure)) structure=this.structure;
-            if (StringUtils.hasText(finish)) structure=structure==null?finish:structure+" · "+finish;
-            if (structure!=null && structure.length()>96) throw new BusinessException("请精简结构与材质配置");
-            request.setStructureLabel(structure);
+            request.setStructureLabel(EntryVariantPlan.structureLabel(specification,structure,finish));
             request.setDirectionLabel(StringUtils.hasText(specification.direction()) ? specification.direction().strip() : null);
         }
         final Map<Integer,List<ExcelAiImportService.EntryImage>> entryImages = new HashMap<>();

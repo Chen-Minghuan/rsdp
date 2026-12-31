@@ -432,7 +432,10 @@ public class ProductEntryService {
         if (!factory.equals(db.queryForObject("SELECT factory_code FROM entry_file_factory WHERE file_hash=?",
                 String.class,batch.getEntryFileHash()))) throw new BusinessException("同一工作簿的所有工作表必须使用同一工厂");
         var pending=db.queryForList("SELECT raw_model FROM entry_model_review WHERE factory_code=? AND resolved_at IS NULL",String.class,factory);
-        var groups = excel.entryGroups(batch,form,collection.checks(id),new HashSet<>(pending));
+        // 旧任务里已按独立厂号执行的行不能因新版自动归组而重新分配。
+        var executedSingles = ledger.drafts(id).stream().filter(d -> d.rows().size()==1 && (d.target()!=null || d.attempts()>0))
+            .map(d -> d.rows().getFirst()).collect(java.util.stream.Collectors.toSet());
+        var groups = excel.entryGroups(batch,form,collection.checks(id),new HashSet<>(pending),executedSingles);
         if (groups.isEmpty()) throw new BusinessException("没有可核对的商品，请检查映射");
         relations.validate(batch,form.references(),groups);
         ledger.replace(id,books.reserve(batch,form,groups.stream().map(group->{

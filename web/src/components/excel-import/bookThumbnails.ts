@@ -30,6 +30,7 @@ export function bookThumbnails(
     }
     const allowed = (i: PreviewRowImage) => !i.contentHash || !hidden.has(i.contentHash)
     const own = r.images?.find((i) => i.primaryCandidate && allowed(i))
+    if (!own && group?.variantModelPrefix) continue
     const image = own || group?.images?.find(allowed)
     if (image?.thumbnailBase64) result.set(n, { src: image.thumbnailBase64 })
     else if (batch && image) result.set(n, { batch, row: own ? n : group?.imageRowIndex || owner, key: image.imageKey })

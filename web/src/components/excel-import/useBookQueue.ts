@@ -42,9 +42,7 @@ export function useBookQueue(task: Ref<Task | undefined>, current: Ref<number | 
   const linked = computed(() => new Set(Object.values(entry.book?.rows || {}).map((m) => m.candidate)))
   const pending = computed(() => task.value?.drafts.filter((d) => !d.target && !d.item.excluded) || [])
   const pages = computed(() => new Map(task.value?.book.pages.map((p) => [p.number, p])))
-  const groups = computed(
-    () => new Map(excel.previewGroups.flatMap((g) => g.variants.map((v) => [v.rowIndex, g] as const))),
-  )
+  const groups = computed(() => entry.groupsByRow)
   const group = computed(() => groups.value.get(current.value!))
   const isDisabled = (n: number) => entry.locked.has(n) || excel.skippedRows.has(n) || !!entry.references[n]
   const rows = computed(() => {
@@ -161,6 +159,7 @@ export function useBookQueue(task: Ref<Task | undefined>, current: Ref<number | 
     pages,
     group,
     groups,
+    facts,
     results,
     rows,
     row,

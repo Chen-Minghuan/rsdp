@@ -54,9 +54,13 @@ function productLabel(row: number, model = identities.value.get(row)?.code) {
   if (model && name?.endsWith(' ' + model)) return name
   return [...new Set([model, name].filter(Boolean))].join(' · ')
 }
-const title = (draft: EntryDraft) => draft.rows[0] < 0
-  ? '画册拆款 #' + -draft.rows[0] + ' · 仅建档'
-  : productLabel(draft.rows.find(n => !excel.skippedRows.has(n)) ?? draft.rows[0]) || '第 ' + draft.rows[0] + ' 行'
+function title(draft: EntryDraft) {
+  if (draft.rows[0] < 0) return '画册拆款 #' + -draft.rows[0] + ' · 仅建档'
+  const row = draft.rows.find(n => !excel.skippedRows.has(n)) ?? draft.rows[0]
+  const group = entry.groupsByRow.get(row)
+  const prefix = draft.rows.length > 1 && group?.variantModelPrefix
+  return productLabel(row, prefix || undefined) || '第 ' + draft.rows[0] + ' 行'
+}
 const index = computed(() => new Map(excel.previewData.map(r => [r.rowIndex, entrySearchText(excel, r, entry.specs[r.rowIndex])])))
 const keyword = computed(() => query.value.normalize('NFKC').trim().toLowerCase())
 function matchesSearch(d: EntryDraft) {

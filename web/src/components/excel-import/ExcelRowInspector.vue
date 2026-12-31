@@ -5,8 +5,9 @@ import EntrySharedPhotos from './EntrySharedPhotos.vue'
 import EntryBookPhotos from './EntryBookPhotos.vue'
 import EntryPhotos from './EntryPhotos.vue'
 import EntrySwatches from './EntrySwatches.vue'
+import ExcelOriginal from './ExcelOriginal.vue'
 import { cleanPhotos, excludedHashes, splitRowPhotos, visibleOverrides } from './cleanPhotos'
-import { displayField, rowNumbers, sizeHint, sourceUnit } from '@/utils/entryDisplay'
+import { displayField, metreWarning, rowNumbers, sizeHint, sourceUnit } from '@/utils/entryDisplay'
 import { entryIdentity } from '@/utils/entryIdentity'
 import { sizeInMaterial } from '@/utils/entryBook'
 import { useEntryTask } from '@/stores/entryTask'
@@ -57,8 +58,17 @@ const imageReviewHint = computed(() => !productPhotos.value?.hasPhoto &&
   rows.value.map(n => sourceRows.value.get(n)?.imageReviewHint).find(Boolean))
 const singlePrice = computed(() => Object.values(excel.priceColumnRoles).filter(role => role === 'factory').length === 1 &&
   !excel.unconfirmedPriceColumns.length)
-const currentModel = computed(() => props.group && (entryIdentity(excel,
-  sourceRows.value.get(props.group.representativeRowIndex)).externalCode ?? props.group.externalCode))
+const currentModel = computed(() => props.group && (props.group.variantModelPrefix && rows.value.length > 1
+  ? props.group.variantModelPrefix : entryIdentity(excel, sourceRows.value.get(props.group.representativeRowIndex)).externalCode ?? props.group.externalCode))
+const modelHeader = computed(() => props.group?.variantModelPrefix && props.productHeaders.find(h =>
+  props.group?.productMappedFieldByHeader[h]?.split(',').some(field => field.trim() === 'externalCode')))
+const canRejoin = computed(() => excel.previewGroups.find(g => g.variants.some(v => v.rowIndex === rows.value[0]))
+  ?.variants.some(v => !entry.locked.has(v.rowIndex) && entry.specs[v.rowIndex]?.rowAction !== 'independent'))
+function toggleIndependent(row: number) {
+  const spec = specification(row)
+  if (spec.rowAction === 'independent') delete spec.rowAction
+  else spec.rowAction = 'independent'
+}
 const showFinish = computed(() => props.mappingResponse?.entryTask && rows.value.some(row =>
   entry.specs[row]?.finish != null || sourceRows.value.get(row)?.suggestedFinish))
 function specification(row: number) {
@@ -88,7 +98,7 @@ const columns = computed(() => [...new Set([...props.variantHeaders, ...priceHea
 }))
 // 入库商品名称在独立输入框编辑。单独的原表品名移到原文区，型号与品名合列仍可校对。
 const editableProductHeaders = computed(() => props.productHeaders.filter(header =>
-  !props.mappingResponse?.entryTask || props.group?.productMappedFieldByHeader[header]?.trim() !== 'productName'))
+  header !== modelHeader.value && (!props.mappingResponse?.entryTask || props.group?.productMappedFieldByHeader[header]?.trim() !== 'productName')))
 const sourceFields = computed(() => new Set(props.mappingResponse?.entryTask
   ? ['productName', 'description', 'materialTags'] : ['description', 'materialTags']))
 const rawNotes = computed(() => rows.value.flatMap(n => {
@@ -121,6 +131,7 @@ function displayValue(rowIndex: number, header: string): string {
   const edit = props.previewEdits[`${rowIndex}:${header}`]
   if (edit) return edit.value ?? ''
   if (props.group == null) return ''
+  if (header === modelHeader.value) return sourceRows.value.get(rowIndex)?.rawValues[header] ?? ''
   const isProduct = props.productHeaders.includes(header)
   if (isProduct) {
     return props.group.productRawValues[header] ?? ''
@@ -137,7 +148,8 @@ function onFieldBlur(rowIndex: number, header: string) {
   const key = `${rowIndex}:${header}`
   const edited = editedValues.value[key]
   if (edited === undefined) return
-  const original = props.group?.variants.find(v => v.rowIndex === rowIndex)?.rawValues[header] ?? ''
+  const original = header === modelHeader.value ? sourceRows.value.get(rowIndex)?.rawValues[header] ?? ''
+    : props.group?.variants.find(v => v.rowIndex === rowIndex)?.rawValues[header] ?? ''
   if (edited === original && !priceHeaders.value.has(header)) {
     excel.restorePreviewCell(rowIndex, header)
   } else {
@@ -215,9 +227,11 @@ function withThumbnails(metaImages: PreviewRowImage[], imageRowIndex: number): P
 const variants = computed(() => (props.group?.variants ?? []).map(item => {
   const keys = props.rowImageOverrides[item.rowIndex] ?? []
   const overrides = visibleOverrides(props.mappingResponse?.batchId ?? '', item.rowIndex, keys, excludedImages.value)
-  const { images, swatches } = splitRowPhotos(keys.length ? [] : item.images ?? [],
+  const originals = props.group?.variantModelPrefix ? sourceRows.value.get(item.rowIndex)?.images : item.images
+  const { images, swatches } = splitRowPhotos(keys.length ? [] : originals ?? [],
     entry.specs, rows.value, item.rowIndex, !!props.mappingResponse?.entryTask)
-  return { ...item, images, overrides, hasImage: !!(images.length || overrides.length),
+  const photo = images.find(i => i.primaryCandidate) ?? images[0]
+  return { ...item, images, overrides, hasImage: !!(images.length || overrides.length), photo,
     swatches: withThumbnails(swatches, item.rowIndex), swatchCode: sourceRows.value.get(item.rowIndex)?.swatchCode }
 }))
 const showSwatches = computed(() => variants.value.some(item => item.swatches.length))
@@ -239,8 +253,8 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
       v-if="mappingResponse?.entryTask && activeRows.length && skippedRows.has(group.imageRowIndex)"
       :batch="mappingResponse.batchId" :source="group.imageRowIndex" :rows="activeRows" :images="withThumbnails(group.images, group.imageRowIndex)"
     />
-    <div v-show="!collapsed" class="overview">
-      <div>
+    <div v-show="!collapsed" class="overview" :class="{ 'per-row': group.variantModelPrefix }">
+      <div v-if="!group.variantModelPrefix">
         <strong v-if="entry.book">Excel 原表图</strong>
         <EntryPhotos
           :embedded-originals="!!mappingResponse?.entryTask"
@@ -312,6 +326,9 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
         {{ isGroupSkipped(group) ? '恢复整款' : '跳过整款' }}
       </n-button>
     </div>
+    <div v-if="group.variantModelPrefix && rows.length > 1" class="tip">
+      同款规格按一款入库，各行保留完整厂号、规格图和报价。不同款可单独建档。
+    </div>
     <div v-if="mappingResponse?.entryTask && (productPhotos.usesStyle || singlePrice)" class="tip">
       <template v-if="productPhotos.usesStyle">“沿用款图”使用上方的商品图。</template>
       <template v-if="singlePrice">
@@ -328,7 +345,7 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
       <table>
         <thead>
           <tr>
-            <th>原表行</th><th>规格图</th>
+            <th>原表行</th><th v-if="modelHeader">规格厂号</th><th>规格图</th>
             <th v-if="showSwatches">细节图</th>
             <th v-for="h in columns" :key="h" :title="h">
               {{ priceHeaders.has(h) ? h : fieldName(h, group.variants[0]?.mappedFieldByHeader[h]) }}
@@ -341,10 +358,30 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
         <tbody>
           <tr v-for="item in variants" :key="item.rowIndex" :class="{ skipped: skippedRows.has(item.rowIndex) }">
             <td>{{ item.rowIndex }}</td>
+            <td v-if="modelHeader">
+              <n-input
+                :value="currentValue(item.rowIndex,modelHeader)" :disabled="skippedRows.has(item.rowIndex)"
+                :input-props="{ 'aria-label': '第 ' + item.rowIndex + ' 行规格厂号' }"
+                @update:value="(value: string) => onVariantFieldInput(item.rowIndex,modelHeader!,value)"
+                @blur="onVariantFieldBlur(item.rowIndex,modelHeader)"
+              />
+              <small v-if="rows.length > 1 || (entry.specs[item.rowIndex]?.rowAction === 'independent' && canRejoin)">
+                <n-button text size="small" :disabled="skippedRows.has(item.rowIndex)" @click="toggleIndependent(item.rowIndex)">
+                  {{ entry.specs[item.rowIndex]?.rowAction === 'independent' ? '并回 ' + group.variantModelPrefix : '独立建档' }}
+                </n-button>
+              </small>
+            </td>
             <td>
+              <div v-if="group.variantModelPrefix && item.hasImage" class="variant-photo">
+                <ExcelOriginal
+                  :batch="mappingResponse?.batchId ?? ''" :image-key="item.overrides[0] ?? item.photo?.imageKey"
+                  :thumbnail="item.photo && withThumbnails([item.photo], item.rowIndex)[0]?.thumbnailBase64"
+                  :alt="'第 ' + item.rowIndex + ' 行规格图'"
+                />
+              </div>
               <n-popover trigger="click" placement="bottom-start" style="width: 208px">
                 <template #trigger>
-                  <n-button text size="small">{{ item.hasImage ? '查看图片' : productPhotos.hasPhoto ? '沿用款图' : '添加图片' }}</n-button>
+                  <n-button text size="small">{{ item.hasImage ? '查看图片' : !group.variantModelPrefix && productPhotos.hasPhoto ? '沿用款图' : '添加图片' }}</n-button>
                 </template>
                 <EntryPhotos
                   :embedded-originals="!!mappingResponse?.entryTask"
@@ -356,6 +393,7 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
                   @remove="$emit('deleteRowImage', item.rowIndex, $event)"
                 />
               </n-popover>
+              <EntryBookPhotos v-if="group.variantModelPrefix && entry.book" :rows="[item.rowIndex]" />
             </td>
             <td v-if="showSwatches" class="swatches">
               <EntrySwatches
@@ -374,7 +412,10 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
               <small v-if="sourceRows.get(item.rowIndex)?.priceDisplays?.[h] != null && priceHeaders.has(h)">
                 原表显示 {{ sourceRows.get(item.rowIndex)?.priceDisplays?.[h] || '空白' }} · {{ priceReviewed(item.rowIndex, h) ? '已核实' : '待核实' }}
               </small>
-              <small v-if="h === dimensions && preview(item.rowIndex,h)" :class="{ warn: oversized.includes(item.rowIndex) }">
+              <small
+                v-if="h === dimensions && preview(item.rowIndex,h)"
+                :class="{ warn: oversized.includes(item.rowIndex) || preview(item.rowIndex,h) === metreWarning }"
+              >
                 {{ preview(item.rowIndex,h) }}
               </small>
             </td>
@@ -400,6 +441,8 @@ function isGroupSkipped(group: PreviewDataGroup): boolean {
 
 <style scoped>
 .overview { display: grid; grid-template-columns: clamp(172px, 17vw, 246px) minmax(0,1fr); gap: 24px; }
+.overview.per-row { grid-template-columns: minmax(0, 1fr); }
+.variant-photo { width: 68px; height: 50px; margin-bottom: 4px; }
 .photo-note { display: block; margin-top: 5px; text-align: center; line-height: 1.5; }
 .headline, .table-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .headline { margin: 0 0 16px; }
@@ -431,6 +474,6 @@ tr:hover, .skipped { background: var(--rsdp-serve-bg); }
 .notice { padding: 10px 14px; border-radius: 6px; background: var(--rsdp-warning-bg); font-size: 13px; margin-bottom: 10px; }
 @media(max-width: 660px) {
   .overview { grid-template-columns: 100%; gap: 16px; }
-  .overview > :first-child { max-width: 240px; margin: auto; width: 100%; }
+  .overview:not(.per-row) > :first-child { max-width: 240px; margin: auto; width: 100%; }
 }
 </style>

@@ -25,7 +25,7 @@ const rows = computed(() => props.draft.rows.filter(n => !excel.skippedRows.has(
 const sources = computed(() => rows.value.map(n => {
   const index = entry.book?.rows[n]?.sourceRow ?? n
   const row = excel.previewData.find(r => r.rowIndex === index)
-  const group = excel.previewGroups.find(g => g.variants.some(v => v.rowIndex === index))
+  const group = entry.groupsByRow.get(index)
   const spec = entry.specs[n]
   const identity = entryIdentity(excel, row)
   const value = (h: string) => row && excel.getPreviewCellValue(row, h)?.trim()
@@ -55,7 +55,8 @@ const sources = computed(() => rows.value.map(n => {
     : originals.map(p => ({ key: p.imageKey, thumbnail: p.thumbnailBase64 }))
   return {
     n, index, row, photos, swatches, prices, omitted: spec?.omitQuote, sizeIssue, form, canEdit: row && index === n && supportsEditing(n),
-    model: identity.externalCode, name: spec?.name || identity.productName || row?.suggestedName || group?.productName,
+    model: identity.externalCode, perRow: !!group?.variantModelPrefix,
+    name: spec?.name || identity.productName || row?.suggestedName || group?.productName,
     size, measure, finish, structure: structure !== dimensions ? structure : '', color
   }
 }))
@@ -72,8 +73,8 @@ const ordered = computed(() => [...sources.value].sort((a, b) =>
       <strong>{{ draft.rows[0] < 0 ? '画册拆款' : first.name || first.model || '未填品名' }}</strong>
       <span>原表第 {{ rowNumbers(sources.map(s => s.index)) }} 行</span>
     </header>
-    <div class="comparison">
-      <div class="photos">
+    <div class="comparison" :class="{ 'per-row': first.perRow }">
+      <div v-if="!first.perRow" class="photos">
         <n-image-group>
           <n-image
             v-for="p in images" :key="p.key" :src="p.thumbnail || p.src" :preview-src="p.src"
@@ -87,6 +88,14 @@ const ordered = computed(() => [...sources.value].sort((a, b) =>
       <div class="facts" :inert="entry.busy">
         <div v-for="s in ordered" :key="s.n" class="row" :class="{ attention: s.sizeIssue || s.form }">
           <div class="row-heading">
+            <template v-if="s.perRow">
+              <n-image
+                v-for="p in s.photos" :key="p.key" :src="p.thumbnail || getExcelAiPreviewImageUrl(entry.task!.id, p.key)"
+                :preview-src="getExcelAiPreviewImageUrl(entry.task!.id, p.key)" width="84" height="60"
+                object-fit="contain" :alt="s.model + ' 规格图'"
+              />
+              <span v-if="!s.photos.length">暂无规格图</span>
+            </template>
             <strong>第 {{ s.index }} 行</strong>
             <span v-if="s.sizeIssue || s.form" class="issue">{{ review?.issue }}</span>
             <span v-if="s.model">厂号 {{ s.model }}</span>
@@ -144,6 +153,7 @@ header { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; m
 header strong { font-size: 16px; }
 header span, dt, .photos { color: var(--rsdp-text-secondary); font-size: 13px; }
 .comparison { display: grid; grid-template-columns: minmax(88px, min(36%, 142px)) minmax(0, 1fr); gap: 16px; }
+.comparison.per-row { grid-template-columns: minmax(0, 1fr); }
 .photos { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); align-self: start; gap: 4px; }
 .photos > span, .photos :deep(.n-image) { display: grid; place-items: center; aspect-ratio: 1; background: var(--rsdp-bg); border-radius: 6px; }
 .photos > span, .photos :deep(.n-image:first-child) { grid-column: 1 / -1; }

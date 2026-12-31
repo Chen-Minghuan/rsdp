@@ -5,6 +5,7 @@ import {
 } from 'naive-ui'
 import { computed, ref } from 'vue'
 import { entryIdentity } from '@/utils/entryIdentity'
+import { reviewNameRows } from '@/utils/entryVariantGroups'
 import { getExcelAiPreviewImageUrl } from '@/api/product'
 import { getBookRowImages } from './rowImages'
 import { useExcelImportStore } from '@/stores/excelImport'
@@ -30,8 +31,12 @@ function suggestions(row: number) {
     { field: 'finish', label: '材质', value: source?.suggestedFinish }
   ].filter(s => s.value && !spec?.[s.field as 'name' | 'structure' | 'finish'])
 }
+function editName(value: string) {
+  for (const n of reviewNameRows(props.rows, entry.groupsByRow)) editRow(n).name = value
+}
 function adopt(row: number, field: string, value?: string) {
-  if (value && (field === 'name' || field === 'structure' || field === 'finish')) editRow(row)[field] = value
+  if (value && field === 'name') editName(value)
+  if (value && (field === 'structure' || field === 'finish')) editRow(row)[field] = value
 }
 function noModel(row: number) {
   return !entryIdentity(excel, sources.value.get(row)).externalCode
@@ -63,9 +68,12 @@ function commonUnit(unit: string) {
 }
 import EntryGeometry from '@/components/product/EntryGeometry.vue'
 import { kinds, roles } from '@/utils/entryOptions'
+function modelLabel(row: number) {
+  return entry.groupsByRow.get(row)?.variantModelPrefix && entryIdentity(excel, sources.value.get(row)).externalCode
+}
 const options = computed(() => props.rows.map(value => {
   const s = entry.specs[value]
-  return { value, label: ['第 ' + value + ' 行', s?.structure, s?.direction].filter(Boolean).join(' · ') }
+  return { value, label: ['第 ' + value + ' 行', modelLabel(value), s?.structure, s?.direction].filter(Boolean).join(' · ') }
 }))
 const modules = computed(() => options.value.filter(o => entry.specs[o.value]?.kind === 'module'))
 function setKind(row: number, kind: EntrySpec['kind']) {
@@ -124,7 +132,7 @@ const decisions = computed(() => {
   return map
 })
 const cards = computed(() => photos.value.map(p => ({ ...p, choice: decisions.value.get(p.hash) })))
-const shared = computed(() => new Set(excel.previewGroups
+const shared = computed(() => new Set(entry.previewGroups
   .filter(g => excel.skippedRows.has(g.imageRowIndex) && g.variants.some(v => props.rows.includes(v.rowIndex)))
   .flatMap(g => g.images.map(img => img.contentHash))))
 const missing = (hash: string) => !shared.value.has(hash) && !photos.value.some(p => p.hash === hash)
@@ -191,7 +199,7 @@ async function load() {
         </n-button>
       </n-space>
       <n-space align="center">
-        <n-input v-if="row === rows[0]" :value="entry.specs[row]?.name" @update:value="(v: string) => editRow(row).name = v" :maxlength="96" :placeholder="sources.get(row)?.suggestedName || '商品名称'" style="width: 208px" />
+        <n-input v-if="row === rows[0]" :value="entry.specs[row]?.name" @update:value="editName" :maxlength="96" :placeholder="sources.get(row)?.suggestedName || '商品名称'" style="width: 208px" />
         <n-input :value="entry.specs[row]?.finish" @update:value="(v: string) => editRow(row).finish = v" :maxlength="64" placeholder="变体材质 / 台面" style="width: 192px" />
         <n-input :value="entry.specs[row]?.priceTier" @update:value="(v: string) => editRow(row).priceTier = v" :maxlength="96" placeholder="单列报价档位" style="width: 156px" />
         <n-text v-if="sources.get(row)?.colorOptions?.length" depth="3">可选 {{ sources.get(row)?.colorOptions?.join('、') }}</n-text>
@@ -211,7 +219,7 @@ async function load() {
         <n-text v-for="(status, field) in sources.get(row)?.formulaStatus" :key="field" depth="3">{{ field }} · {{ status }}</n-text>
       </n-space>
       <n-space align="center">
-        <strong>第 {{ row }} 行</strong>
+        <strong>第 {{ row }} 行 {{ modelLabel(row) }}</strong>
         <n-tag v-if="suggestion(row) === 'module'" type="info">建议原子模块</n-tag>
         <n-tag v-if="suggestion(row) === 'bundle'" type="warning">请核对整套计价</n-tag>
         <n-select

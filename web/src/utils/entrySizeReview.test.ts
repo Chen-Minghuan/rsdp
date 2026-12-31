@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { diameterChoices, diameterReview, sizeReviewHint, sizeReviewPreview } from './entrySizeReview'
 
 describe('清单尺寸对照', () => {
+  it('米单位异常时提示核实原文，保留正常的米和毫米换算', () => {
+    const raw = '2076*463*394m'
+    expect(sizeReviewPreview(raw, undefined, '尺寸').warning).toContain('100 米')
+    expect(sizeReviewHint(raw, '按米换算后成品尺寸达到 100 米')).toContain('本行尺寸')
+    expect(sizeReviewPreview(raw + 'm', undefined, '尺寸').preview).toBe('2076 × 463 × 394 mm')
+    expect(sizeReviewPreview('2.076*0.463*0.394m', undefined, '尺寸').preview).toBe('2076 × 463 × 394 mm')
+  })
   const raw = '大：D900*H31                       小：D500*H470 '
   it('按原件档位和数值展示，清洗丢掉标签后仍能对照，大件的价格不推荐给小件', () => {
     const r = diameterReview(raw, 'D900*H31        D500*H470', ['大：2580'], 'mm')

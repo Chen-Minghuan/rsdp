@@ -402,6 +402,8 @@ export interface PreviewDataVariant {
 }
 
 export interface PreviewDataGroup {
+  /** 服务端按原表合并关系识别的主型号。完整厂号和图片仍以各原表行为准。 */
+  variantModelPrefix?: string | null
   /** 商品外部编码（型号） */
   externalCode: string
   /** 清洗预览中解析出的商品名称 */

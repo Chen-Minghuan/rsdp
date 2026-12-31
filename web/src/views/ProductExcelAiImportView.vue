@@ -57,7 +57,6 @@ const {
   priceColumnRoles,
   unconfirmedPriceColumns,
   previewData,
-  previewGroups,
   productHeaders,
   variantHeaders,
   previewEdits,
@@ -273,7 +272,7 @@ async function handlePasteRowImages(targetRowIndex: number) {
   const batchId = mappingResponse.value?.batchId
   if (sourceRowIndex == null || !batchId || sourceRowIndex === targetRowIndex) return
   try {
-    const group = previewGroups.value.find(g => g.variants.some(v => v.rowIndex === sourceRowIndex))
+    const group = entry.groupsByRow.get(sourceRowIndex)
     const rows = group?.variants.map(v => v.rowIndex) ?? [sourceRowIndex]
     const keys = await cloneRowImages(batchId, sourceRowIndex, targetRowIndex, [...excludedHashes(entry.specs, rows)])
     if (keys.length && mappingResponse.value?.batchId === batchId) message.success('图片已粘贴')
@@ -309,7 +308,7 @@ const confirmingCleanReview = ref(false)
 const descriptions = computed(() => Object.entries(confirmedMapping.value)
   .filter(([, f]) => f?.split(',').includes('description')).map(([h]) => h))
 const cleanGroups = computed(() => {
-  const groups = previewGroups.value.filter(g => !entry.locked.has(g.representativeRowIndex))
+  const groups = entry.previewGroups.filter(g => !entry.locked.has(g.representativeRowIndex))
   for (const r of previewData.value) {
     if (r.rowHint !== 'note' || entry.specs[r.rowIndex]?.rowAction !== 'restore' || entry.locked.has(r.rowIndex)) continue
     groups.push({ representativeRowIndex: r.rowIndex, externalCode: '', productName: r.suggestedName,

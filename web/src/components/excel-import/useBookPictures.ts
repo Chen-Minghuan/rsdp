@@ -42,11 +42,12 @@ export function useBookPictures(
   })
   const customRow = computed(() => overrideRow(excel.rowImageOverrides, group.value, current.value))
   const custom = computed(() => customRow.value && excel.rowImageOverrides[customRow.value])
-  const imageRow = computed(() => customRow.value ?? group.value?.imageRowIndex)
+  const imageRow = computed(() => customRow.value ?? (group.value?.variantModelPrefix ? current.value : group.value?.imageRowIndex))
   const primaryKeys = computed(() => {
     if (custom.value) return custom.value
     const own = row.value?.images?.filter(i => i.primaryCandidate) ?? []
-    return [...own, ...(group.value?.images ?? [])].map(i => i.imageKey)
+    const shared = group.value?.variantModelPrefix ? [] : group.value?.images ?? []
+    return [...own, ...shared].map(i => i.imageKey)
   })
   watch([current, imageRow, active, custom], async ([n, i, visible], _, cleanup) => {
     let stale = false

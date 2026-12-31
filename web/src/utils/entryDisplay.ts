@@ -29,6 +29,8 @@ export function sourceUnit(text: string) {
   return match === '毫米' ? 'mm' : match === '厘米' ? 'cm' : match === '米' ? 'm' : match
 }
 
+export const metreWarning = '按米换算后尺寸达到 100 米，请核实原文中的 m 是否应为 mm'
+
 // 仅对单一规格提供换算预览，复合尺寸交由后端拆解。
 export function sizeHint(raw: string, unit?: string) {
   const body = raw.normalize('NFKC').replace(/\(\s*(?:座高|坐高|扶手高)\s*[:：]?\s*\d+(?:\.\d+)?\s*(?:mm|cm|m|毫米|厘米|米)?\s*\)/gi, '')
@@ -38,6 +40,7 @@ export function sizeHint(raw: string, unit?: string) {
   if (!m || !resolved) return ''
   const factor = resolved === 'cm' ? 10 : resolved === 'm' ? 1000 : 1
   const values = m[2].split(/[×xX*]/).map(n => Number(n) * factor)
+  if (resolved === 'm' && values.some(v => v >= 100_000)) return metreWarning
   if (values.some(v => Math.abs(Math.round(v) - v) > 1e-8)) return '非整毫米，请核实'
   return (m[1] ? 'Φ' : '') + values.map(Math.round).join(' × ') + ' mm'
 }

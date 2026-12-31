@@ -15,6 +15,13 @@ it('目居深度有单位才对照，跳过和无文字层不误报一致', () =
   expect(depthMm('1550×670mm')).toBeUndefined()
 })
 
+it('米单位异常的换算提示不能用作相同尺寸的依据', () => {
+  const result = compareBook({ dimensions: '2400×800×900m' }, { dimensions: '1800×600×700m' })
+  expect(result.same).not.toContain('dimensions')
+  expect(result.conflicts).toContain('dimensions')
+  expect(compareBook({ dimensions: 'Φ1.2×0.8m' }, { dimensions: 'Φ1200×800mm' }).same).toContain('dimensions')
+})
+
 it('嵌入图按页面阅读顺序展示，原始图片引用保持稳定', () => {
   const page = { images: [[.1,.36],[.1,.77],[.1,.67],[.1,.57],[.1,.26],[.1,.46]].map(([x,y],i) =>
     ({ id: String(i), matrix: [...Array(8).fill(0), x, y] })) } as Page

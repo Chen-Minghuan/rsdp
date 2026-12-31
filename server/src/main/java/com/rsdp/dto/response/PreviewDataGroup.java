@@ -23,6 +23,9 @@ public class PreviewDataGroup {
      */
     private String externalCode;
 
+    /** 仅同一序号下按厂号尾码归为多规格时返回，完整厂号保留在各原表行。 */
+    private String variantModelPrefix;
+
     /** 从原表解析出的商品名称，供清洗页展示。 */
     private String productName;
 

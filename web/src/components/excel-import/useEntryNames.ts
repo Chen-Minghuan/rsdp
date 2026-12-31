@@ -43,12 +43,15 @@ export function useEntryNames(groups: Ref<PreviewDataGroup[]>, categories: Ref<{
         const row = rows.get(n)
         const identity = entryIdentity(excel, row)
         // 后端先下填原表，再覆盖逐行编辑，随后按最新型号重新分款。
-        const model = identity.externalCode ?? group.externalCode?.trim() ?? undefined
+        const fullModel = identity.externalCode ?? group.externalCode?.trim() ?? undefined
+        const prefix = group.variantModelPrefix
+        const model = prefix && group.variants.length > 1 && fullModel?.startsWith(prefix) ? prefix : fullModel
         const original = identity.productName ?? group.productName?.trim()
         const category = labels.get(excel.rowCategorySelections[n] || excel.rowCategorySelections[owner] || fallback || '')
         const suggestion = row?.suggestedName?.trim()
         const hasName = original && original !== model && original !== group.externalCode
-        const addModel = !!(hasName && model && original === group.productName?.trim() && repeated.value.has(original))
+        const addModel = !!(hasName && model && original === group.productName?.trim()
+          && (prefix || repeated.value.has(original)) && !original.endsWith(' ' + model))
         const auto = suggestion && suggestion !== group.externalCode && suggestion !== model
           ? suggestion : [...new Set([category, model].filter(Boolean))].join(' ')
         const name = !hasName ? auto : addModel ? original + ' ' + model : undefined
@@ -90,6 +93,8 @@ export function useEntryNames(groups: Ref<PreviewDataGroup[]>, categories: Ref<{
 
   function nameHint(row: number) {
     if (!isAutomatic(row)) return ''
+    const group = groups.value.find(g => g.representativeRowIndex === row)
+    if (group?.variantModelPrefix && group.variants.length > 1) return '已加主型号，可修改'
     return names.value.get(row)?.addModel ? '同名款已加型号，可修改' : '已自动填写，可修改'
   }
 

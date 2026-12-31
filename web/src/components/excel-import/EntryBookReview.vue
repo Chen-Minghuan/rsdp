@@ -85,6 +85,10 @@ const continuation = computed(() => rows.value.find((r) => r.previousRow === cur
 const siblings = computed(
   () => group.value?.variants.filter((v) => !excel.skippedRows.has(v.rowIndex)).map((v) => v.rowIndex) || [],
 )
+const targetOptions = computed(() => siblings.value.map(value => {
+  const model = group.value?.variantModelPrefix && queueState.facts.value.get(value)?.externalCode
+  return { value, label: ['行 ' + value, model].filter(Boolean).join(' · ') }
+}))
 const readPages = computed(() =>
   (task.value?.book.pages ?? [])
     .filter((p) => !p.failure)
@@ -699,7 +703,7 @@ function similar() {
                           class="grow"
                           v-model:value="decision.targets"
                           multiple
-                          :options="siblings.map((n) => ({ label: '行 ' + n, value: n }))"
+                          :options="targetOptions"
                           @update:value="attached!.checked = false"
                         />
                         <n-checkbox

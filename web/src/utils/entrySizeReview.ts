@@ -1,4 +1,4 @@
-import { sizeHint, sourceUnit } from './entryDisplay'
+import { metreWarning, sizeHint, sourceUnit } from './entryDisplay'
 
 // D 也可能指深度。只提取完整、有明确轴标的原文供人工选择，不推断直径、单位或缺失的数字。
 const pair = /([大中小](?:号|件)?\s*[:：]?\s*)?D\s*(\d+(?:\.\d+)?)\s*[×*x]\s*H\s*(\d+(?:\.\d+)?)(?:\s*(mm|cm|m|毫米|厘米|米))?/gi
@@ -33,6 +33,7 @@ export function diameterReview(raw: string, current: string, rawPrices: string[]
 }
 
 export function sizeReviewHint(source: string, note: string) {
+  if (note.includes('按米换算后成品尺寸')) return metreWarning + '。确认后在本行尺寸中修改，其他规格保持原单位。'
   const parts = diameterChoices(source)
   if (parts.length) {
     const first = parts[0]
@@ -59,6 +60,7 @@ export function sizeReviewPreview(value: string, choice: string | undefined, hea
   const unit = choice || sourceUnit(header)
   if (!unit && lines.some(s => !sourceUnit(s))) return { warning: '原表未注明单位，请选择本行单位。' }
   const sizes = lines.map(s => sizeHint(s, unit))
+  if (sizes.includes(metreWarning)) return { warning: metreWarning }
   if (sizes.some(s => !s)) return { warning: '暂不能完整预览，请对照原文修改后复核。' }
   if (sizes.some(s => s.includes('非整毫米'))) return { warning: '换算后不是整毫米，请核实数值和单位。' }
   return { preview: sizes.join('、') }

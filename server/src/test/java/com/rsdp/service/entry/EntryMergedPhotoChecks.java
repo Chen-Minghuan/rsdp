@@ -115,23 +115,23 @@ final class EntryMergedPhotoChecks {
                 row.createCell(4).setCellValue(4000 + i);
             }
             for (int c : List.of(0, 2, 5, 6)) sheet.addMergedRegion(new CellRangeAddress(1, 3, c, c));
-            addPicture(sheet, 0, 420);
-            addPicture(sheet, 6, 240);
+            addPicture(sheet, 2, 0, 420);
+            addPicture(sheet, 2, 6, 240);
             var out = new ByteArrayOutputStream();
             book.write(out);
             return new MockMultipartFile("file", "合并图片.xlsx", "application/octet-stream", out.toByteArray());
         }
     }
 
-    private static void addPicture(XSSFSheet sheet, int column, int width) throws Exception {
+    static void addPicture(XSSFSheet sheet, int row, int column, int width) throws Exception {
         var book = sheet.getWorkbook();
         var picture = new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(width, 240, BufferedImage.TYPE_INT_RGB), "png", picture);
         var anchor = book.getCreationHelper().createClientAnchor();
         anchor.setCol1(column);
         anchor.setCol2(column + 1);
-        anchor.setRow1(2);
-        anchor.setRow2(2);
+        anchor.setRow1(row);
+        anchor.setRow2(row);
         anchor.setDy2(140000);
         sheet.createDrawingPatriarch().createPicture(anchor, book.addPicture(picture.toByteArray(), XSSFWorkbook.PICTURE_TYPE_PNG));
     }

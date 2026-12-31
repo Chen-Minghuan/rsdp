@@ -433,7 +433,7 @@ public class ExcelAiImportService {
     }
 
     List<ProductEntryLedger.Input> entryGroups(ExcelImportBatch batch, com.rsdp.dto.request.EntryTaskRequest form,
-                                               EntryCollection.Checks checks,Set<String> pendingModels) {
+                                               EntryCollection.Checks checks,Set<String> pendingModels,Set<Integer> executedSingles) {
         var request=form.settings();
         var mapping = ExcelHeaderMapping.sanitizeMapping(request.getMapping());
         EntryColumns.requireUniqueModel(mapping);
@@ -443,10 +443,11 @@ public class ExcelAiImportService {
         EntryRowChoices.classify(rows,mapping,form.specifications());
         var layout = excelPhysicalLayout.loadPhysicalLayout(batch);
         ExcelRowCleaning.forwardFillKeyColumns(rows, mapping, layout);
+        var previewKeys = EntryModelVariants.previewKeys(rows,mapping,layout);
         ExcelRowCleaning.applyPreviewEdits(rows, request.getPreviewEdits());
         EntryRowChoices.link(rows,mapping,form.specifications(),request.getSkipRows()==null?List.of():request.getSkipRows());
         ExcelRowCleaning.propagateGroupFields(rows, mapping, layout);
-        var keys = ExcelRowRules.computeLogicalGroupKeys(rows, mapping);
+        var keys = EntryModelVariants.revisedKeys(rows,mapping,previewKeys,form,executedSingles);
         var locations=new HashMap<String,Map<String,Integer>>();
         for (int i=0;i<rows.size();i++) {
             var row=rows.get(i);
@@ -474,15 +475,17 @@ public class ExcelAiImportService {
             if (included.isEmpty()) issues.add("用户在清洗时排除");
             Set<String> codes = new HashSet<>();
             Map<List<String>,BigDecimal> planned=new HashMap<>();
+            var modelReview = new EntryModelVariants.Review();
             for (var row : included) {
                 int index = ExcelRowRules.resolveDisplayRowIndex(row,-1);
                 var specification=form.specifications()==null?null:form.specifications().get(index);
                 try {
                     var sizes=EntryVariantPlan.evaluate(row,mapping,specification,priceHeaders);
+                    modelReview.check(row,mapping,specification,sizes,index,issues);
                     if (specification==null || !specification.omitQuote()) {
                         String structure=specification!=null && StringUtils.hasText(specification.structure())
                             ?specification.structure():EntryAttributes.structure(row,mapping);
-                        String finish=specification!=null && specification.finish()!=null?specification.finish():EntryAttributes.finish(row);
+                        String finish=EntryModelVariants.finish(row,specification);
                         String tier=specification!=null && StringUtils.hasText(specification.priceTier())?specification.priceTier():EntryAttributes.rowTier(row);
                         for (String header:priceHeaders) {
                             BigDecimal amount = ExcelPriceRules.parseEntryPrice(row.get(header));
@@ -614,14 +617,14 @@ public class ExcelAiImportService {
             cache.leadTimeRules = excelBatchData.preloadLeadTimeRules(request);
             ProductGroup group = null;
             List<EntryLine> lines = new ArrayList<>();
+            var groupVariants = new HashSet<String>();
             List<String> notes = new ArrayList<>();
             for (var row : input.values()) {
                 int number = ExcelRowRules.resolveDisplayRowIndex(row,-1);
                 cache.specification = specs.get(number);
                 cache.entryVariants.clear();
                 cache.structure=EntryAttributes.structure(row,mapping);
-                String finish=cache.specification.finish();
-                if (finish==null) finish=EntryAttributes.finish(row);
+                String finish=EntryModelVariants.finish(row,cache.specification);
                 cache.finish=StringUtils.hasText(finish)?finish.strip():null;
                 var rowPrices=cache.specification.omitQuote()?List.<PriceColumnInfo>of():prices;
                 var prior = excelImportRowService.findByBatchAndRowNumber(batch.getBatchId(),number);
@@ -649,6 +652,7 @@ public class ExcelAiImportService {
                 if (!result.issues().isEmpty()) throw new BusinessException("第 "+number+" 行："+String.join("，",result.issues()));
                 if (cache.entryVariants.size()!=planned.products().size())
                     throw new BusinessException("第 "+number+" 行实际规格数和预检不同，请核对尺寸和结构");
+                EntryModelVariants.checkDistinct(row,groupVariants,cache.entryVariants,number);
                 if (!selected.isEmpty() && !byComponents && result.rskuIds().isEmpty())
                     throw new BusinessException("第 "+number+" 行未生成供应报价，请核实出厂价或选择仅建档");
                 if (group==null) {

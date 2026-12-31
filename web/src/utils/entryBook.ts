@@ -1,4 +1,4 @@
-import { sizeHint, sourceUnit } from './entryDisplay'
+import { metreWarning, sizeHint, sourceUnit } from './entryDisplay'
 import type { EntryBook, EntryTask } from '@/types/entryTask'
 import type { Candidate, Draft, Hint, Page, Workspace } from '@/types/pdfEntry'
 import type { PriceColumnImportMode } from '@/types/product'
@@ -164,7 +164,8 @@ export function bookSize({ dimensions, sizeUnit, sizeHeader }: Facts) {
   const unit = explicit || sizeUnit || sourceUnit(sizeHeader || '')
   if (!unit || !['mm', 'cm', 'm'].includes(unit)) return { note: '单位未明确' }
   const value = sizeHint(raw, unit)
-  if (!value.endsWith(' mm') || /座高|坐高|扶手高/.test(raw)) return { note: '请核对完整尺寸' }
+  if (value === metreWarning) return { conflict: true, note: metreWarning }
+  if (!/^Φ?\d+(?: × \d+){1,2} mm$/.test(value) || /座高|坐高|扶手高/.test(raw)) return { note: '请核对完整尺寸' }
   return { value, note: explicit ? '' : (sizeUnit ? '本行单位 ' : '表头单位 ') + unit }
 }
 

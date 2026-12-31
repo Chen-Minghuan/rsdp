@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @EnabledIfSystemProperty(named="entry.isolated", matches="true")
 @SpringBootTest(properties={
+    "rsdp.ai.category.extended.enabled=true",
     "rsdp.ai.auto-adopt-scopes=approved-model/DT,approved-model/FC","spring.data.redis.enabled=false","spring.profiles.active=entry-test","spring.datasource.url=jdbc:postgresql://127.0.0.1:55489/entry_test",
     "spring.datasource.username=rsdp","spring.datasource.password=rsdp","spring.flyway.enabled=false",
     "rsdp.order.invite-secret=isolated-entry-test-only-never-for-production","rsdp.ai.model=approved-model","rsdp.ai.embedding-model=disabled","rsdp.ai.embedding-base-url=http://127.0.0.1:1","rsdp.ai.base-url=http://127.0.0.1:1","spring.ai.dashscope.api-key=test",
@@ -386,6 +387,16 @@ class EntryExcelIT extends CatalogPriceChecks {
         login();
         try {
             EntryMergedPhotoChecks.verify(this);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    void mergedSerialAndNameKeepModelVariantsAndQuotes() throws Exception {
+        login();
+        try {
+            EntryModelVariantChecks.verify(this);
         } finally {
             SecurityContextHolder.clearContext();
         }

@@ -374,6 +374,8 @@ final class ExcelSupplyWriter {
                     rskuRequest.setRspuId(rspuId);
                     rskuRequest.setVariantId(variantId);
                     rskuRequest.setFactoryCode(factoryCode);
+                    if (importCache.specification!=null && EntryModelVariants.prefix(dataRow)!=null)
+                        rskuRequest.setFactorySku(baseRow.getExternalCode());
                     rskuRequest.setFactoryPrice(price);
                     rskuRequest.setTaxIncluded(true);
                     rskuRequest.setMaterialCode(materialCode);

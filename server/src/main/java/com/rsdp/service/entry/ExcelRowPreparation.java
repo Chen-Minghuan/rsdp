@@ -122,7 +122,10 @@ final class ExcelRowPreparation {
             groupKey = ExcelRowFields.mergedProductKey(dataRow, row.getProductName());
         }
         if (importCache.specification!=null && importCache.specification.pendingModel()) groupKey="pending";
-        if (dataRow.containsKey("__join__") && currentGroup!=null) groupKey=currentGroup.externalCode;
+        // 统一录入只在服务端已冻结的单款事务内沿用组键，完整厂号仍逐行登记。
+        if (currentGroup!=null && (dataRow.containsKey("__join__")
+                || importCache.specification!=null && EntryModelVariants.prefix(dataRow)!=null))
+            groupKey=currentGroup.externalCode;
         boolean sameProduct = currentGroup != null && StringUtils.hasText(groupKey)
             && groupKey.equals(currentGroup.externalCode);
 

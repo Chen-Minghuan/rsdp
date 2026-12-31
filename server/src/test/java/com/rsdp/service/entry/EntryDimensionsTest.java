@@ -6,6 +6,14 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class EntryDimensionsTest {
+    @Test void implausibleMetresRequireCorrectingTheCellWithoutGuessingMillimetres() {
+        assertThrows(BusinessException.class, () -> EntryDimensions.parse("2076*463*394m",null,"尺寸",false));
+        assertEquals("2076×463×394 mm", EntryDimensions.parse("2076*463*394mm",null,"尺寸",false)
+            .products().getFirst().sizeText());
+        assertEquals("2000×1000×750 mm", EntryDimensions.parse("2*1*0.75m",null,"尺寸",false)
+            .products().getFirst().sizeText());
+    }
+
     @Test void eachRowTakesUnitFromItsActualProductSizeColumn() {
         var mapping = new java.util.LinkedHashMap<String,String>();
         mapping.put("包装尺寸(mm)", "dimensions");

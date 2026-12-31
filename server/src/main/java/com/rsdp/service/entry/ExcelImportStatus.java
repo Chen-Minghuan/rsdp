@@ -162,7 +162,9 @@ final class ExcelImportStatus {
         Map<Integer, List<String>> rowOverrideImages = excelPreviewEdits.loadRowOverrideImages(batchId);
 
         if ("entry_draft".equals(batch.getStatus())) EntryRowChoices.link(rawDataRows,mapping,null,Set.of());
-        var entryKeys="entry_draft".equals(batch.getStatus())?ExcelRowRules.computeLogicalGroupKeys(rawDataRows,mapping):null;
+        var entryKeys="entry_draft".equals(batch.getStatus())
+            ? EntryModelVariants.previewKeys(rawDataRows,mapping,physicalLayout) : null;
+        var modelPrefixes = new HashMap<Integer,String>();
         List<PreviewDataRow> rows = new ArrayList<>();
         Map<Integer, String> groupingCodes = new HashMap<>();
         for (int i = 0; i < rawDataRows.size(); i++) {
@@ -183,6 +185,7 @@ final class ExcelImportStatus {
             }
             if (entryKeys!=null) {
                 row.setEntryGroup(entryKeys.get(i));
+                modelPrefixes.put(displayRowIndex, EntryModelVariants.prefix(rawRow));
                 row.setRowHint(rawRow.get("__rowHint__"));
                 if (rawRow.containsKey("__previousRow__")) row.setPreviousRow(Integer.valueOf(rawRow.get("__previousRow__")));
                 row.setSystemExcluded(entryKeys.get(i)==null);
@@ -190,7 +193,7 @@ final class ExcelImportStatus {
                 row.setSuggestedStructure(structure);
                 row.setEntryRole(structure.contains("模块") && !structure.contains("组合")?"module":rawRow.get("__entryRole__"));
                 row.setSuggestedName(EntryAttributes.name(rawRow,ExcelRowFields.resolveRowProductName(rawRow,mapping),batch.getFileName()));
-                row.setSuggestedFinish(EntryAttributes.finish(rawRow));
+                row.setSuggestedFinish(EntryModelVariants.finish(rawRow,null));
                 row.setColorOptions(EntryAttributes.colors(rawRow));
                 row.setSwatchCode(EntryAttributes.swatchCode(rawRow));
                 row.setInherited(EntryAttributes.inherited(rawRow));
@@ -214,6 +217,7 @@ final class ExcelImportStatus {
         response.setRows(rows);
 
         List<PreviewDataGroup> groups = ExcelPreviewGroups.buildPreviewDataGroups(rows, mapping, headers, groupingCodes);
+        groups.forEach(g -> g.setVariantModelPrefix(modelPrefixes.get(g.getRepresentativeRowIndex())));
         response.setGroups(groups);
         response.setProductHeaders(headers.stream()
             .filter(h -> ExcelPreviewGroups.isProductLevelHeader(h, mapping))

@@ -123,6 +123,10 @@ record EntryDimensions(List<SizeSpec> products, List<Fact> facts) {
                 var normalized=SizeSpecParser.forEntry(spec,actual);
                 var dim=normalized==null?null:normalized.dimensions();
                 if (dim!=null && !"mm".equals(dim.getUnit())) throw new BusinessException("请核对尺寸单位");
+                if (dim!=null && "body".equals(kind) && "m".equals(actual)
+                        && java.util.stream.Stream.of(dim.getW(),dim.getD(),dim.getH())
+                            .anyMatch(axis -> axis!=null && axis>=100_000))
+                    throw new BusinessException("按米换算后成品尺寸达到 100 米，请核对原文单位，毫米请改为 mm");
                 if (dim!=null && (chosen==null || chosen.isBlank()) && "cm".equals(actual) && unit(part)==null
                         && dim.getW()!=null && dim.getW()>=10000)
                     throw new BusinessException("按表头厘米换算后尺寸异常，建议核实本段是否为毫米");
