@@ -90,6 +90,17 @@ export const useEntryTask = defineStore('entryTask', () => {
     }
   })
 
+  // 画册只影响图片和匹配结果，主图处理始终沿用批次设置。
+  function connectBook(taskId: string, revision: number, unchanged?: ReadonlySet<string>) {
+    const previous = book.value?.task === taskId ? book.value : undefined
+    if (previous && previous.revision !== revision) {
+      for (const [row, match] of Object.entries(previous.rows)) {
+        if (!locked.value.has(+row) && !unchanged?.has(match.candidate)) match.checked = false
+      }
+    }
+    book.value = { task: taskId, revision, rows: previous?.rows ?? {} }
+  }
+
   function checkSelection() {
     for (const draft of eligible.value.filter(d => selected.value.includes(d.id))) {
       const rows = new Set(draft.rows.filter(row => !excel.skippedRows.has(row)))
@@ -370,5 +381,5 @@ export const useEntryTask = defineStore('entryTask', () => {
   }
 
   return { task, records, book, bookWarnings, reviewMode, recognize, vectorize, selected, specs, references, adopt, scope, busy, summary, missing, done, locked, eligible, dirty, savedAt,
-    removeRecord, resume, preview, confirm, save: () => run(persist), refresh: () => run(loadRecords), reset }
+    connectBook, removeRecord, resume, preview, confirm, save: () => run(persist), refresh: () => run(loadRecords), reset }
 })

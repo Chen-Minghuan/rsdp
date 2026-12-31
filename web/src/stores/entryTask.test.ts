@@ -333,6 +333,33 @@ it('首次打开录入中心默认选中两项，允许单独取消', () => {
   expect(entry.vectorize).toBe(true)
 })
 
+it('新批次首次关联画册后，保存的清单仍会识别主图、生成向量并自动打标', async () => {
+  const entry = useEntryTask()
+  useExcelImportStore().mappingResponse = {
+    entryTask: true, batchId: 'batch', suggestedMapping: {}, priceColumns: [], previewRows: [], headers: []
+  }
+  entry.connectBook('pdf', 1)
+  vi.mocked(saveEntry).mockImplementationOnce(async form => ({ ...saved, form }))
+  await entry.save()
+  expect(saveEntry).toHaveBeenCalledWith(expect.objectContaining({
+    book: { task: 'pdf', revision: 1, rows: {} }, recognize: true, vectorize: true, reviewMode: 'smart'
+  }))
+  expect(confirmEntry).not.toHaveBeenCalled()
+})
+
+it('补读画册只撤销有变化的未入库匹配，保留手选的主图处理方式', async () => {
+  const entry = useEntryTask()
+  await entry.resume('batch')
+  entry.recognize = true
+  entry.connectBook('pdf', 1)
+  for (const row of [2, 3, 4]) {
+    entry.book!.rows[row] = { sourceRow: row, candidate: 'item-' + row, checked: true, pictures: {} }
+  }
+  entry.connectBook('pdf', 2, new Set(['item-4']))
+  expect(entry).toMatchObject({ recognize: true, vectorize: false, reviewMode: 'manual' })
+  expect([2, 3, 4].map(row => entry.book!.rows[row].checked)).toEqual([true, false, true])
+})
+
 it('新任务默认识别并生成向量，旧任务保持原选择，缺少开关的历史草稿不自动发送', async () => {
   const entry = useEntryTask()
   await entry.resume('batch')

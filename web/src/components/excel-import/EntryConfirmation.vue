@@ -326,9 +326,10 @@ function expand(d: EntryDraft) {
           {{ Object.keys(excel.priceColumnRoles).filter(k => excel.priceColumnRoles[k] === 'factory').join('、') || '无' }}
         </details>
         <p v-if="entry.recognize || entry.vectorize">
-          入库后将发送新建商品的主图，用于{{ [entry.recognize && '千问识别', entry.vectorize && '生成向量'].filter(Boolean).join('、') }}。外部调用可能产生费用，无主图的商品会跳过。
+          入库后，后台将对新建商品的主图进行{{ [entry.recognize && '千问识别', entry.vectorize && '向量化存储'].filter(Boolean).join('、') }}。无主图的商品会跳过，调用外部服务可能产生费用。
           <template v-if="entry.recognize">{{ entry.reviewMode === 'smart' ? '六维标签自动写入，备选在商品详情查看。' : '所有建议均须人工确认。' }}</template>
         </p>
+        <n-alert v-else type="warning">本批已关闭主图识别和向量生成。如需自动打标，请返回「入库后处理主图」开启千问识别并选择「自动写入」。</n-alert>
         <p>仅提交本次勾选商品。已有型号不会自动更新，未完成项保留在原任务。</p>
       </div>
       <template #action>

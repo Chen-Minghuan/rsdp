@@ -47,7 +47,7 @@ import static org.mockito.Mockito.when;
     "spring.data.redis.enabled=false","spring.profiles.active=entry-test","spring.datasource.url=jdbc:postgresql://127.0.0.1:55489/entry_test",
     "spring.datasource.username=rsdp","spring.datasource.password=rsdp","spring.flyway.enabled=false",
     "rsdp.order.invite-secret=isolated-entry-test-only-never-for-production","rsdp.ai.model=wiremock-only","rsdp.ai.embedding-model=disabled",
-    "rsdp.ai.embedding-base-url=http://127.0.0.1:1","spring.ai.dashscope.api-key=test","rsdp.ai.api-key=local-wiremock",
+    "rsdp.ai.auto-adopt-scopes=wiremock-only/SF","spring.ai.dashscope.api-key=test","rsdp.ai.api-key=local-wiremock",
     "storage.type=local","storage.local-path=target/isolated-pdf","mybatis-plus.type-handlers-package=com.rsdp.config.typehandler"})
 class PdfEntryIT {
     static final WireMockServer models=new WireMockServer(0);
@@ -55,6 +55,7 @@ class PdfEntryIT {
     static void setup(DynamicPropertyRegistry props) {
         models.start();
         props.add("rsdp.ai.base-url",models::baseUrl);
+        props.add("rsdp.ai.embedding-base-url",()->models.baseUrl()+"/embed");
         props.add("rsdp.ai.book-text.base-url",models::baseUrl);
         props.add("rsdp.ai.book-text.provider",()->"deepseek");
         props.add("rsdp.ai.book-text.model",()->"deepseek-flash");
@@ -240,6 +241,7 @@ class PdfEntryIT {
         var partial=entries.confirm(t.id(),new EntryTaskRequest.Confirm(plan.token(),UUID.randomUUID()));
         var split=partial.drafts().getFirst();
         assertEquals("done",split.state(),split.note());
+        assertTrue(entries.analysis(t.id()).isEmpty());
         assertNull(partial.drafts().getLast().target());
         assertEquals(square.hash(),db.queryForObject("SELECT content_hash FROM image_assets WHERE rspu_id=?",String.class,split.target()));
         assertEquals(0,db.queryForObject("SELECT count(*) FROM rsku_supply WHERE rspu_id=?",Integer.class,split.target()));
@@ -339,6 +341,52 @@ class PdfEntryIT {
             assertTrue(waiting.get(10,TimeUnit.SECONDS).getMessage().contains("草稿已更新"));
             assertEquals(saved.id(),db.queryForObject("SELECT joined_by FROM product_entry_draft WHERE draft_id=?",String.class,candidate));
         }
+    }
+
+    @Test void jointSplitUsesExcelMediaSettingsOnceAndSkipsMissingCover() throws Exception {
+        models.resetAll();
+        String vector=String.join(",",Collections.nCopies(1024,"0.03125"));
+        models.stubFor(post(urlEqualTo("/embed")).willReturn(okJson(
+            "{\"output\":{\"embeddings\":[{\"embedding\":["+vector+"]}]}}")));
+        var labels=Map.of("categoryCode","SF","productType","STRAIGHT_SOFA","confidence","high",
+            "sixDimTags",Map.of("A","一字型"),"sixDimCertainty",Map.of("A","clear"));
+        var message=Map.of("role","assistant","content",json.writeValueAsString(labels));
+        var response=json.writeValueAsString(Map.of("choices",List.of(Map.of("message",message))));
+        models.stubFor(post(urlEqualTo("/chat/completions")).willReturn(okJson(response)));
+        var sheet=sheetRequest(jointWorkbook());
+        var id=start().task();
+        var image=api.parse(id,1,1,0,false).getData().images().getFirst();
+        var cover=api.crop(id,2,new Crop(1,image.id(),new ProductBoundingBox(0,0,1,.75),1)).getData();
+        var pdf=api.save(id,new Save(2,List.of(item(1,cover.id()),item(2,null)),null)).getData();
+        var link=new EntryTaskRequest.Book(id,pdf.revision(),Map.of(
+            -1,new EntryTaskRequest.Match(pdf.drafts().getFirst().id(),3,true,Map.of(),true),
+            -2,new EntryTaskRequest.Match(pdf.drafts().getLast().id(),3,true,Map.of(),true)));
+        var saved=entries.save(new EntryTaskRequest(0,sheet,Map.of(),null,true,true,link,"smart"));
+        var splits=saved.drafts().stream().filter(d->d.rows().getFirst()<0).map(ProductEntryLedger.Draft::id).toList();
+        var selection=entries.preview(saved.id(),new EntryTaskRequest.Selection(saved.revision(),splits));
+        var command=new EntryTaskRequest.Confirm(selection.token(),UUID.randomUUID());
+        assertTrue(entries.analysis(saved.id()).isEmpty());
+        var result=entries.confirm(saved.id(),command);
+        entries.confirm(saved.id(),command);
+        var withImage=result.drafts().stream().filter(d->d.rows().contains(-1)).findFirst().orElseThrow();
+        var withoutImage=result.drafts().stream().filter(d->d.rows().contains(-2)).findFirst().orElseThrow();
+        assertEquals("拆款仅建档，未复制原行报价",withImage.note());
+        assertEquals("无可用封面，未发起图片任务，拆款仅建档，未复制原行报价",withoutImage.note());
+        assertEquals(1,db.queryForObject("""
+            SELECT count(*) FROM rspu_factory_mapping
+            WHERE rspu_id=? AND factory_code='T001' AND status='active' AND NOT is_primary
+            """,Integer.class,withImage.target()));
+        org.awaitility.Awaitility.await().pollInSameThread().atMost(15,TimeUnit.SECONDS).untilAsserted(()->{
+            var jobs=entries.analysis(saved.id());
+            assertEquals(1,jobs.size());
+            var job=jobs.getFirst();
+            assertEquals(withImage.id(),job.get("draft"));
+            assertEquals("smart",job.get("mode"));
+            assertEquals(true,job.get("vectorReady"));
+            assertEquals(true,job.get("visionReady"));
+            assertTrue(((List<?>)job.get("automaticDimensions")).contains("A"),job.toString());
+        });
+        models.verify(1,postRequestedFor(urlEqualTo("/embed")));
     }
 
     @Test void jointReviewReserveSplitAndReplay() throws Exception {

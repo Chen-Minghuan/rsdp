@@ -562,7 +562,8 @@ public class ProductEntryService {
             var rows=input.values().stream().map(row -> Integer.valueOf(row.get("__rowIndex__"))).toList();
             books.verifyHistory(batch,form,rows);
             var joint=books.check(form,rows,new HashMap<>());
-            if (rows.getFirst()<0) return books.split(form,rows.getFirst(),joint,work.id());
+            if (rows.getFirst()<0)
+                return finishMedia(work.id(),form,books.split(form,rows.getFirst(),joint,work.id()));
             var reuse=reference(form,rows);
             if (reuse!=null) {
                 String existing=composition.referenceTarget(batch.getFactoryCode(),reuse);
@@ -576,15 +577,21 @@ public class ProductEntryService {
             bind(work.id(),batch,form,result,joint,input.sharedPhotos(),writer);
             books.complete(joint,result.target());
             String note=result.note();
-            if (!media.finish(work.id(),result.target(),form) && (form.recognize() || form.vectorize()))
-                note="无可用封面，未发起图片任务"+(note==null?"":"，"+note);
             if (specs.values().stream().anyMatch(Specification::missingModel))
                 note="已独立建档，厂号待补"+(note==null?"":"，"+note);
             if (result.lines().stream().anyMatch(line -> line.pendingCode()!=null))
                 note="已录入，厂号待校正"+(note==null?"":"，"+note);
-            return new ProductEntryLedger.Written(result.target(),note);
+            return finishMedia(work.id(),form,new ProductEntryLedger.Written(result.target(),note));
         });
         return get(id);
+    }
+
+    // 画册拆款也归属 Excel 草稿，统一用本批次开关处理最终主图。
+    private ProductEntryLedger.Written finishMedia(UUID draft,EntryTaskRequest form,ProductEntryLedger.Written product) {
+        boolean hasCover=media.finish(draft,product.target(),form);
+        if (hasCover || (!form.recognize() && !form.vectorize())) return product;
+        return new ProductEntryLedger.Written(product.target(),"无可用封面，未发起图片任务"
+            +(product.note()==null?"":"，"+product.note()));
     }
 
     private EntryTaskRequest.Component reference(EntryTaskRequest form,Collection<Integer> included) {

@@ -63,7 +63,7 @@ function setStart(n: number | null) {
           {{
             task.book.pages.filter((p) => !p.failure).length
           }}
-          页，可以从已有结果开始核对。关联后将默认关闭识别和向量任务。
+          页，可以从已有结果开始核对。
         </p>
         <n-button type="primary" @click="$emit('connect')">确认同厂，开始匹配</n-button>
       </template>
@@ -96,9 +96,9 @@ function setStart(n: number | null) {
           </n-button>
         </div>
         <p v-if="invalid" class="warn">请填写 1 到 {{ task.book.count }} 之间的页码，结束页应大于或等于起始页。</p>
-        <p v-if="!connected">关联后将默认关闭识别和向量任务，可在入库清单调整。</p>
         <p v-if="!ready && task.book.pages.some((p) => !p.failure)">已读页没有可匹配商品，请换页或在画册工作台核实。</p>
       </template>
+      <p v-if="!connected">新批次入库后，后台默认识别主图、自动打标并生成以图搜图向量。可在入库清单调整。</p>
       <p v-if="failed.length" class="warn">第 {{ rowNumbers(failed) }} 页解析失败，可重新选择这些页重试。</p>
     </template>
     <div class="line tools">

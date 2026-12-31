@@ -342,14 +342,7 @@ function disconnect() {
 }
 function connect(unchanged?: Set<string>) {
   if (!task.value || disposed) return
-  const old = entry.book
-  if (!old) {
-    entry.vectorize = false
-    entry.recognize = false
-  } else if (isStale.value)
-    for (const [n, m] of Object.entries(old.rows))
-      if (!entry.locked.has(+n) && !unchanged?.has(m.candidate)) m.checked = false
-  entry.book = { task: task.value.task, revision: task.value.revision, rows: old?.rows || {} }
+  entry.connectBook(task.value.task, task.value.revision, unchanged)
   if (current.value && row.value && !unavailable.value) {
     settings.value = false
     select(current.value)

@@ -5,8 +5,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.rsdp.dto.request.EntryTaskRequest;
 import com.rsdp.dto.request.EntryTaskRequest.Match;
 import com.rsdp.dto.request.PdfEntry;
+import com.rsdp.dto.request.RspuFactoryMappingRequest;
 import com.rsdp.exception.BusinessException;
 import com.rsdp.entity.ExcelImportBatch;
+import com.rsdp.service.product.RspuFactoryMappingService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -23,6 +25,7 @@ class EntryBook {
     private final PdfEntryAccess access;
     private final SingleProductWriter writer;
     private final SingleEntryMedia media;
+    private final RspuFactoryMappingService factoryMappings;
     private final JdbcTemplate db;
     private final ObjectMapper json;
 
@@ -313,6 +316,11 @@ class EntryBook {
         var task=new SingleEntryService.Task(form.book().task(),0,new SingleEntryService.Original(null,null,null,true,null),null,c.form(),null);
         var origin=new SingleProductWriter.PdfOrigin(source.book().hash(),c.pages(),form.settings().getBatchId(),m.sourceRow());
         var result=writer.write(task,draft,origin);
+        // 识别结果写回时仍须核对同厂关联。拆款不指定主供，也不继承原行报价。
+        var mapping=new RspuFactoryMappingRequest();
+        mapping.setRspuId(result.target());
+        mapping.setFactoryCode(form.settings().getDefaultFactoryCode());
+        factoryMappings.saveMappingForEntry(mapping);
         media.apply(task,result.target(),result.variants(),draft);
         complete(source,result.target());
         return new ProductEntryLedger.Written(result.target(),"拆款仅建档，未复制原行报价");

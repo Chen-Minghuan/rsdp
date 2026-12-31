@@ -907,10 +907,12 @@ DELETE /api/v1/products/{rspuId}/factories/{mappingId}
 | POST `/{id}/supplements` | 另需 `product:update`。提交 `{draft,row,hash,role,inventory}`。inventory 须与上次查询完全一致，hash 必须属于原行。仅允许新增 style、scene、dimension 或 factory，返回图片 ID。拒绝重复、越权或覆盖主图 |
 | GET 根路径 | 仅返回未删除的录入记录，含 revision（待配置为 0）、active（入库或图片任务执行中）、联合批次 collection、待配置标记 unmapped、任务 id、文件名、sheet（从 0 开始）、first_row（原表首条商品行）、工厂、总组数、成功数和剩余数 |
 | DELETE `/{id}?revision=列表版本` | 删除本人有权访问的单条记录，成功返回 true。版本变更、入库执行中、图片排队或处理中拒绝删除。来源状态变为 `entry_deleted`，作废未提交的摘要，拒绝续办和编辑。保留正式商品、报价、图片、来源证据及执行账本。同批其他文件不随之删除 |
-| POST `/drafts` | `{revision,settings,specifications,references?,recognize?,vectorize?}`。首次 revision 为 0，其后使用任务最新 revision。settings 沿用 ExcelAiMappingRequest，含 batchId、expectedRevision（Excel 预览版本）、defaultFactoryCode、映射、清洗修订和价格用途。禁止 updateIfExists。recognize 和 vectorize 分别选择千问视觉建议、以图搜图向量，API 缺省均为 false。管理端新任务明确提交两项默认勾选的值，旧任务保留原设置。只在选中商品新建成功且有主图后异步执行，识别建议需人工采纳。首次保存绑定整份文件，所有工作表共享工厂 |
+| POST `/drafts` | `{revision,settings,specifications,references?,book?,recognize?,vectorize?,reviewMode?}`。首次 revision 为 0，其后使用任务最新 revision。settings 沿用 ExcelAiMappingRequest，含 batchId、expectedRevision（Excel 预览版本）、defaultFactoryCode、映射、清洗修订和价格用途。禁止 updateIfExists。管理端新批次默认提交 recognize=true、vectorize=true、reviewMode=smart。关联、补读画册与恢复草稿均保留本批设置。直接调用接口时，省略的开关为 false，省略模式按人工复核处理。首次保存绑定整份文件，所有工作表共享工厂 |
 | GET `/{id}` | 返回任务版本、价格列、表单、商品组及执行中的 active 凭据。商品组返回独立 UUID、原表行号、状态、提示、已写入的款式 ID 和尝试次数 |
 | POST `/{id}/preview` | `{revision,ids}` 只允许本任务 ready 和 failed 组，不接受空集、重复、成功、阻断及排除项。返回 token、新建款数 products、复用数 references、行数 rows、工厂 factory 及本次新建的 Excel 行明细 details，凭据 20 分钟内有效。修改草稿或来源后需重新预检 |
 | POST `/{id}/confirm` | `{token,requestId}` 均为 UUID。仅执行预检清单，每组独立事务。同步返回累计任务结果，断线后查任务，重试沿用原凭据和请求 ID。失败组修正后用新清单预检 |
+
+**主图处理**　每款新商品在入库事务中按批次设置登记主图任务，提交成功后异步执行千问识别和向量存储。自动写入模式按权限补齐标签空项，保留已有值和人工修改。无可用主图、复用商品和已成功的重复提交均不会新建任务。进度见 `GET /{id}/analysis`。
 
 **跨表核对**　按独立商品、引用与套装两步确认。独立商品未完成时，建议显示依赖文件和来源行。前端刷新核对并明确勾选后，references 以原表行号为键，值为 `{row:0,quantity:1,supply,version}`。仅适用于未独立编辑的单行组。确认仅关联目标，不重复写入供应。套装用 specifications 的 components 明细，已有单件使用供应版本和数量，本组模块使用其行号。omitQuote 为 true 时按明细计价。预检和写入复查同厂、状态和版本。执行中账号权限版本改变会中止，重新授权后沿用原请求续办，完成组保持锁定。
 
@@ -2566,7 +2568,7 @@ scripts/test_product_entry.sh 默认使用临时 pgvector 和 WireMock。可设�
 | rows[key].candidate、sourceRow、checked | 已保存的画册候选 UUID、来源行、人工核实结果。未核实组保留草稿并阻止入库。已排除行与复用引用行不能关联 |
 | rows[key].depthPage、depthMm | 可选，旧草稿可同时省略。仅限关联中的工作表正行。手填时两者同时提交，页码从 1 开始，须属于该候选，深度为 1 至 100000 的整数毫米。更改后界面撤销该行的核实，预检和写入校验候选来源页。正式入库在 `plan_evidence[].book` 保留 `depthPage` 与 `manualDepthMm`，不改 Excel 规格、报价或编码。解除关联即移除本次草稿中的手填值 |
 | rows[key].pictures | 以候选内裁剪临时 UUID 为键，值为 role、targets、primary。style 绑定整款且 targets 为空。variant、module、bundle、scene、dimension、detail 绑定同组参与行。只有 style 和 variant 可明确设为主图 |
-| 拆款 | pictures 为空，使用画册已核实表单及其图片，必须关闭向量且无报价、组合明细。原行默认停用报价，specifications[sourceRow].omitQuote 为 true |
+| 拆款 | pictures 为空，使用画册已核实表单及其图片。画册候选须关闭独立向量任务且无报价、组合明细。新拆款关联本批工厂，不设为主供，不复制报价。识别、向量与打标统一按 Excel 批次设置执行。原行默认停用报价，specifications[sourceRow].omitQuote 为 true |
 | rows[负键].originalQuoteVerified | 可选，默认 false。拆款后如保留原行报价，必须在该行每个拆款项明确传 true，否则阻断原行。独立拆款仍不带价 |
 
 拆款按画册任务 ID 和候选 UUID 校验来源。重开草稿沿用已保存的负键。换册后即使画册组号相同，也应分配新的拆款编号，复用其他候选的已保存编号返回 409。旧版草稿按原候选占用、组号和入库目标校验。
